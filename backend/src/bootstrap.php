@@ -1,0 +1,43 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/db.php';
+
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+
+$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+$allowedOrigins = array_filter(array_map('trim', explode(',', getenv('FRONTEND_ORIGINS') ?: '')));
+if ($origin !== '' && in_array($origin, $allowedOrigins, true)) {
+    header("Access-Control-Allow-Origin: {$origin}");
+    header('Access-Control-Allow-Credentials: true');
+    header('Access-Control-Allow-Methods: GET, POST, PATCH, DELETE, OPTIONS');
+    header('Access-Control-Allow-Headers: Content-Type');
+    header('Vary: Origin');
+}
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
+    http_response_code(204);
+    exit;
+}
+
+function json_input(): array
+{
+    $data = json_decode(file_get_contents('php://input') ?: '', true);
+    if (!is_array($data)) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Request body must be a JSON object.']);
+        exit;
+    }
+    return $data;
+}
+
+function respond(callable $action): never
+{
+    try {
+        echo json_encode($action(), JSON_THROW_ON_ERROR);
+    } catch (Throwable $error) {
+        error_log((string) $error);
+        http_response_code(500);
+        echo json_encode(['error' => 'The server could not complete the request.']);
+    }
+    exit;
+}

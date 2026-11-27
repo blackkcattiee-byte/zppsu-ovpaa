@@ -1,0 +1,77 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/../../src/bootstrap.php';
+
+$https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+session_set_cookie_params([
+    'lifetime' => 0,
+    'path' => '/',
+    'secure' => $https,
+    'httponly' => true,
+    'samesite' => $https ? 'None' : 'Lax',
+]);
+session_start();
+
+if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    $user = $_SESSION['user'] ?? null;
+    http_response_code($user ? 200 : 401);
+    echo json_encode($user ? ['user' => $user] : ['error' => 'Not signed in.']);
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header('Allow: GET, POST');
+    http_response_code(405);
+    echo json_encode(['error' => 'Method not allowed.']);
+    exit;
+}
+
+$input = json_input();
+$action = $input['action'] ?? 'login';
+
+if ($action === 'logout') {
+    $_SESSION = [];
+    if (ini_get('session.use_cookies')) {
+        $params = session_get_cookie_params();
+        setcookie(session_name(), '', [
+            'expires' => time() - 42000,
+            'path' => $params['path'],
+            'domain' => $params['domain'],
+            'secure' => $params['secure'],
+            'httponly' => $params['httponly'],
+            'samesite' => 'Lax',
+        ]);
+    }
+    session_destroy();
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+$email = trim((string) ($input['email'] ?? ''));
+$password = (string) ($input['password'] ?? '');
+if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') {
+    http_response_code(400);
+    echo json_encode(['error' => 'Enter a valid email and password.']);
+    exit;
+}
+
+respond(function () use ($email, $password): array {
+    $query = db()->prepare('SELECT id, display_name, email, role, password_hash FROM accounts WHERE email = :email AND active = TRUE');
+    $query->execute(['email' => $email]);
+    $account = $query->fetch();
+    if (!$account || !password_verify($password, $account['password_hash'])) {
+        http_response_code(401);
+        return ['error' => 'Email or password is incorrect.'];
+    }
+
+    session_regenerate_id(true);
+    unset($account['password_hash']);
+    $_SESSION['user'] = [
+        'id' => (int) $account['id'],
+        'display_name' => $account['display_name'],
+        'email' => $account['email'],
+        'role' => $account['role'],
+    ];
+    return ['user' => $_SESSION['user']];
+});

@@ -1,0 +1,72 @@
+# ZPPSU KPI and Institutional Records System
+
+A single-repository starter for the ZPPSU records and KPI system. Vercel serves the React frontend, Render serves the PHP API, and Neon hosts PostgreSQL.
+
+## 1. Folder structure
+
+```text
+.
+├── backend/
+│   ├── Dockerfile
+│   ├── database/schema.sql
+│   ├── public/api/{health.php,items.php}
+│   └── src/{bootstrap.php,db.php}
+├── frontend/
+│   ├── src/{App.jsx,main.jsx,style.css}
+│   ├── index.html
+│   ├── package.json
+│   └── vite.config.js
+├── .dockerignore
+├── .env.example
+├── Dockerfile
+└── render.yaml
+```
+
+## 2. Local setup
+
+Install Docker Desktop and Git. Create a Neon database, then copy `.env.example` to `.env` and put your Neon connection string in `DATABASE_URL`. In the project root:
+
+```sh
+docker compose up --build
+```
+
+Open <http://localhost:8081>. The Neon database is configured through `DATABASE_URL` in the project root `.env`. The API health endpoint is <http://localhost:8081/api/health.php>.
+
+For frontend-only development, run `cd frontend && npm install && npm run dev`; Vite proxies `/api` to `http://localhost:8081`.
+
+## 3. Database model
+
+`backend/database/schema.sql` creates tables for campuses, departments, programs and campus offerings, accounts, faculty and qualifications, program accreditation, KPI requests, and board exam records. It seeds the six campuses, nine academic units, and the seven board exam programs named in the project brief. Accreditation is recorded per campus/program so extension offerings can have separate levels. Faculty records distinguish regular and visiting appointments and can hold multiple degrees.
+
+The full program catalog from the brief still needs to be loaded, including each program's campus offerings. The initial schema deliberately keeps those relationships as data rather than hard-coding the entire catalog into application code.
+
+## 4. Backend
+
+The PHP connection uses PDO with PostgreSQL and reads `DATABASE_URL` (or `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`). For Neon, include `sslmode=require` in the connection string. `GET /api/health.php` checks database connectivity. The initial `items.php` endpoint and UI are the scaffold's integration example; the next backend step is replacing them with authenticated faculty, accreditation, and KPI workflows, with permissions for VPAA, QIA, and the CTE/CET dean and chair accounts.
+
+To provision the initial VPAA account after the database schema has been applied, set `VPAA_EMAIL` and `VPAA_PASSWORD` in the process environment and run `php /var/www/app/bin/create_vpaa_account.php` in the app container. The script stores a password hash, creates only a VPAA role account, and leaves an existing account unchanged.
+
+## 5. Frontend and integration
+
+The Vite frontend uses React, Bootstrap, and a small custom stylesheet. In production it calls the API URL set in Vercel as `VITE_API_BASE_URL`; during local development the Vite proxy forwards `/api` to the local Docker app. The PHP API allows credentialed CORS requests only from origins listed in `FRONTEND_ORIGINS`.
+
+## 6. Deploy to Vercel, Render, and Neon
+
+1. Push this folder as one GitHub repository. Do not commit `.env`.
+2. In Vercel, import the repository and set **Root Directory** to `frontend`, build command to `npm run build`, and output directory to `dist`.
+3. Add Vercel environment variable `VITE_API_BASE_URL` with your Render API URL, such as `https://zppsu-api.onrender.com` (no trailing slash), then deploy.
+4. In Render, create a Docker Web Service from the same repository or use the included Blueprint. It uses `backend/Dockerfile` to deploy the PHP API only.
+5. Set Render environment variables `DATABASE_URL` to your Neon connection string (including `sslmode=require`) and `FRONTEND_ORIGINS` to the exact Vercel origin, such as `https://your-project.vercel.app`.
+6. Deploy the Render API, then redeploy Vercel so the frontend receives its API URL.
+
+For production sign-in sessions, use custom domains on the same parent domain for the frontend and API (for example, `app.example.com` and `api.example.com`). Browsers may block session cookies across the default `vercel.app` and `onrender.com` sites.
+
+Do not commit real credentials. Set secrets in Render's environment settings. Before public launch, implement authentication and role based authorization, protect student and employee records, add schema migrations, and configure backups. This starter API is intentionally unauthenticated.
+
+## Useful commands
+
+```sh
+docker compose up --build     # run app and local database
+docker compose down           # stop containers
+docker compose down -v        # stop and remove local database data
+```

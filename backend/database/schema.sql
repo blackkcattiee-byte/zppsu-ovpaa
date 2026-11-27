@@ -1,0 +1,135 @@
+-- ZPPSU KPI and institutional records starter schema (PostgreSQL)
+CREATE TABLE IF NOT EXISTS campuses (
+    id BIGSERIAL PRIMARY KEY,
+    name VARCHAR(180) NOT NULL UNIQUE,
+    campus_type VARCHAR(30) NOT NULL DEFAULT 'main' CHECK (campus_type IN ('main','extension'))
+);
+
+CREATE TABLE IF NOT EXISTS departments (
+    id BIGSERIAL PRIMARY KEY,
+    name VARCHAR(180) NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS programs (
+    id BIGSERIAL PRIMARY KEY,
+    department_id BIGINT NOT NULL REFERENCES departments(id),
+    name VARCHAR(240) NOT NULL,
+    degree_level VARCHAR(40) NOT NULL CHECK (degree_level IN ('doctorate','masters','baccalaureate','associate','diploma','trade','other')),
+    board_exam BOOLEAN NOT NULL DEFAULT FALSE,
+    UNIQUE (department_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS program_campuses (
+    program_id BIGINT NOT NULL REFERENCES programs(id) ON DELETE CASCADE,
+    campus_id BIGINT NOT NULL REFERENCES campuses(id) ON DELETE CASCADE,
+    PRIMARY KEY (program_id, campus_id)
+);
+
+CREATE TABLE IF NOT EXISTS accounts (
+    id BIGSERIAL PRIMARY KEY,
+    display_name VARCHAR(160) NOT NULL,
+    email VARCHAR(254) NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role VARCHAR(30) NOT NULL CHECK (role IN ('vpaa','qia','cet_dean','cet_chair','cte_dean','cte_chair')),
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS faculty (
+    id BIGSERIAL PRIMARY KEY,
+    employee_no VARCHAR(60) UNIQUE,
+    full_name VARCHAR(180) NOT NULL,
+    department_id BIGINT NOT NULL REFERENCES departments(id),
+    campus_id BIGINT REFERENCES campuses(id),
+    appointment_type VARCHAR(20) NOT NULL CHECK (appointment_type IN ('regular','visiting')),
+    academic_rank VARCHAR(120),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS faculty_qualifications (
+    id BIGSERIAL PRIMARY KEY,
+    faculty_id BIGINT NOT NULL REFERENCES faculty(id) ON DELETE CASCADE,
+    degree_level VARCHAR(30) NOT NULL CHECK (degree_level IN ('bachelors','masters','doctorate','post_doctorate','other')),
+    degree_name VARCHAR(200) NOT NULL,
+    field_of_study VARCHAR(200),
+    institution VARCHAR(200),
+    year_completed SMALLINT CHECK (year_completed IS NULL OR year_completed BETWEEN 1900 AND 2200)
+);
+
+CREATE TABLE IF NOT EXISTS program_accreditations (
+    id BIGSERIAL PRIMARY KEY,
+    program_id BIGINT NOT NULL REFERENCES programs(id),
+    campus_id BIGINT NOT NULL REFERENCES campuses(id),
+    accreditation_level VARCHAR(100) NOT NULL,
+    accrediting_body VARCHAR(180),
+    status VARCHAR(30) NOT NULL DEFAULT 'current' CHECK (status IN ('current','candidate','expired','planned')),
+    valid_from DATE,
+    valid_until DATE,
+    evidence_url TEXT,
+    notes TEXT,
+    updated_by BIGINT REFERENCES accounts(id),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS kpi_requests (
+    id BIGSERIAL PRIMARY KEY,
+    title VARCHAR(200) NOT NULL,
+    instructions TEXT,
+    academic_year VARCHAR(20) NOT NULL,
+    exam_name VARCHAR(180) NOT NULL,
+    due_date DATE,
+    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')),
+    created_by BIGINT NOT NULL REFERENCES accounts(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS board_exam_records (
+    id BIGSERIAL PRIMARY KEY,
+    request_id BIGINT NOT NULL REFERENCES kpi_requests(id) ON DELETE CASCADE,
+    program_id BIGINT NOT NULL REFERENCES programs(id),
+    campus_id BIGINT NOT NULL REFERENCES campuses(id),
+    student_number VARCHAR(80),
+    student_name VARCHAR(180) NOT NULL,
+    graduation_year SMALLINT,
+    exam_date DATE,
+    first_time BOOLEAN NOT NULL DEFAULT TRUE,
+    result VARCHAR(20) NOT NULL CHECK (result IN ('passed','failed','pending','absent')),
+    entered_by BIGINT NOT NULL REFERENCES accounts(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_faculty_department ON faculty(department_id);
+CREATE INDEX IF NOT EXISTS idx_accreditation_program ON program_accreditations(program_id, campus_id);
+CREATE INDEX IF NOT EXISTS idx_board_exam_request ON board_exam_records(request_id, program_id);
+
+INSERT INTO campuses (name, campus_type) VALUES
+ ('Main Campus','main'), ('Vitalli Gregorio Campus','extension'),
+ ('Kabasalan Katrina Balladares Campus','extension'), ('Siay Timuay Tubod M. Mandi Campus','extension'),
+ ('Malangas Ana M. Bacquial Campus','extension'), ('Bayog Campus','extension')
+ON CONFLICT (name) DO NOTHING;
+
+INSERT INTO departments (name) VALUES
+ ('Graduate Programs'), ('College of Teacher Education'), ('College of Physical Education and Sports'),
+ ('College of Maritime Education'), ('College of Information and Computing Sciences'),
+ ('College of Engineering and Technology'), ('College of Arts, Humanities, and Social Sciences'),
+ ('School of Business Administration'), ('Institute of Technical Education')
+ON CONFLICT (name) DO NOTHING;
+
+-- Programs that take licensure/board examinations, used for KPI data entry.
+INSERT INTO programs (department_id, name, degree_level, board_exam)
+SELECT d.id, p.name, 'baccalaureate', TRUE
+FROM (VALUES
+ ('College of Teacher Education','Bachelor of Elementary Education (BEEd)'),
+ ('College of Teacher Education','Bachelor of Secondary Education (BSEd)'),
+ ('College of Teacher Education','Bachelor of Technical-Vocational Teacher Education (BTVTEd)'),
+ ('College of Teacher Education','Bachelor of Technology and Livelihood Education (BTLEd)'),
+ ('College of Physical Education and Sports','Bachelor of Physical Education (BPED)'),
+ ('College of Engineering and Technology','Bachelor of Science in Civil Engineering'),
+ ('College of Maritime Education','Bachelor of Science in Marine Engineering')
+) AS p(department_name, name)
+JOIN departments d ON d.name = p.department_name
+ON CONFLICT (department_id, name) DO NOTHING;
+
+INSERT INTO program_campuses (program_id, campus_id)
+SELECT p.id, c.id FROM programs p CROSS JOIN campuses c WHERE c.campus_type = 'main'
+ON CONFLICT DO NOTHING;
