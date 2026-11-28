@@ -9,7 +9,7 @@ A single-repository starter for the ZPPSU records and KPI system. Vercel serves 
 ├── backend/
 │   ├── Dockerfile
 │   ├── database/schema.sql
-│   ├── public/api/{health.php,items.php}
+│   ├── public/api/{auth.php,dashboard.php,health.php,items.php}
 │   └── src/{bootstrap.php,db.php}
 ├── frontend/
 │   ├── src/{App.jsx,main.jsx,style.css}
@@ -36,13 +36,13 @@ For frontend-only development, run `cd frontend && npm install && npm run dev`; 
 
 ## 3. Database model
 
-`backend/database/schema.sql` creates tables for campuses, departments, programs and campus offerings, accounts, faculty and qualifications, program accreditation, KPI requests, and board exam records. It seeds the six campuses, nine academic units, and the seven board exam programs named in the project brief. Accreditation is recorded per campus/program so extension offerings can have separate levels. Faculty records distinguish regular and visiting appointments and can hold multiple degrees.
+`backend/database/schema.sql` creates tables for campuses, departments, programs and campus offerings, accounts, faculty and qualifications, program accreditation, institutional scorecards, KPI requests, and board exam records. It seeds the six campuses, nine academic units, and the seven board exam programs named in the project brief. Accreditation is recorded per campus/program so extension offerings can have separate levels. Faculty records distinguish regular and visiting appointments and can hold multiple degrees. The scorecard stores each indicator's target, actual, unit, and academic year.
 
 The full program catalog from the brief still needs to be loaded, including each program's campus offerings. The initial schema deliberately keeps those relationships as data rather than hard-coding the entire catalog into application code.
 
 ## 4. Backend
 
-The PHP connection uses PDO with PostgreSQL and reads `DATABASE_URL` (or `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`). For Neon, include `sslmode=require` in the connection string. `GET /api/health.php` checks database connectivity. The initial `items.php` endpoint and UI are the scaffold's integration example; the next backend step is replacing them with authenticated faculty, accreditation, and KPI workflows, with permissions for VPAA, QIA, and the CTE/CET dean and chair accounts.
+The PHP connection uses PDO with PostgreSQL and reads `DATABASE_URL` (or `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`). For Neon, include `sslmode=require` in the connection string. `GET /api/health.php` checks database connectivity. `POST /api/auth.php` signs in an account, while `GET /api/auth.php` returns the active session. VPAA sessions can read the institutional overview through `GET /api/dashboard.php` and add scorecard measures through `POST /api/dashboard.php`. The dashboard shows live faculty, board exam, accreditation, and open KPI request counts. Other sidebar areas are navigation placeholders until their record workflows are implemented.
 
 To provision the initial VPAA account after the database schema has been applied, set `VPAA_EMAIL` and `VPAA_PASSWORD` in the process environment and run `php /var/www/app/bin/create_vpaa_account.php` in the app container. The script stores a password hash, creates only a VPAA role account, and leaves an existing account unchanged.
 
@@ -61,7 +61,7 @@ The Vite frontend uses React, Bootstrap, and a small custom stylesheet. In produ
 
 For production sign-in sessions, use custom domains on the same parent domain for the frontend and API (for example, `app.example.com` and `api.example.com`). Browsers may block session cookies across the default `vercel.app` and `onrender.com` sites.
 
-Do not commit real credentials. Set secrets in Render's environment settings. Before public launch, implement authentication and role based authorization, protect student and employee records, add schema migrations, and configure backups. This starter API is intentionally unauthenticated.
+Do not commit real credentials. Set secrets in Render's environment settings. The account and dashboard endpoints use session authentication; the scaffold's remaining demo endpoints still need role based authorization before they handle real student or employee data. Add schema migrations and configure backups before public launch.
 
 ## Useful commands
 

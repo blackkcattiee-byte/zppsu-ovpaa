@@ -83,6 +83,32 @@ CREATE TABLE IF NOT EXISTS kpi_requests (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS institutional_scorecards (
+    id BIGSERIAL PRIMARY KEY,
+    indicator VARCHAR(200) NOT NULL,
+    strategic_area VARCHAR(120) NOT NULL DEFAULT 'Institutional Performance',
+    academic_year VARCHAR(20) NOT NULL,
+    target_value NUMERIC(14, 2) NOT NULL CHECK (target_value >= 0),
+    actual_value NUMERIC(14, 2) CHECK (actual_value IS NULL OR actual_value >= 0),
+    unit VARCHAR(40) NOT NULL DEFAULT '%',
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_by BIGINT REFERENCES accounts(id),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_scorecards_active_year
+    ON institutional_scorecards(active, academic_year);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id BIGSERIAL PRIMARY KEY,
+    account_id BIGINT REFERENCES accounts(id),
+    action VARCHAR(80) NOT NULL,
+    entity VARCHAR(80) NOT NULL,
+    entity_id BIGINT,
+    details JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS board_exam_records (
     id BIGSERIAL PRIMARY KEY,
     request_id BIGINT NOT NULL REFERENCES kpi_requests(id) ON DELETE CASCADE,

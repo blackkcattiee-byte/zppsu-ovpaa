@@ -1,10 +1,24 @@
 import { useEffect, useState } from 'react';
+import Workspace from './Workspace.jsx';
 
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL ||
   (import.meta.env.PROD ? 'https://zppsu-api.onrender.com' : '')
 ).replace(/\/+$/, '');
 const AUTH_API = `${API_BASE_URL}/api/auth.php`;
+const DASHBOARD_API = `${API_BASE_URL}/api/dashboard.php`;
+const NAVIGATION = [
+  { id: 'dashboard', label: 'Dashboard', icon: '▦' },
+  { id: 'faculty', label: 'Faculty Records', icon: '♟' },
+  { id: 'board-exams', label: 'Board Exam Records', icon: '▣' },
+  { id: 'accreditation', label: 'QIA Accreditation', icon: '✿' },
+  { id: 'scorecards', label: 'KPI Scorecards', icon: '◉' },
+  { id: 'assignments', label: 'KPI Assignments', icon: '◯' },
+  { id: 'ai-support', label: 'AI Decision Support', icon: '✣' },
+  { id: 'reports', label: 'Reports', icon: '▥' },
+  { id: 'users', label: 'User Management', icon: '♙' },
+  { id: 'audit', label: 'Audit Logs', icon: '◷' },
+];
 
 function Mark({ children }) {
   return <span className="field-icon" aria-hidden="true">{children}</span>;
@@ -18,6 +32,16 @@ export default function App() {
   const [password, setPassword] = useState('');
   const [user, setUser] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [activeSection, setActiveSection] = useState('dashboard');
+  const [overview, setOverview] = useState(null);
+  const [overviewError, setOverviewError] = useState('');
+  const [overviewLoading, setOverviewLoading] = useState(false);
+  const [scorecardSaving, setScorecardSaving] = useState(false);
+  const [scorecardMessage, setScorecardMessage] = useState('');
+  const [scorecardForm, setScorecardForm] = useState({
+    indicator: '', strategic_area: 'Institutional Performance', academic_year: '',
+    target_value: '', actual_value: '', unit: '%',
+  });
 
   useEffect(() => {
     fetch(AUTH_API, { credentials: 'include' })
@@ -25,6 +49,20 @@ export default function App() {
       .then((data) => { if (data?.user) setUser(data.user); })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!user || user.role !== 'vpaa') return;
+    setOverviewLoading(true);
+    fetch(DASHBOARD_API, { credentials: 'include' })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Could not load the institutional overview.');
+        return data;
+      })
+      .then(setOverview)
+      .catch((error) => setOverviewError(error.message || 'Could not load the institutional overview.'))
+      .finally(() => setOverviewLoading(false));
+  }, [user]);
 
   async function handleLogin(event) {
     event.preventDefault();
@@ -59,6 +97,32 @@ export default function App() {
     setNotice('You have signed out.');
   }
 
+  async function handleScorecardSave(event) {
+    event.preventDefault();
+    setScorecardSaving(true);
+    setScorecardMessage('');
+    try {
+      const response = await fetch(DASHBOARD_API, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(scorecardForm),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not save the scorecard measure.');
+      const refreshed = await fetch(DASHBOARD_API, { credentials: 'include' });
+      const data = await refreshed.json();
+      if (!refreshed.ok) throw new Error(data.error || 'Measure saved, but the scorecard could not be refreshed.');
+      setOverview(data);
+      setScorecardForm({ indicator: '', strategic_area: 'Institutional Performance', academic_year: '', target_value: '', actual_value: '', unit: '%' });
+      setScorecardMessage('Measure added to the institutional scorecard.');
+    } catch (error) {
+      setScorecardMessage(error.message || 'Could not save the scorecard measure.');
+    } finally {
+      setScorecardSaving(false);
+    }
+  }
+
   function handleReset(event) {
     event.preventDefault();
     setNotice(`If an account exists for ${email}, password reset instructions will be sent.`);
@@ -69,16 +133,61 @@ export default function App() {
     setNotice('');
   }
 
-  if (user) return <main className="login-page"><section className="portal-card" aria-label="VPAA portal">
-    <div className="portal-brand"><img src="/zppsu-logo.png" alt="ZPPSU seal" /><div><strong>ZPPSU</strong><span>Academic Affairs Portal</span></div></div>
-    <div className="portal-content"><span className="form-kicker">SIGNED IN · {user.role.replaceAll('_', ' ').toUpperCase()}</span>
-      <h1>Welcome, {user.display_name}</h1>
-      <p>You are signed in to the ZPPSU portal as <strong>{user.email}</strong>.</p>
-      <div className="portal-notice"><strong>VPAA access</strong><span>Your account is ready. Student board exam records, faculty records, accreditation, and KPI request tools will appear here as those portal modules are connected.</span></div>
-      <button className="submit-button portal-signout" type="button" onClick={handleLogout}>Sign out <span aria-hidden="true">→</span></button>
-    </div>
-    <footer className="portal-footer">© {new Date().getFullYear()} Zamboanga Peninsula Polytechnic State University</footer>
-  </section></main>;
+  if (user) {
+    const activeItem = NAVIGATION.find((item) => item.id === activeSection) || NAVIGATION[0];
+    const counts = overview?.counts || {};
+    const scorecards = overview?.scorecards || [];
+    const formatValue = (value) => Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 });
+    return <main className="portal-layout">
+      <aside className="portal-sidebar">
+        <div className="sidebar-brand"><img src="/zppsu-logo.png" alt="" /><div><strong>ZPPSU</strong><span>VPAA PORTAL</span></div></div>
+        <div className="sidebar-label">VPAA / ADMINISTRATOR</div>
+        <nav className="sidebar-nav" aria-label="VPAA portal sections">
+          {NAVIGATION.map((item) => <button key={item.id} type="button" className={`nav-item ${activeSection === item.id ? 'active' : ''}`} onClick={() => setActiveSection(item.id)} aria-current={activeSection === item.id ? 'page' : undefined}><span className="nav-icon" aria-hidden="true">{item.icon}</span><span>{item.label}</span></button>)}
+        </nav>
+        <div className="sidebar-account"><span className="account-avatar">{user.display_name?.slice(0, 1) || 'V'}</span><div className="account-meta"><strong>{user.display_name}</strong><span>Vice President for Academic Affairs</span></div><button type="button" className="sidebar-signout" onClick={handleLogout} aria-label="Sign out" title="Sign out">↪</button></div>
+      </aside>
+      <section className="portal-main">
+        <header className="portal-topbar"><div><span className="topbar-kicker">ZPPSU · INSTITUTIONAL RECORDS</span><h1>{activeItem.label}</h1></div><div className="topbar-user"><span className="status-dot" /> <span>{user.email}</span></div></header>
+        {activeSection === 'dashboard' ? <div className="dashboard-content">
+          <div className="overview-heading"><div><h2>Institutional overview</h2><p>A university wide view of academic records, KPI activity, and performance.</p></div><span className="live-badge"><i /> CURRENT OVERVIEW</span></div>
+          {overviewError && <div className="dashboard-error" role="alert">{overviewError}</div>}
+          <div className="summary-grid">
+            <article className="summary-card"><div className="summary-top"><span>Faculty records</span><span className="summary-icon gold">♟</span></div><strong>{overviewLoading ? '—' : formatValue(counts.faculty || 0)}</strong><small>University faculty profiles</small></article>
+            <article className="summary-card"><div className="summary-top"><span>Board exam records</span><span className="summary-icon blush">▣</span></div><strong>{overviewLoading ? '—' : formatValue(counts.board_exam_records || 0)}</strong><small>Student exam outcomes recorded</small></article>
+            <article className="summary-card"><div className="summary-top"><span>Current accreditations</span><span className="summary-icon lavender">✿</span></div><strong>{overviewLoading ? '—' : formatValue(counts.accredited_programs || 0)}</strong><small>Program and campus combinations</small></article>
+            <article className="summary-card"><div className="summary-top"><span>Open KPI assignments</span><span className="summary-icon green">◯</span></div><strong>{overviewLoading ? '—' : formatValue(counts.open_kpi_requests || 0)}</strong><small>Requests awaiting submissions</small></article>
+          </div>
+          <section className="scorecard-panel">
+            <div className="panel-heading"><div><span className="panel-kicker">PERFORMANCE MONITORING</span><h2>Institutional scorecard</h2><p>Compare institutional targets with actual performance.</p></div><button type="button" className="panel-link" onClick={() => setActiveSection('scorecards')}>View scorecards <span>→</span></button></div>
+            {overviewLoading ? <div className="empty-scorecard">Loading institutional scorecard…</div> : scorecards.length === 0 ? <div className="empty-scorecard"><span className="empty-mark">◎</span><strong>No scorecard measures yet</strong><p>Institutional targets and actual results will appear here once KPI scorecard data is entered.</p><button type="button" className="outline-button" onClick={() => setActiveSection('scorecards')}>Open KPI scorecards</button></div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th><th>PROGRESS TO TARGET</th></tr></thead><tbody>{scorecards.map((item) => {
+              const target = Number(item.target_value);
+              const actual = item.actual_value === null ? null : Number(item.actual_value);
+              const progress = actual === null || target <= 0 ? 0 : Math.min((actual / target) * 100, 100);
+              return <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(target)} {item.unit}</td><td>{actual === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(actual)} ${item.unit}`}</td><td><div className="progress-cell"><div className="progress-track"><span style={{ width: `${progress}%` }} /></div><small>{actual === null ? 'No actual reported' : `${formatValue(progress)}% of target`}</small></div></td></tr>;
+            })}</tbody></table></div>}
+          </section>
+          <div className="overview-bottom"><section className="system-pulse"><div className="panel-heading compact"><div><span className="panel-kicker">SYSTEM COVERAGE</span><h2>Records at a glance</h2></div></div><div className="pulse-row"><span>Academic programs</span><strong>{overviewLoading ? '—' : formatValue(counts.programs || 0)}</strong></div><div className="pulse-row"><span>Programs with current accreditation</span><strong>{overviewLoading ? '—' : formatValue(counts.accredited_programs || 0)}</strong></div><div className="pulse-row"><span>Board exam outcomes</span><strong>{overviewLoading ? '—' : formatValue(counts.board_exam_records || 0)}</strong></div></section>
+            <section className="welcome-panel"><span className="welcome-symbol">✦</span><span className="panel-kicker">VICE PRESIDENT FOR ACADEMIC AFFAIRS</span><h2>Welcome, {user.display_name?.split(' ')[0] || 'VPAA'}</h2><p>Use this workspace to monitor records and institutional performance across ZPPSU.</p></section></div>
+        </div> : activeSection === 'scorecards' ? <div className="module-placeholder scorecard-management">
+          <span className="module-icon">{activeItem.icon}</span><span className="panel-kicker">PERFORMANCE MONITORING</span><h2>Institutional KPI scorecards</h2><p>Record a measure and compare its target with actual institutional performance.</p>
+          <form className="scorecard-form" onSubmit={handleScorecardSave}>
+            <label>Measure name<input required maxLength="200" value={scorecardForm.indicator} onChange={(event) => setScorecardForm({ ...scorecardForm, indicator: event.target.value })} placeholder="e.g. Board exam passing rate" /></label>
+            <label>Strategic area<input maxLength="120" value={scorecardForm.strategic_area} onChange={(event) => setScorecardForm({ ...scorecardForm, strategic_area: event.target.value })} /></label>
+            <label>Academic year<input required maxLength="20" value={scorecardForm.academic_year} onChange={(event) => setScorecardForm({ ...scorecardForm, academic_year: event.target.value })} placeholder="e.g. 2026–2027" /></label>
+            <label>Target<input required type="number" min="0" step="any" value={scorecardForm.target_value} onChange={(event) => setScorecardForm({ ...scorecardForm, target_value: event.target.value })} /></label>
+            <label>Actual<input type="number" min="0" step="any" value={scorecardForm.actual_value} onChange={(event) => setScorecardForm({ ...scorecardForm, actual_value: event.target.value })} placeholder="Leave blank until reported" /></label>
+            <label>Unit<input required maxLength="40" value={scorecardForm.unit} onChange={(event) => setScorecardForm({ ...scorecardForm, unit: event.target.value })} placeholder="%, students, points…" /></label>
+            <button className="submit-button scorecard-save" type="submit" disabled={scorecardSaving}>{scorecardSaving ? 'Saving…' : 'Add scorecard measure'} <span aria-hidden="true">→</span></button>
+          </form>
+          {scorecardMessage && <p className="scorecard-message" role="status">{scorecardMessage}</p>}
+          <div className="managed-scorecards"><div className="managed-heading"><strong>Current measures</strong><span>{scorecards.length} active</span></div>
+            {scorecards.length === 0 ? <div className="managed-empty">No institutional measures have been added yet.</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th></tr></thead><tbody>{scorecards.map((item) => <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(item.target_value)} {item.unit}</td><td>{item.actual_value === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(item.actual_value)} ${item.unit}`}</td></tr>)}</tbody></table></div>}
+          </div>
+        </div> : <Workspace key={activeSection} section={activeSection} />}
+      </section>
+    </main>;
+  }
 
   return <main className="login-page">
     <section className="login-shell" aria-label="ZPPSU account access">
