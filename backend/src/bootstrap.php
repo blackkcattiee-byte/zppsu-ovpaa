@@ -6,7 +6,13 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-$allowedOrigins = array_filter(array_map('trim', explode(',', getenv('FRONTEND_ORIGINS') ?: '')));
+$allowedOrigins = array_values(array_unique(array_filter(array_map(
+    'trim',
+    array_merge(
+        explode(',', getenv('FRONTEND_ORIGINS') ?: ''),
+        ['https://zppsuovpaa.vercel.app']
+    )
+))));
 if ($origin !== '' && in_array($origin, $allowedOrigins, true)) {
     header("Access-Control-Allow-Origin: {$origin}");
     header('Access-Control-Allow-Credentials: true');
