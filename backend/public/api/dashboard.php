@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__ . '/../../src/bootstrap.php';
+require_once '/var/www/app/src/bootstrap.php';
 
 session_start();
 $user = $_SESSION['user'] ?? null;
