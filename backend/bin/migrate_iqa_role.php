@@ -12,6 +12,7 @@ try {
     $pdo->beginTransaction();
     $pdo->exec('ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_role_check');
     $pdo->exec("UPDATE accounts SET role = 'iqa' WHERE role = 'qia'");
+    $pdo->exec("UPDATE accounts SET display_name = 'Institutional Quality Assurance' WHERE role = 'iqa' AND lower(display_name) = 'quality improvement and accreditation'");
     $pdo->exec("ALTER TABLE accounts ADD CONSTRAINT accounts_role_check CHECK (role IN ('vpaa','iqa','cet_dean','cet_chair','cte_dean','cte_chair'))");
     $pdo->commit();
     fwrite(STDOUT, "IQA role migration completed.\n");

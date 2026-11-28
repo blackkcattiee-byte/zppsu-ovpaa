@@ -7,7 +7,7 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/../src/db.php';
 
-$name = trim((string) (getenv('IQA_DISPLAY_NAME') ?: 'Quality Improvement and Accreditation'));
+$name = trim((string) (getenv('IQA_DISPLAY_NAME') ?: 'Institutional Quality Assurance'));
 $email = trim((string) (getenv('IQA_EMAIL') ?: ''));
 $password = (string) (getenv('IQA_PASSWORD') ?: '');
 if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($password) < 6) {
