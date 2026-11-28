@@ -51,7 +51,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!user || user.role !== 'vpaa') return;
+    if (!user || !['vpaa', 'cet_dean', 'cet_chair'].includes(user.role)) return;
     setOverviewLoading(true);
     fetch(DASHBOARD_API, { credentials: 'include' })
       .then(async (response) => {
@@ -86,15 +86,22 @@ export default function App() {
   }
 
   async function handleLogout() {
-    await fetch(AUTH_API, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'logout' }),
-    });
-    setUser(null);
-    setPassword('');
-    setNotice('You have signed out.');
+    try {
+      await fetch(AUTH_API, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'logout' }),
+      });
+    } catch {
+      // Always return to the sign-in screen even if the server session is unavailable.
+    } finally {
+      setUser(null);
+      setPassword('');
+      setView('login');
+      setActiveSection('dashboard');
+      setNotice('You have signed out.');
+    }
   }
 
   async function handleScorecardSave(event) {
@@ -134,22 +141,41 @@ export default function App() {
   }
 
   if (user) {
-    const activeItem = NAVIGATION.find((item) => item.id === activeSection) || NAVIGATION[0];
+    const cetAccount = ['cet_dean', 'cet_chair'].includes(user.role);
+    const visibleNavigation = cetAccount
+      ? NAVIGATION.filter((item) => ['dashboard', 'board-exams', 'assignments', 'reports'].includes(item.id))
+        .map((item) => item.id === 'assignments' ? { ...item, label: 'KPI' } : item)
+      : NAVIGATION;
+    const currentSection = cetAccount && !visibleNavigation.some((item) => item.id === activeSection) ? 'dashboard' : activeSection;
+    const activeItem = visibleNavigation.find((item) => item.id === currentSection) || visibleNavigation[0];
     const counts = overview?.counts || {};
     const scorecards = overview?.scorecards || [];
     const formatValue = (value) => Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 });
     return <main className="portal-layout">
       <aside className="portal-sidebar">
-        <div className="sidebar-brand"><img src="/zppsu-logo.png" alt="" /><div><strong>ZPPSU</strong><span>VPAA PORTAL</span></div></div>
-        <div className="sidebar-label">VPAA / ADMINISTRATOR</div>
-        <nav className="sidebar-nav" aria-label="VPAA portal sections">
-          {NAVIGATION.map((item) => <button key={item.id} type="button" className={`nav-item ${activeSection === item.id ? 'active' : ''}`} onClick={() => setActiveSection(item.id)} aria-current={activeSection === item.id ? 'page' : undefined}><span className="nav-icon" aria-hidden="true">{item.icon}</span><span>{item.label}</span></button>)}
+        <div className="sidebar-brand"><img src="/zppsu-logo.png" alt="" /><div><strong>ZPPSU</strong><span>{cetAccount ? 'CET PORTAL' : 'VPAA PORTAL'}</span></div></div>
+        <div className="sidebar-label">{cetAccount ? 'CET DEPARTMENT' : 'VPAA / ADMINISTRATOR'}</div>
+        <nav className="sidebar-nav" aria-label={cetAccount ? 'CET portal sections' : 'VPAA portal sections'}>
+          {visibleNavigation.map((item) => <button key={item.id} type="button" className={`nav-item ${currentSection === item.id ? 'active' : ''}`} onClick={() => setActiveSection(item.id)} aria-current={currentSection === item.id ? 'page' : undefined}><span className="nav-icon" aria-hidden="true">{item.icon}</span><span>{item.label}</span></button>)}
         </nav>
-        <div className="sidebar-account"><span className="account-avatar">{user.display_name?.slice(0, 1) || 'V'}</span><div className="account-meta"><strong>{user.display_name}</strong><span>Vice President for Academic Affairs</span></div><button type="button" className="sidebar-signout" onClick={handleLogout} aria-label="Sign out" title="Sign out">↪</button></div>
+        <div className="sidebar-account"><div className="account-profile"><span className="account-avatar">{user.display_name?.slice(0, 1) || 'V'}</span><div className="account-meta"><strong>{user.display_name}</strong><span>{cetAccount ? (user.role === 'cet_dean' ? 'CET Dean' : 'CET Chair') : 'Vice President for Academic Affairs'}</span></div></div><button type="button" className="sidebar-signout" onClick={handleLogout}><span aria-hidden="true">↪</span><span>Log out</span></button></div>
       </aside>
       <section className="portal-main">
-        <header className="portal-topbar"><div><span className="topbar-kicker">ZPPSU · INSTITUTIONAL RECORDS</span><h1>{activeItem.label}</h1></div><div className="topbar-user"><span className="status-dot" /> <span>{user.email}</span></div></header>
-        {activeSection === 'dashboard' ? <div className="dashboard-content">
+        <header className="portal-topbar"><div><span className="topbar-kicker">{cetAccount ? 'ZPPSU · CET DEPARTMENT' : 'ZPPSU · INSTITUTIONAL RECORDS'}</span><h1>{activeItem.label}</h1></div><div className="topbar-user"><span className="status-dot" /> <span>{user.email}</span></div></header>
+        {currentSection === 'dashboard' && cetAccount ? <div className="dashboard-content">
+          <div className="overview-heading"><div><h2>CET dashboard</h2><p>Board examination submissions and KPI assignments for the College of Engineering Technology.</p></div><span className="live-badge"><i /> CET WORKSPACE</span></div>
+          {overviewError && <div className="dashboard-error" role="alert">{overviewError}</div>}
+          <div className="summary-grid">
+            <article className="summary-card"><div className="summary-top"><span>Board exam records</span><span className="summary-icon blush">▣</span></div><strong>{overviewLoading ? '—' : formatValue(counts.board_exam_records || 0)}</strong><small>CET examinee outcomes entered</small></article>
+            <article className="summary-card"><div className="summary-top"><span>Passed examinees</span><span className="summary-icon green">✓</span></div><strong>{overviewLoading ? '—' : formatValue(counts.passed || 0)}</strong><small>CET board exam pass results</small></article>
+            <article className="summary-card"><div className="summary-top"><span>Open KPI assignments</span><span className="summary-icon lavender">◯</span></div><strong>{overviewLoading ? '—' : formatValue(counts.open_kpi_requests || 0)}</strong><small>Requests accepting submissions</small></article>
+            <article className="summary-card"><div className="summary-top"><span>Board exam programs</span><span className="summary-icon gold">▤</span></div><strong>{overviewLoading ? '—' : formatValue(counts.programs || 0)}</strong><small>CET programs in the system</small></article>
+          </div>
+          <section className="scorecard-panel">
+            <div className="panel-heading"><div><span className="panel-kicker">CET DATA ENTRY</span><h2>Manage board exam submissions</h2><p>Enter student outcomes against an open KPI request and review CET performance reports.</p></div></div>
+            <div className="panel-heading"><button type="button" className="outline-button" onClick={() => setActiveSection('board-exams')}>Open board exam records</button><button type="button" className="outline-button" onClick={() => setActiveSection('assignments')}>View KPI assignments</button><button type="button" className="outline-button" onClick={() => setActiveSection('reports')}>View reports</button></div>
+          </section>
+        </div> : currentSection === 'dashboard' ? <div className="dashboard-content">
           <div className="overview-heading"><div><h2>Institutional overview</h2><p>A university wide view of academic records, KPI activity, and performance.</p></div><span className="live-badge"><i /> CURRENT OVERVIEW</span></div>
           {overviewError && <div className="dashboard-error" role="alert">{overviewError}</div>}
           <div className="summary-grid">
@@ -169,7 +195,7 @@ export default function App() {
           </section>
           <div className="overview-bottom"><section className="system-pulse"><div className="panel-heading compact"><div><span className="panel-kicker">SYSTEM COVERAGE</span><h2>Records at a glance</h2></div></div><div className="pulse-row"><span>Academic programs</span><strong>{overviewLoading ? '—' : formatValue(counts.programs || 0)}</strong></div><div className="pulse-row"><span>Programs with current accreditation</span><strong>{overviewLoading ? '—' : formatValue(counts.accredited_programs || 0)}</strong></div><div className="pulse-row"><span>Board exam outcomes</span><strong>{overviewLoading ? '—' : formatValue(counts.board_exam_records || 0)}</strong></div></section>
             <section className="welcome-panel"><span className="welcome-symbol">✦</span><span className="panel-kicker">VICE PRESIDENT FOR ACADEMIC AFFAIRS</span><h2>Welcome, {user.display_name?.split(' ')[0] || 'VPAA'}</h2><p>Use this workspace to monitor records and institutional performance across ZPPSU.</p></section></div>
-        </div> : activeSection === 'scorecards' ? <div className="module-placeholder scorecard-management">
+        </div> : currentSection === 'scorecards' ? <div className="module-placeholder scorecard-management">
           <span className="module-icon">{activeItem.icon}</span><span className="panel-kicker">PERFORMANCE MONITORING</span><h2>Institutional KPI scorecards</h2><p>Record a measure and compare its target with actual institutional performance.</p>
           <form className="scorecard-form" onSubmit={handleScorecardSave}>
             <label>Measure name<input required maxLength="200" value={scorecardForm.indicator} onChange={(event) => setScorecardForm({ ...scorecardForm, indicator: event.target.value })} placeholder="e.g. Board exam passing rate" /></label>
@@ -184,7 +210,7 @@ export default function App() {
           <div className="managed-scorecards"><div className="managed-heading"><strong>Current measures</strong><span>{scorecards.length} active</span></div>
             {scorecards.length === 0 ? <div className="managed-empty">No institutional measures have been added yet.</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th></tr></thead><tbody>{scorecards.map((item) => <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(item.target_value)} {item.unit}</td><td>{item.actual_value === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(item.actual_value)} ${item.unit}`}</td></tr>)}</tbody></table></div>}
           </div>
-        </div> : <Workspace key={activeSection} section={activeSection} />}
+        </div> : <Workspace key={currentSection} section={currentSection} isCet={cetAccount} />}
       </section>
     </main>;
   }

@@ -9,13 +9,19 @@ if (!$user) {
     echo json_encode(['error' => 'Sign in to view the dashboard.']);
     exit;
 }
-if (($user['role'] ?? '') !== 'vpaa') {
+if (($user['role'] ?? '') !== 'vpaa' && !in_array(($user['role'] ?? ''), ['cet_dean', 'cet_chair'], true)) {
     http_response_code(403);
-    echo json_encode(['error' => 'This dashboard is available to VPAA accounts.']);
+    echo json_encode(['error' => 'This dashboard is not available to this account.']);
     exit;
 }
+$isCet = in_array(($user['role'] ?? ''), ['cet_dean', 'cet_chair'], true);
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    if ($isCet) {
+        http_response_code(403);
+        echo json_encode(['error' => 'CET accounts cannot edit institutional scorecards.']);
+        exit;
+    }
     $input = json_input();
     $indicator = trim((string) ($input['indicator'] ?? ''));
     $area = trim((string) ($input['strategic_area'] ?? '')) ?: 'Institutional Performance';
@@ -61,8 +67,25 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
     exit;
 }
 
-respond(function (): array {
+respond(function () use ($isCet): array {
     $pdo = db();
+    if ($isCet) {
+        $department = 'College of Engineering and Technology';
+        $count = $pdo->prepare('SELECT COUNT(*) FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id WHERE d.name=?');
+        $count->execute([$department]);
+        $records = (int) $count->fetchColumn();
+        $passed = $pdo->prepare("SELECT COUNT(*) FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id WHERE d.name=? AND b.result='passed'");
+        $passed->execute([$department]);
+        $programs = $pdo->prepare('SELECT COUNT(*) FROM programs p JOIN departments d ON d.id=p.department_id WHERE d.name=? AND p.board_exam=TRUE');
+        $programs->execute([$department]);
+        $openRequests = (int) $pdo->query("SELECT COUNT(*) FROM kpi_requests WHERE status='open'")->fetchColumn();
+        return ['counts' => [
+            'board_exam_records' => $records,
+            'passed' => (int) $passed->fetchColumn(),
+            'open_kpi_requests' => $openRequests,
+            'programs' => (int) $programs->fetchColumn(),
+        ], 'scorecards' => []];
+    }
     $counts = [
         'faculty' => (int) $pdo->query('SELECT COUNT(*) FROM faculty')->fetchColumn(),
         'board_exam_records' => (int) $pdo->query('SELECT COUNT(*) FROM board_exam_records')->fetchColumn(),

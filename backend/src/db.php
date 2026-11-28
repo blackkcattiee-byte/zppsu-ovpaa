@@ -29,6 +29,7 @@ function db(): PDO
 
     $dsn = "pgsql:host={$host};port={$port};dbname={$name}";
     if ($sslmode) $dsn .= ";sslmode={$sslmode}";
+    if (!empty($options['options'])) $dsn .= ";options=" . str_replace(';', '\\;', (string) $options['options']);
     $pdo = new PDO($dsn, $user, $pass, [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,

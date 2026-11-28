@@ -9,13 +9,19 @@ if (!$user) {
     echo json_encode(['error' => 'Sign in to access this workspace.']);
     exit;
 }
-if (($user['role'] ?? '') !== 'vpaa') {
+if (($user['role'] ?? '') !== 'vpaa' && !in_array(($user['role'] ?? ''), ['cet_dean', 'cet_chair'], true)) {
     http_response_code(403);
     echo json_encode(['error' => 'This workspace is available to VPAA accounts.']);
     exit;
 }
 
 $section = (string) ($_GET['section'] ?? '');
+$isCet = in_array(($user['role'] ?? ''), ['cet_dean', 'cet_chair'], true);
+if ($isCet && !in_array($section, ['board-exams', 'assignments', 'reports'], true)) {
+    http_response_code(403);
+    echo json_encode(['error' => 'CET accounts can access board exam records only.']);
+    exit;
+}
 $pdo = db();
 
 function write_audit(PDO $pdo, array $user, string $action, string $entity, int $id, array $details = []): void
@@ -25,7 +31,7 @@ function write_audit(PDO $pdo, array $user, string $action, string $entity, int 
 }
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
-    respond(function () use ($pdo, $section): array {
+    respond(function () use ($pdo, $section, $isCet): array {
         $lookups = [
             'departments' => $pdo->query('SELECT id, name FROM departments ORDER BY name')->fetchAll(),
             'campuses' => $pdo->query('SELECT id, name FROM campuses ORDER BY name')->fetchAll(),
@@ -36,15 +42,23 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 $items = $pdo->query('SELECT f.id, f.employee_no, f.full_name, d.name AS department, c.name AS campus, f.appointment_type, f.academic_rank, COALESCE(string_agg(q.degree_name, \' · \' ORDER BY q.degree_level), \'\') AS qualifications FROM faculty f JOIN departments d ON d.id=f.department_id LEFT JOIN campuses c ON c.id=f.campus_id LEFT JOIN faculty_qualifications q ON q.faculty_id=f.id GROUP BY f.id, d.name, c.name ORDER BY f.full_name')->fetchAll();
                 return ['items' => $items, 'lookups' => $lookups];
             case 'board-exams':
-                $items = $pdo->query('SELECT b.id,b.student_name,b.student_number,b.graduation_year,b.exam_date,b.first_time,b.result,p.name AS program,c.name AS campus,r.title AS request_title FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN campuses c ON c.id=b.campus_id JOIN kpi_requests r ON r.id=b.request_id ORDER BY b.created_at DESC')->fetchAll();
+                $sql = 'SELECT b.id,b.student_name,b.student_number,b.graduation_year,b.exam_date,b.first_time,b.result,p.name AS program,c.name AS campus,r.title AS request_title FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id JOIN campuses c ON c.id=b.campus_id JOIN kpi_requests r ON r.id=b.request_id';
+                if ($isCet) $sql .= " WHERE d.name = 'College of Engineering and Technology'";
+                $items = $pdo->query($sql . ' ORDER BY b.created_at DESC')->fetchAll();
                 $requests = $pdo->query("SELECT id,title,academic_year,exam_name FROM kpi_requests WHERE status='open' ORDER BY due_date NULLS LAST, created_at DESC")->fetchAll();
-                $lookups['programs'] = $pdo->query('SELECT id,name FROM programs WHERE board_exam=TRUE ORDER BY name')->fetchAll();
+                $programSql = 'SELECT p.id,p.name FROM programs p JOIN departments d ON d.id=p.department_id WHERE p.board_exam=TRUE';
+                if ($isCet) $programSql .= " AND d.name = 'College of Engineering and Technology'";
+                $lookups['programs'] = $pdo->query($programSql . ' ORDER BY p.name')->fetchAll();
                 return ['items' => $items, 'lookups' => $lookups, 'requests' => $requests];
             case 'accreditation':
                 $items = $pdo->query('SELECT a.id,a.accreditation_level,a.accrediting_body,a.status,a.valid_from,a.valid_until,a.notes,p.name AS program,c.name AS campus FROM program_accreditations a JOIN programs p ON p.id=a.program_id JOIN campuses c ON c.id=a.campus_id ORDER BY a.updated_at DESC')->fetchAll();
                 return ['items' => $items, 'lookups' => $lookups];
             case 'assignments':
-                $items = $pdo->query('SELECT r.id,r.title,r.instructions,r.academic_year,r.exam_name,r.due_date,r.status,a.display_name AS created_by,COUNT(b.id)::int AS records_entered FROM kpi_requests r JOIN accounts a ON a.id=r.created_by LEFT JOIN board_exam_records b ON b.request_id=r.id GROUP BY r.id,a.display_name ORDER BY r.created_at DESC')->fetchAll();
+                if ($isCet) {
+                    $items = $pdo->query("SELECT r.id,r.title,r.instructions,r.academic_year,r.exam_name,r.due_date,r.status,a.display_name AS created_by,COUNT(b.id) FILTER (WHERE d.name='College of Engineering and Technology')::int AS records_entered FROM kpi_requests r JOIN accounts a ON a.id=r.created_by LEFT JOIN board_exam_records b ON b.request_id=r.id LEFT JOIN programs p ON p.id=b.program_id LEFT JOIN departments d ON d.id=p.department_id GROUP BY r.id,a.display_name ORDER BY r.created_at DESC")->fetchAll();
+                } else {
+                    $items = $pdo->query('SELECT r.id,r.title,r.instructions,r.academic_year,r.exam_name,r.due_date,r.status,a.display_name AS created_by,COUNT(b.id)::int AS records_entered FROM kpi_requests r JOIN accounts a ON a.id=r.created_by LEFT JOIN board_exam_records b ON b.request_id=r.id GROUP BY r.id,a.display_name ORDER BY r.created_at DESC')->fetchAll();
+                }
                 return ['items' => $items, 'lookups' => $lookups];
             case 'users':
                 $items = $pdo->query('SELECT id,display_name,email,role,active,created_at FROM accounts ORDER BY display_name')->fetchAll();
@@ -53,7 +67,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 $items = $pdo->query('SELECT l.id,l.action,l.entity,l.entity_id,l.details,l.created_at,a.display_name,a.email FROM audit_logs l LEFT JOIN accounts a ON a.id=l.account_id ORDER BY l.created_at DESC LIMIT 200')->fetchAll();
                 return ['items' => $items];
             case 'reports':
-                $items = $pdo->query("SELECT p.name AS program,c.name AS campus,COUNT(b.id)::int AS total_examinees,COUNT(*) FILTER (WHERE b.result='passed')::int AS passed,COUNT(*) FILTER (WHERE b.result='failed')::int AS failed,CASE WHEN COUNT(*) FILTER (WHERE b.result IN ('passed','failed'))=0 THEN NULL ELSE ROUND(100.0*COUNT(*) FILTER (WHERE b.result='passed')/COUNT(*) FILTER (WHERE b.result IN ('passed','failed')),1) END AS passing_rate FROM programs p JOIN program_campuses pc ON pc.program_id=p.id JOIN campuses c ON c.id=pc.campus_id LEFT JOIN board_exam_records b ON b.program_id=p.id AND b.campus_id=c.id WHERE p.board_exam=TRUE GROUP BY p.id,c.id ORDER BY p.name,c.name")->fetchAll();
+                $reportSql = "SELECT p.name AS program,c.name AS campus,COUNT(b.id)::int AS total_examinees,COUNT(*) FILTER (WHERE b.result='passed')::int AS passed,COUNT(*) FILTER (WHERE b.result='failed')::int AS failed,CASE WHEN COUNT(*) FILTER (WHERE b.result IN ('passed','failed'))=0 THEN NULL ELSE ROUND(100.0*COUNT(*) FILTER (WHERE b.result='passed')/COUNT(*) FILTER (WHERE b.result IN ('passed','failed')),1) END AS passing_rate FROM programs p JOIN departments d ON d.id=p.department_id JOIN program_campuses pc ON pc.program_id=p.id JOIN campuses c ON c.id=pc.campus_id LEFT JOIN board_exam_records b ON b.program_id=p.id AND b.campus_id=c.id WHERE p.board_exam=TRUE";
+                if ($isCet) $reportSql .= " AND d.name = 'College of Engineering and Technology'";
+                $items = $pdo->query($reportSql . ' GROUP BY p.id,c.id ORDER BY p.name,c.name')->fetchAll();
                 return ['items' => $items];
             case 'ai-support':
                 $facultyCount = (int) $pdo->query('SELECT COUNT(*) FROM faculty')->fetchColumn();
@@ -101,6 +117,11 @@ try {
         case 'board-exams':
             $name = trim((string) ($input['student_name'] ?? ''));
             if ($name === '' || empty($input['request_id']) || empty($input['program_id']) || empty($input['campus_id']) || !in_array($input['result'] ?? '', ['passed','failed','pending','absent'], true)) throw new InvalidArgumentException('Request, program, campus, student name, and result are required.');
+            if ($isCet) {
+                $check = $pdo->prepare("SELECT COUNT(*) FROM programs p JOIN departments d ON d.id=p.department_id WHERE p.id=? AND p.board_exam=TRUE AND d.name='College of Engineering and Technology'");
+                $check->execute([(int) $input['program_id']]);
+                if ((int) $check->fetchColumn() !== 1) throw new InvalidArgumentException('Choose a board exam program under the College of Engineering and Technology.');
+            }
             $stmt = $pdo->prepare('INSERT INTO board_exam_records (request_id,program_id,campus_id,student_number,student_name,graduation_year,exam_date,first_time,result,entered_by) VALUES (?,?,?,?,?,NULLIF(?,\'\')::smallint,NULLIF(?,\'\')::date,?,?,?) RETURNING id');
             $stmt->execute([(int)$input['request_id'],(int)$input['program_id'],(int)$input['campus_id'],trim((string)($input['student_number']??''))?:null,$name,(string)($input['graduation_year']??''),(string)($input['exam_date']??''),filter_var($input['first_time']??true,FILTER_VALIDATE_BOOL),$input['result'],(int)$user['id']]);
             $id=(int)$stmt->fetchColumn();
