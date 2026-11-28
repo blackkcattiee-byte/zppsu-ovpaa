@@ -1,5 +1,7 @@
 <?php
-require_once dirname(__DIR__, 2) . '/src/bootstrap.php';
+$bootstrap = dirname(__DIR__, 2) . '/app/src/bootstrap.php';
+if (!is_file($bootstrap)) $bootstrap = dirname(__DIR__, 2) . '/src/bootstrap.php';
+require_once $bootstrap;
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
