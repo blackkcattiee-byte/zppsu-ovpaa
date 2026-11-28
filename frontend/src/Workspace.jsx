@@ -9,15 +9,16 @@ const MODULES = {
       ['full_name','Full name','text',true],['employee_no','Employee number','text'],['department_id','Department','select',true,'departments'],['campus_id','Campus','select',false,'campuses'],
       ['appointment_type','Appointment','select',true,[['regular','Regular'],['visiting','Visiting lecturer']]],['academic_rank','Academic rank','text'],
       ['degree_name','Highest degree','text'],['degree_level','Degree level','select',false,[['masters','Master’s'],['doctorate','Doctorate'],['post_doctorate','Post doctorate'],['bachelors','Bachelor’s'],['other','Other']]],['field_of_study','Field of study','text'],['institution','Institution','text'],['year_completed','Year completed','number'],
+      ['additional_qualifications','Additional qualifications','textarea'],
     ], columns: [['full_name','Faculty member'],['department','Department'],['campus','Campus'],['appointment_type','Appointment'],['academic_rank','Rank'],['qualifications','Qualifications']],
   },
   'board-exams': {
-    title: 'Board Exam Records', description: 'Record CET examinees and their board exam outcomes under an open KPI assignment.',
+    title: 'Board Exam Records', description: 'Record your college’s examinees and their board exam outcomes under an open KPI assignment.',
     fields: [['request_id','KPI assignment','select',true,'requests'],['program_id','Board exam program','select',true,'programs'],['campus_id','Campus','select',true,'campuses'],['student_name','Student name','text',true],['student_number','Student number','text'],['graduation_year','Graduation year','number'],['exam_date','Exam date','date'],['first_time','First-time examinee','select',true,[['true','Yes'],['false','No']]],['result','Result','select',true,[['passed','Passed'],['failed','Failed'],['pending','Pending'],['absent','Absent']]]],
     columns: [['student_name','Student'],['program','Program'],['campus','Campus'],['request_title','KPI assignment'],['graduation_year','Graduation year'],['result','Result']],
   },
   accreditation: {
-    title: 'QIA Accreditation', description: 'Track accreditation level, status, validity, and evidence by campus and program.',
+    title: 'IQA Accreditation', description: 'Track accreditation level, status, validity, and evidence by campus and program.',
     fields: [['program_id','Program','select',true,'programs'],['campus_id','Campus','select',true,'campuses'],['accreditation_level','Accreditation level','text',true],['accrediting_body','Accrediting body','text'],['status','Status','select',true,[['current','Current'],['candidate','Candidate'],['expired','Expired'],['planned','Planned']]],['valid_from','Valid from','date'],['valid_until','Valid until','date'],['evidence_url','Evidence link','url'],['notes','Notes','textarea']],
     columns: [['program','Program'],['campus','Campus'],['accreditation_level','Level'],['status','Status'],['accrediting_body','Accrediting body'],['valid_until','Valid until']],
   },
@@ -27,7 +28,7 @@ const MODULES = {
     columns: [['title','Request'],['exam_name','Board exam'],['academic_year','Academic year'],['due_date','Due date'],['status','Status'],['records_entered','Records entered']],
   },
   users: {
-    title: 'User Management', description: 'Create accounts for VPAA, QIA, and college dean and chair roles.',
+    title: 'User Management', description: 'Create accounts for VPAA, IQA, and college dean and chair roles.',
     fields: [['display_name','Name','text',true],['email','Email','email',true],['password','Temporary password','password',true],['role','Role','select',true,'roles']],
     columns: [['display_name','Name'],['email','Email'],['role','Role'],['active','Active'],['created_at','Created']],
   },
@@ -39,7 +40,7 @@ const MODULES = {
 const optionList = (field, data) => {
   const source = field[4];
   if (Array.isArray(source)) return source;
-  if (source === 'roles') return (data.roles || []).map((role) => [role, role.replaceAll('_',' ').toUpperCase()]);
+  if (source === 'roles') return (data.roles || []).map((role) => [role, ({ vpaa: 'VPAA', iqa: 'IQA', cet_dean: 'CET Dean', cet_chair: 'CET Chair', cte_dean: 'CTE Dean', cte_chair: 'CTE Chair' })[role] || role]);
   return (data.lookups?.[source] || []).map((option) => [option.id, option.name]);
 };
 
@@ -47,14 +48,18 @@ function displayValue(value, key) {
   if (value === null || value === undefined || value === '') return '—';
   if (typeof value === 'object') return JSON.stringify(value);
   if (key === 'appointment_type') return value === 'visiting' ? 'Visiting lecturer' : 'Regular';
-  if (key === 'role') return ({ cet_dean: 'CET Dean', cet_chair: 'CET Chair' })[value] || String(value).replaceAll('_',' ');
+  if (key === 'role') return ({ cet_dean: 'CET Dean', cet_chair: 'CET Chair', cte_dean: 'CTE Dean', cte_chair: 'CTE Chair' })[value] || String(value).replaceAll('_',' ');
   if (key === 'active') return value ? 'Active' : 'Inactive';
   if (key === 'passing_rate') return `${value}%`;
   return String(value);
 }
 
-export default function Workspace({ section, isCet = false }) {
-  const config = MODULES[section];
+export default function Workspace({ section, isCollege = false, isIqa = false, collegeCode = 'CET' }) {
+  const config = isIqa && section === 'reports' ? {
+    title: 'Program Accreditation Report',
+    description: 'Review accreditation level, status, and validity for university programs at each campus.',
+    columns: [['program','Program'],['campus','Campus'],['accreditation_level','Level'],['status','Status'],['accrediting_body','Accrediting body'],['valid_until','Valid until']],
+  } : MODULES[section];
   const [data, setData] = useState({ items: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -96,10 +101,10 @@ export default function Workspace({ section, isCet = false }) {
 
   const items = data.items || [];
   return <div className="module-placeholder workspace-page">
-    <div className="workspace-intro"><span className="panel-kicker">{section === 'board-exams' ? 'BOARD EXAM DATA ENTRY' : isCet ? 'CET WORKSPACE' : 'VPAA WORKSPACE'}</span><h2>{config.title}</h2><p>{config.description}</p><span className="record-count">{loading ? 'Loading…' : `${items.length} record${items.length === 1 ? '' : 's'}`}</span></div>
+    <div className="workspace-intro"><span className="panel-kicker">{section === 'board-exams' ? 'BOARD EXAM DATA ENTRY' : isIqa ? 'IQA WORKSPACE' : isCollege ? `${collegeCode} WORKSPACE` : 'VPAA WORKSPACE'}</span><h2>{config.title}</h2><p>{config.description}</p><span className="record-count">{loading ? 'Loading…' : `${items.length} record${items.length === 1 ? '' : 's'}`}</span></div>
     {error && <div className="dashboard-error" role="alert">{error}</div>}
     {config.fields && <form className="workspace-form" onSubmit={save}><div className="workspace-form-heading"><strong>Add a record</strong><span>Fields marked required must be completed.</span></div><div className="workspace-fields">
-      {config.fields.map(([name,label,type='text',required=false,source]) => <label key={name}>{label}{type === 'select' ? <select required={required} value={form[name] ?? ''} onChange={(event) => setForm({ ...form, [name]: event.target.value })}><option value="">Select…</option>{optionList([name,label,type,required,source],data).map(([value,text]) => <option key={value} value={value}>{text}</option>)}</select> : type === 'textarea' ? <textarea rows="2" value={form[name] ?? ''} onChange={(event) => setForm({ ...form, [name]: event.target.value })} /> : <input type={type} required={required} min={type === 'number' ? '0' : undefined} value={form[name] ?? ''} onChange={(event) => setForm({ ...form, [name]: event.target.value })} />}</label>)}
+      {config.fields.map(([name,label,type='text',required=false,source]) => <label key={name}>{label}{type === 'select' ? <select required={required} value={form[name] ?? ''} onChange={(event) => setForm({ ...form, [name]: event.target.value })}><option value="">Select…</option>{optionList([name,label,type,required,source],data).map(([value,text]) => <option key={value} value={value}>{text}</option>)}</select> : type === 'textarea' ? <textarea rows="2" placeholder={name === 'additional_qualifications' ? 'One per line: degree level | degree name | field of study | institution | year completed' : undefined} value={form[name] ?? ''} onChange={(event) => setForm({ ...form, [name]: event.target.value })} /> : <input type={type} required={required} min={type === 'number' ? '0' : undefined} value={form[name] ?? ''} onChange={(event) => setForm({ ...form, [name]: event.target.value })} />}</label>)}
       <button className="submit-button workspace-submit" type="submit" disabled={saving || loading}>{saving ? 'Saving…' : 'Save record'} <span aria-hidden="true">→</span></button>
     </div></form>}
     {message && <p className="scorecard-message" role="status">{message}</p>}

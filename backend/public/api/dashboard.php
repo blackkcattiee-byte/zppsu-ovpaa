@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require_once '/var/www/app/src/bootstrap.php';
+require_once dirname(__DIR__, 2) . '/src/bootstrap.php';
 
 session_start();
 $user = $_SESSION['user'] ?? null;
@@ -9,17 +9,19 @@ if (!$user) {
     echo json_encode(['error' => 'Sign in to view the dashboard.']);
     exit;
 }
-if (($user['role'] ?? '') !== 'vpaa' && !in_array(($user['role'] ?? ''), ['cet_dean', 'cet_chair'], true)) {
+if (($user['role'] ?? '') !== 'vpaa' && ($user['role'] ?? '') !== 'iqa' && !in_array(($user['role'] ?? ''), ['cet_dean', 'cet_chair', 'cte_dean', 'cte_chair'], true)) {
     http_response_code(403);
     echo json_encode(['error' => 'This dashboard is not available to this account.']);
     exit;
 }
-$isCet = in_array(($user['role'] ?? ''), ['cet_dean', 'cet_chair'], true);
+$isDepartmentAccount = in_array(($user['role'] ?? ''), ['cet_dean', 'cet_chair', 'cte_dean', 'cte_chair'], true);
+$isIqaAccount = ($user['role'] ?? '') === 'iqa';
+$departmentName = in_array(($user['role'] ?? ''), ['cte_dean', 'cte_chair'], true) ? 'College of Teacher Education' : 'College of Engineering and Technology';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
-    if ($isCet) {
+    if ($isDepartmentAccount || $isIqaAccount) {
         http_response_code(403);
-        echo json_encode(['error' => 'CET accounts cannot edit institutional scorecards.']);
+        echo json_encode(['error' => 'This account cannot edit institutional scorecards.']);
         exit;
     }
     $input = json_input();
@@ -67,10 +69,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
     exit;
 }
 
-respond(function () use ($isCet): array {
+respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName): array {
     $pdo = db();
-    if ($isCet) {
-        $department = 'College of Engineering and Technology';
+    if ($isDepartmentAccount) {
+        $department = $departmentName;
         $count = $pdo->prepare('SELECT COUNT(*) FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id WHERE d.name=?');
         $count->execute([$department]);
         $records = (int) $count->fetchColumn();
@@ -84,6 +86,13 @@ respond(function () use ($isCet): array {
             'passed' => (int) $passed->fetchColumn(),
             'open_kpi_requests' => $openRequests,
             'programs' => (int) $programs->fetchColumn(),
+        ], 'scorecards' => []];
+    }
+    if ($isIqaAccount) {
+        return ['counts' => [
+            'faculty' => (int) $pdo->query('SELECT COUNT(*) FROM faculty')->fetchColumn(),
+            'accredited_programs' => (int) $pdo->query("SELECT COUNT(DISTINCT (program_id, campus_id)) FROM program_accreditations WHERE status = 'current'")->fetchColumn(),
+            'programs' => (int) $pdo->query('SELECT COUNT(*) FROM programs')->fetchColumn(),
         ], 'scorecards' => []];
     }
     $counts = [

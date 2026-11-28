@@ -46,6 +46,8 @@ The PHP connection uses PDO with PostgreSQL and reads `DATABASE_URL` (or `DB_HOS
 
 To provision the initial VPAA account after the database schema has been applied, set `VPAA_EMAIL` and `VPAA_PASSWORD` in the process environment and run `php /var/www/app/bin/create_vpaa_account.php` in the app container. The script stores a password hash, creates only a VPAA role account, and leaves an existing account unchanged.
 
+For an existing database, run `php /var/www/app/bin/migrate_iqa_role.php` once to update existing QIA accounts and the role constraint. To provision an IQA account, set `IQA_EMAIL` and `IQA_PASSWORD` (at least 6 characters) in the process environment; optionally set `IQA_DISPLAY_NAME`. Then run `php /var/www/app/bin/create_iqa_account.php` in the app container. The script stores a password hash, creates an IQA role account, and leaves an existing account unchanged. A VPAA can also create an IQA account from User Management. IQA accounts can manage university-wide faculty and qualification records and accreditation by program and campus, including extension campuses.
+
 ## 5. Frontend and integration
 
 The Vite frontend uses React, Bootstrap, and a small custom stylesheet. In production it calls the API URL set in Vercel as `VITE_API_BASE_URL`; during local development the Vite proxy forwards `/api` to the local Docker app. The PHP API allows credentialed CORS requests only from origins listed in `FRONTEND_ORIGINS`.

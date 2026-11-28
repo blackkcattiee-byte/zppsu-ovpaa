@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS accounts (
     display_name VARCHAR(160) NOT NULL,
     email VARCHAR(254) NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
-    role VARCHAR(30) NOT NULL CHECK (role IN ('vpaa','qia','cet_dean','cet_chair','cte_dean','cte_chair')),
+    role VARCHAR(30) NOT NULL CHECK (role IN ('vpaa','iqa','cet_dean','cet_chair','cte_dean','cte_chair')),
     active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
