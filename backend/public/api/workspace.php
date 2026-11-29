@@ -18,6 +18,8 @@ if (($user['role'] ?? '') !== 'vpaa' && ($user['role'] ?? '') !== 'iqa' && !in_a
 }
 
 $section = (string) ($_GET['section'] ?? '');
+$yearValue = trim((string) ($_GET['year'] ?? ''));
+$selectedYear = $yearValue !== '' && ctype_digit($yearValue) && (int) $yearValue >= 1900 && (int) $yearValue <= 2200 ? (int) $yearValue : null;
 $isDepartmentAccount = in_array(($user['role'] ?? ''), ['cet_dean', 'cet_chair', 'cte_dean', 'cte_chair'], true);
 $isIqaAccount = ($user['role'] ?? '') === 'iqa';
 $iqaSections = ['dashboard', 'faculty', 'accreditation', 'reports'];
@@ -41,7 +43,7 @@ function write_audit(PDO $pdo, array $user, string $action, string $entity, int 
 }
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
-    respond(function () use ($pdo, $section, $isDepartmentAccount, $isIqaAccount, $departmentName): array {
+    respond(function () use ($pdo, $section, $isDepartmentAccount, $isIqaAccount, $departmentName, $selectedYear): array {
         $lookups = [
             'departments' => $pdo->query('SELECT id, name FROM departments ORDER BY name')->fetchAll(),
             'campuses' => $pdo->query('SELECT id, name FROM campuses ORDER BY name')->fetchAll(),
@@ -56,50 +58,74 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                     'accredited_programs' => (int) $pdo->query("SELECT COUNT(DISTINCT (program_id, campus_id)) FROM program_accreditations WHERE status = 'current'")->fetchColumn(),
                 ]];
             case 'faculty':
-                $items = $pdo->query('SELECT f.id, f.employee_no, f.full_name, d.name AS department, c.name AS campus, f.appointment_type, f.academic_rank, COALESCE(string_agg(q.degree_name, \' · \' ORDER BY q.degree_level), \'\') AS qualifications FROM faculty f JOIN departments d ON d.id=f.department_id LEFT JOIN campuses c ON c.id=f.campus_id LEFT JOIN faculty_qualifications q ON q.faculty_id=f.id GROUP BY f.id, d.name, c.name ORDER BY f.full_name')->fetchAll();
+                $facultySql = 'SELECT f.id, f.employee_no, f.full_name, f.department_id, f.program_id, f.campus_id, f.application_date, d.name AS department, p.name AS program, c.name AS campus, f.appointment_type, f.academic_rank, COALESCE(string_agg(DISTINCT q.degree_name, \' · \' ORDER BY q.degree_name), \'\') AS qualifications, COALESCE(string_agg(DISTINCT q.degree_level || \' | \' || q.degree_name || \' | \' || COALESCE(q.field_of_study, \'\') || \' | \' || COALESCE(q.institution, \'\') || \' | \' || COALESCE(q.year_completed::text, \'\'), E\'\\n\' ORDER BY q.degree_level || \' | \' || q.degree_name || \' | \' || COALESCE(q.field_of_study, \'\') || \' | \' || COALESCE(q.institution, \'\') || \' | \' || COALESCE(q.year_completed::text, \'\')), \'\') AS qualification_details, string_agg(DISTINCT q.year_completed::text, \' · \' ORDER BY q.year_completed::text) AS qualification_years FROM faculty f JOIN departments d ON d.id=f.department_id LEFT JOIN programs p ON p.id=f.program_id LEFT JOIN campuses c ON c.id=f.campus_id LEFT JOIN faculty_qualifications q ON q.faculty_id=f.id';
+                if ($selectedYear !== null) $facultySql .= ' WHERE EXTRACT(YEAR FROM f.application_date) = ' . $selectedYear;
+                $items = $pdo->query($facultySql . ' GROUP BY f.id, d.name, p.name, c.name ORDER BY lower(f.full_name), f.id')->fetchAll();
                 return ['items' => $items, 'lookups' => $lookups];
             case 'board-exams':
                 $sql = 'SELECT b.id,b.student_name,b.student_number,b.graduation_year,b.exam_date,b.first_time,b.result,p.name AS program,c.name AS campus,r.title AS request_title FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id JOIN campuses c ON c.id=b.campus_id JOIN kpi_requests r ON r.id=b.request_id';
-                if ($isDepartmentAccount) $sql .= ' WHERE d.name = ' . $pdo->quote($departmentName);
+                $conditions = [];
+                if ($isDepartmentAccount) $conditions[] = 'd.name = ' . $pdo->quote($departmentName);
+                if ($selectedYear !== null) $conditions[] = '(b.graduation_year = ' . $selectedYear . ' OR EXTRACT(YEAR FROM b.exam_date) = ' . $selectedYear . ')';
+                if ($conditions) $sql .= ' WHERE ' . implode(' AND ', $conditions);
                 $items = $pdo->query($sql . ' ORDER BY b.created_at DESC')->fetchAll();
-                $requests = $pdo->query("SELECT id,title,academic_year,exam_name FROM kpi_requests WHERE status='open' ORDER BY due_date NULLS LAST, created_at DESC")->fetchAll();
+                $requestYearCondition = $selectedYear === null ? '' : " AND academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
+                $requests = $pdo->query("SELECT id,title,academic_year,exam_name FROM kpi_requests WHERE status='open'{$requestYearCondition} ORDER BY due_date NULLS LAST, created_at DESC")->fetchAll();
                 $programSql = 'SELECT p.id,p.name FROM programs p JOIN departments d ON d.id=p.department_id WHERE p.board_exam=TRUE';
                 if ($isDepartmentAccount) $programSql .= ' AND d.name = ' . $pdo->quote($departmentName);
                 $lookups['programs'] = $pdo->query($programSql . ' ORDER BY p.name')->fetchAll();
                 return ['items' => $items, 'lookups' => $lookups, 'requests' => $requests];
             case 'accreditation':
-                $items = $pdo->query('SELECT a.id,a.accreditation_level,a.accrediting_body,a.status,a.valid_from,a.valid_until,a.notes,p.name AS program,c.name AS campus FROM program_accreditations a JOIN programs p ON p.id=a.program_id JOIN campuses c ON c.id=a.campus_id ORDER BY a.updated_at DESC')->fetchAll();
+                $accreditationSql = 'SELECT a.id,a.accreditation_level,a.accrediting_body,a.status,a.valid_from,a.valid_until,a.notes,p.name AS program,c.name AS campus FROM program_accreditations a JOIN programs p ON p.id=a.program_id JOIN campuses c ON c.id=a.campus_id';
+                if ($selectedYear !== null) $accreditationSql .= ' WHERE (a.valid_from IS NULL OR a.valid_from <= make_date(' . $selectedYear . ',12,31)) AND (a.valid_until IS NULL OR a.valid_until >= make_date(' . $selectedYear . ',1,1))';
+                $items = $pdo->query($accreditationSql . ' ORDER BY a.updated_at DESC')->fetchAll();
                 return ['items' => $items, 'lookups' => $lookups];
             case 'assignments':
                 if ($isDepartmentAccount) {
                     $departmentLiteral = $pdo->quote($departmentName);
-                    $items = $pdo->query("SELECT r.id,r.title,r.instructions,r.academic_year,r.exam_name,r.due_date,r.status,a.display_name AS created_by,COUNT(b.id) FILTER (WHERE d.name={$departmentLiteral})::int AS records_entered FROM kpi_requests r JOIN accounts a ON a.id=r.created_by LEFT JOIN board_exam_records b ON b.request_id=r.id LEFT JOIN programs p ON p.id=b.program_id LEFT JOIN departments d ON d.id=p.department_id GROUP BY r.id,a.display_name ORDER BY r.created_at DESC")->fetchAll();
+                    $yearCondition = $selectedYear === null ? '' : " AND r.academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
+                    $items = $pdo->query("SELECT r.id,r.title,r.instructions,r.academic_year,r.exam_name,r.due_date,r.status,a.display_name AS created_by,COUNT(b.id) FILTER (WHERE d.name={$departmentLiteral})::int AS records_entered FROM kpi_requests r JOIN accounts a ON a.id=r.created_by LEFT JOIN board_exam_records b ON b.request_id=r.id LEFT JOIN programs p ON p.id=b.program_id LEFT JOIN departments d ON d.id=p.department_id WHERE TRUE{$yearCondition} GROUP BY r.id,a.display_name ORDER BY r.created_at DESC")->fetchAll();
                 } else {
-                    $items = $pdo->query('SELECT r.id,r.title,r.instructions,r.academic_year,r.exam_name,r.due_date,r.status,a.display_name AS created_by,COUNT(b.id)::int AS records_entered FROM kpi_requests r JOIN accounts a ON a.id=r.created_by LEFT JOIN board_exam_records b ON b.request_id=r.id GROUP BY r.id,a.display_name ORDER BY r.created_at DESC')->fetchAll();
+                    $yearCondition = $selectedYear === null ? '' : " WHERE r.academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
+                    $items = $pdo->query('SELECT r.id,r.title,r.instructions,r.academic_year,r.exam_name,r.due_date,r.status,a.display_name AS created_by,COUNT(b.id)::int AS records_entered FROM kpi_requests r JOIN accounts a ON a.id=r.created_by LEFT JOIN board_exam_records b ON b.request_id=r.id' . $yearCondition . ' GROUP BY r.id,a.display_name ORDER BY r.created_at DESC')->fetchAll();
                 }
                 return ['items' => $items, 'lookups' => $lookups];
             case 'users':
-                $items = $pdo->query('SELECT id,display_name,email,role,active,created_at FROM accounts ORDER BY display_name')->fetchAll();
+                $yearCondition = $selectedYear === null ? '' : ' WHERE EXTRACT(YEAR FROM created_at) = ' . $selectedYear;
+                $items = $pdo->query('SELECT id,display_name,email,role,active,created_at FROM accounts' . $yearCondition . ' ORDER BY display_name')->fetchAll();
                 return ['items' => $items, 'roles' => ['vpaa','iqa','cet_dean','cet_chair','cte_dean','cte_chair']];
             case 'audit':
-                $items = $pdo->query('SELECT l.id,l.action,l.entity,l.entity_id,l.details,l.created_at,a.display_name,a.email FROM audit_logs l LEFT JOIN accounts a ON a.id=l.account_id ORDER BY l.created_at DESC LIMIT 200')->fetchAll();
+                $yearCondition = $selectedYear === null ? '' : ' WHERE EXTRACT(YEAR FROM l.created_at) = ' . $selectedYear;
+                $items = $pdo->query('SELECT l.id,l.action,l.entity,l.entity_id,l.details,l.created_at,a.display_name,a.email FROM audit_logs l LEFT JOIN accounts a ON a.id=l.account_id' . $yearCondition . ' ORDER BY l.created_at DESC LIMIT 200')->fetchAll();
                 return ['items' => $items];
             case 'reports':
                 if ($isIqaAccount) {
-                    $items = $pdo->query('SELECT p.name AS program,c.name AS campus,a.accreditation_level,a.status,a.accrediting_body,a.valid_until FROM program_campuses pc JOIN programs p ON p.id=pc.program_id JOIN campuses c ON c.id=pc.campus_id LEFT JOIN program_accreditations a ON a.program_id=pc.program_id AND a.campus_id=pc.campus_id ORDER BY c.name,p.name')->fetchAll();
+                    $yearCondition = $selectedYear === null ? '' : ' WHERE (a.valid_from IS NULL OR a.valid_from <= make_date(' . $selectedYear . ',12,31)) AND (a.valid_until IS NULL OR a.valid_until >= make_date(' . $selectedYear . ',1,1))';
+                    $items = $pdo->query('SELECT p.name AS program,c.name AS campus,a.accreditation_level,a.status,a.accrediting_body,a.valid_until FROM program_campuses pc JOIN programs p ON p.id=pc.program_id JOIN campuses c ON c.id=pc.campus_id LEFT JOIN program_accreditations a ON a.program_id=pc.program_id AND a.campus_id=pc.campus_id' . $yearCondition . ' ORDER BY c.name,p.name')->fetchAll();
                     return ['items' => $items];
                 }
                 $reportSql = "SELECT p.name AS program,c.name AS campus,COUNT(b.id)::int AS total_examinees,COUNT(*) FILTER (WHERE b.result='passed')::int AS passed,COUNT(*) FILTER (WHERE b.result='failed')::int AS failed,CASE WHEN COUNT(*) FILTER (WHERE b.result IN ('passed','failed'))=0 THEN NULL ELSE ROUND(100.0*COUNT(*) FILTER (WHERE b.result='passed')/COUNT(*) FILTER (WHERE b.result IN ('passed','failed')),1) END AS passing_rate FROM programs p JOIN departments d ON d.id=p.department_id JOIN program_campuses pc ON pc.program_id=p.id JOIN campuses c ON c.id=pc.campus_id LEFT JOIN board_exam_records b ON b.program_id=p.id AND b.campus_id=c.id WHERE p.board_exam=TRUE";
                 if ($isDepartmentAccount) $reportSql .= ' AND d.name = ' . $pdo->quote($departmentName);
+                if ($selectedYear !== null) $reportSql .= ' AND b.graduation_year = ' . $selectedYear;
                 $items = $pdo->query($reportSql . ' GROUP BY p.id,c.id ORDER BY p.name,c.name')->fetchAll();
                 return ['items' => $items];
             case 'ai-support':
                 $facultyCount = (int) $pdo->query('SELECT COUNT(*) FROM faculty')->fetchColumn();
-                $unqualified = (int) $pdo->query("SELECT COUNT(*) FROM faculty f WHERE NOT EXISTS (SELECT 1 FROM faculty_qualifications q WHERE q.faculty_id=f.id)")->fetchColumn();
-                $openRequests = (int) $pdo->query("SELECT COUNT(*) FROM kpi_requests WHERE status='open'")->fetchColumn();
-                $missingAccreditation = (int) $pdo->query("SELECT COUNT(*) FROM program_campuses pc JOIN programs p ON p.id=pc.program_id WHERE NOT EXISTS (SELECT 1 FROM program_accreditations a WHERE a.program_id=pc.program_id AND a.campus_id=pc.campus_id AND a.status='current')")->fetchColumn();
+                $qualificationYearCondition = $selectedYear === null ? '' : ' AND q.year_completed=' . $selectedYear;
+                $unqualifiedSql = $selectedYear === null
+                    ? "SELECT COUNT(*) FROM faculty f WHERE NOT EXISTS (SELECT 1 FROM faculty_qualifications q WHERE q.faculty_id=f.id)"
+                    : 'SELECT COUNT(*) FROM faculty f WHERE NOT EXISTS (SELECT 1 FROM faculty_qualifications q WHERE q.faculty_id=f.id' . $qualificationYearCondition . ')';
+                $unqualified = (int) $pdo->query($unqualifiedSql)->fetchColumn();
+                $requestYearCondition = $selectedYear === null ? '' : " AND academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
+                $openRequests = (int) $pdo->query("SELECT COUNT(*) FROM kpi_requests WHERE status='open'{$requestYearCondition}")->fetchColumn();
+                if ($selectedYear === null) {
+                    $missingAccreditationSql = "SELECT COUNT(*) FROM program_campuses pc JOIN programs p ON p.id=pc.program_id WHERE NOT EXISTS (SELECT 1 FROM program_accreditations a WHERE a.program_id=pc.program_id AND a.campus_id=pc.campus_id AND a.status='current')";
+                } else {
+                    $missingAccreditationSql = 'SELECT COUNT(*) FROM program_campuses pc JOIN programs p ON p.id=pc.program_id WHERE NOT EXISTS (SELECT 1 FROM program_accreditations a WHERE a.program_id=pc.program_id AND a.campus_id=pc.campus_id AND a.status<>\'planned\' AND (a.valid_from IS NULL OR a.valid_from<=make_date(' . $selectedYear . ',12,31)) AND (a.valid_until IS NULL OR a.valid_until>=make_date(' . $selectedYear . ',1,1)))';
+                }
+                $missingAccreditation = (int) $pdo->query($missingAccreditationSql)->fetchColumn();
                 return ['drafts' => [
-                    ['title' => 'Faculty qualification coverage', 'finding' => $facultyCount === 0 ? 'No faculty profiles are recorded yet.' : "{$unqualified} of {$facultyCount} faculty profiles have no qualification record.", 'action' => 'Review faculty qualification records before using this measure in planning.'],
+                    ['title' => 'Faculty qualification coverage', 'finding' => $facultyCount === 0 ? 'No faculty profiles are recorded yet.' : ($selectedYear === null ? "{$unqualified} of {$facultyCount} faculty profiles have no qualification record." : "{$unqualified} of {$facultyCount} faculty profiles have no qualification completed in {$selectedYear}."), 'action' => 'Review faculty qualification records before using this measure in planning.'],
                     ['title' => 'KPI submission follow-up', 'finding' => "{$openRequests} KPI requests are currently open.", 'action' => 'Review requests and contact units with missing board exam submissions.'],
                     ['title' => 'Accreditation coverage', 'finding' => "{$missingAccreditation} offered program and campus combinations have no current accreditation record.", 'action' => 'Confirm the IQA record and evidence for each listed program before reporting.'],
                 ], 'notice' => 'These are rule-based draft observations from current records, not AI-generated recommendations. A VPAA reviewer must verify the source data and wording before acting.' ];
@@ -117,6 +143,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     exit;
 }
 
+if ($section === 'faculty' && !$isIqaAccount) {
+    http_response_code(403);
+    echo json_encode(['error' => 'Only IQA accounts can add or update faculty records.']);
+    exit;
+}
+
 $input = json_input();
 try {
     $pdo->beginTransaction();
@@ -127,9 +159,27 @@ try {
             $departmentId = (int) ($input['department_id'] ?? 0);
             $appointment = (string) ($input['appointment_type'] ?? '');
             if ($name === '' || !$departmentId || !in_array($appointment, ['regular','visiting'], true)) throw new InvalidArgumentException('Name, department, and appointment type are required.');
-            $stmt = $pdo->prepare('INSERT INTO faculty (employee_no,full_name,department_id,campus_id,appointment_type,academic_rank) VALUES (NULLIF(?,\'\'),?,?,?,?,?) RETURNING id');
-            $stmt->execute([trim((string) ($input['employee_no'] ?? '')), $name, $departmentId, ($input['campus_id'] ?? '') !== '' ? (int) $input['campus_id'] : null, $appointment, trim((string) ($input['academic_rank'] ?? '')) ?: null]);
-            $id = (int) $stmt->fetchColumn();
+            $programId = ($input['program_id'] ?? '') !== '' ? (int) $input['program_id'] : null;
+            $campusId = ($input['campus_id'] ?? '') !== '' ? (int) $input['campus_id'] : null;
+            $employeeNo = trim((string) ($input['employee_no'] ?? '')) ?: null;
+            $academicRank = trim((string) ($input['academic_rank'] ?? '')) ?: null;
+            $applicationDate = trim((string) ($input['application_date'] ?? '')) ?: null;
+            if (!in_array($appointment, ['regular','visiting'], true)) throw new InvalidArgumentException('Choose Regular or VL employment status.');
+            if (!empty($input['id'])) {
+                $id = (int) $input['id'];
+                $exists = $pdo->prepare('SELECT 1 FROM faculty WHERE id=?');
+                $exists->execute([$id]);
+                if (!$exists->fetchColumn()) throw new InvalidArgumentException('Faculty record was not found.');
+                $stmt = $pdo->prepare('UPDATE faculty SET employee_no=?, full_name=?, department_id=?, program_id=?, campus_id=?, appointment_type=?, academic_rank=?, application_date=NULLIF(?,\'\')::date WHERE id=?');
+                $stmt->execute([$employeeNo, $name, $departmentId, $programId, $campusId, $appointment, $academicRank, $applicationDate ?? '', $id]);
+                $pdo->prepare('DELETE FROM faculty_qualifications WHERE faculty_id=?')->execute([$id]);
+                $action = 'updated';
+            } else {
+                $stmt = $pdo->prepare('INSERT INTO faculty (employee_no,full_name,department_id,program_id,campus_id,appointment_type,academic_rank,application_date) VALUES (?,?,?,?,?,?,?,NULLIF(?,\'\')::date) RETURNING id');
+                $stmt->execute([$employeeNo, $name, $departmentId, $programId, $campusId, $appointment, $academicRank, $applicationDate ?? '']);
+                $id = (int) $stmt->fetchColumn();
+                $action = 'created';
+            }
             if (trim((string) ($input['degree_name'] ?? '')) !== '') {
                 $q = $pdo->prepare('INSERT INTO faculty_qualifications (faculty_id,degree_level,degree_name,field_of_study,institution,year_completed) VALUES (?,?,?,?,?,NULLIF(?,\'\')::smallint)');
                 $q->execute([$id, $input['degree_level'] ?? 'masters', trim((string) $input['degree_name']), trim((string) ($input['field_of_study'] ?? '')) ?: null, trim((string) ($input['institution'] ?? '')) ?: null, (string) ($input['year_completed'] ?? '')]);
@@ -146,7 +196,7 @@ try {
                 if ($year !== '' && (!ctype_digit($year) || (int) $year < 1900 || (int) $year > 2200)) throw new InvalidArgumentException('Qualification year must be between 1900 and 2200.');
                 $qualificationInsert->execute([$id, $levelAliases[$levelKey], $degreeName, ($parts[2] ?? '') ?: null, ($parts[3] ?? '') ?: null, $year]);
             }
-            write_audit($pdo,$user,'created','faculty',$id,['full_name'=>$name]);
+            write_audit($pdo,$user,$action,'faculty',$id,['full_name'=>$name]);
             break;
         case 'board-exams':
             $name = trim((string) ($input['student_name'] ?? ''));

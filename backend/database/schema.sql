@@ -40,9 +40,11 @@ CREATE TABLE IF NOT EXISTS faculty (
     employee_no VARCHAR(60) UNIQUE,
     full_name VARCHAR(180) NOT NULL,
     department_id BIGINT NOT NULL REFERENCES departments(id),
+    program_id BIGINT REFERENCES programs(id),
     campus_id BIGINT REFERENCES campuses(id),
     appointment_type VARCHAR(20) NOT NULL CHECK (appointment_type IN ('regular','visiting')),
     academic_rank VARCHAR(120),
+    application_date DATE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

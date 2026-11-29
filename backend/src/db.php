@@ -29,7 +29,14 @@ function db(): PDO
 
     $dsn = "pgsql:host={$host};port={$port};dbname={$name}";
     if ($sslmode) $dsn .= ";sslmode={$sslmode}";
-    if (!empty($options['options'])) $dsn .= ";options=" . str_replace(';', '\\;', (string) $options['options']);
+    $libpqOptions = (string) ($options['options'] ?? '');
+    // Older libpq clients need Neon's endpoint ID explicitly because they do
+    // not send it through TLS SNI. Derive it from the standard Neon hostname.
+    if (preg_match('/^(ep-[^.]+?)(?:-pooler)?\\..*\\.neon\\.tech$/', $host, $endpointMatch)
+        && !preg_match('/(?:^|\\s)endpoint=/', $libpqOptions)) {
+        $libpqOptions = trim($libpqOptions . ' endpoint=' . $endpointMatch[1]);
+    }
+    if ($libpqOptions !== '') $dsn .= ";options=" . str_replace(';', '\\;', $libpqOptions);
     $pdo = new PDO($dsn, $user, $pass, [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
@@ -62,5 +69,10 @@ function db(): PDO
         details JSONB NOT NULL DEFAULT '{}'::jsonb,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )");
+    // Keep existing hosted databases compatible with the faculty directory.
+    $pdo->exec('ALTER TABLE faculty ADD COLUMN IF NOT EXISTS program_id BIGINT REFERENCES programs(id)');
+    $pdo->exec('ALTER TABLE faculty ADD COLUMN IF NOT EXISTS application_date DATE');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS idx_faculty_program ON faculty(program_id)');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS idx_faculty_application_date ON faculty(application_date)');
     return $pdo;
 }

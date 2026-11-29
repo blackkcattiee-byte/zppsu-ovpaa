@@ -19,6 +19,8 @@ if (($user['role'] ?? '') !== 'vpaa' && ($user['role'] ?? '') !== 'iqa' && !in_a
 $isDepartmentAccount = in_array(($user['role'] ?? ''), ['cet_dean', 'cet_chair', 'cte_dean', 'cte_chair'], true);
 $isIqaAccount = ($user['role'] ?? '') === 'iqa';
 $departmentName = in_array(($user['role'] ?? ''), ['cte_dean', 'cte_chair'], true) ? 'College of Teacher Education' : 'College of Engineering and Technology';
+$yearValue = trim((string) ($_GET['year'] ?? ''));
+$selectedYear = $yearValue !== '' && ctype_digit($yearValue) && (int) $yearValue >= 1900 && (int) $yearValue <= 2200 ? (int) $yearValue : null;
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if ($isDepartmentAccount || $isIqaAccount) {
@@ -42,7 +44,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     }
 
     respond(function () use ($indicator, $area, $year, $unit, $target, $actual, $user): array {
-        $insert = db()->prepare(
+        $pdo = db();
+        $insert = $pdo->prepare(
             'INSERT INTO institutional_scorecards
                 (indicator, strategic_area, academic_year, target_value, actual_value, unit, updated_by)
              VALUES (:indicator, :area, :year, :target, :actual, :unit, :account_id)
@@ -71,18 +74,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
     exit;
 }
 
-respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName): array {
+respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $selectedYear): array {
     $pdo = db();
     if ($isDepartmentAccount) {
         $department = $departmentName;
-        $count = $pdo->prepare('SELECT COUNT(*) FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id WHERE d.name=?');
+        $boardYearCondition = $selectedYear === null ? '' : ' AND (b.graduation_year=' . $selectedYear . ' OR EXTRACT(YEAR FROM b.exam_date)=' . $selectedYear . ')';
+        $count = $pdo->prepare('SELECT COUNT(*) FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id WHERE d.name=?' . $boardYearCondition);
         $count->execute([$department]);
         $records = (int) $count->fetchColumn();
-        $passed = $pdo->prepare("SELECT COUNT(*) FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id WHERE d.name=? AND b.result='passed'");
+        $passed = $pdo->prepare("SELECT COUNT(*) FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id WHERE d.name=? AND b.result='passed'" . $boardYearCondition);
         $passed->execute([$department]);
         $programs = $pdo->prepare('SELECT COUNT(*) FROM programs p JOIN departments d ON d.id=p.department_id WHERE d.name=? AND p.board_exam=TRUE');
         $programs->execute([$department]);
-        $openRequests = (int) $pdo->query("SELECT COUNT(*) FROM kpi_requests WHERE status='open'")->fetchColumn();
+        $requestYearCondition = $selectedYear === null ? '' : " AND academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
+        $openRequests = (int) $pdo->query("SELECT COUNT(*) FROM kpi_requests WHERE status='open'{$requestYearCondition}")->fetchColumn();
         return ['counts' => [
             'board_exam_records' => $records,
             'passed' => (int) $passed->fetchColumn(),
@@ -91,23 +96,30 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName): 
         ], 'scorecards' => []];
     }
     if ($isIqaAccount) {
+        $facultyYearCondition = $selectedYear === null ? '' : ' AND q.year_completed=' . $selectedYear;
+        $accreditationYearCondition = $selectedYear === null ? '' : ' AND (valid_from IS NULL OR valid_from<=make_date(' . $selectedYear . ',12,31)) AND (valid_until IS NULL OR valid_until>=make_date(' . $selectedYear . ',1,1))';
         return ['counts' => [
-            'faculty' => (int) $pdo->query('SELECT COUNT(*) FROM faculty')->fetchColumn(),
-            'accredited_programs' => (int) $pdo->query("SELECT COUNT(DISTINCT (program_id, campus_id)) FROM program_accreditations WHERE status = 'current'")->fetchColumn(),
+            'faculty' => (int) $pdo->query('SELECT COUNT(DISTINCT f.id) FROM faculty f LEFT JOIN faculty_qualifications q ON q.faculty_id=f.id WHERE TRUE' . $facultyYearCondition)->fetchColumn(),
+            'accredited_programs' => (int) $pdo->query("SELECT COUNT(DISTINCT (program_id, campus_id)) FROM program_accreditations WHERE status = 'current'" . $accreditationYearCondition)->fetchColumn(),
             'programs' => (int) $pdo->query('SELECT COUNT(*) FROM programs')->fetchColumn(),
         ], 'scorecards' => []];
     }
+    $facultyYearCondition = $selectedYear === null ? '' : ' AND q.year_completed=' . $selectedYear;
+    $boardYearCondition = $selectedYear === null ? '' : ' WHERE graduation_year=' . $selectedYear . ' OR EXTRACT(YEAR FROM exam_date)=' . $selectedYear;
+    $accreditationYearCondition = $selectedYear === null ? '' : ' AND (valid_from IS NULL OR valid_from<=make_date(' . $selectedYear . ',12,31)) AND (valid_until IS NULL OR valid_until>=make_date(' . $selectedYear . ',1,1))';
+    $requestYearCondition = $selectedYear === null ? '' : " AND academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
     $counts = [
-        'faculty' => (int) $pdo->query('SELECT COUNT(*) FROM faculty')->fetchColumn(),
-        'board_exam_records' => (int) $pdo->query('SELECT COUNT(*) FROM board_exam_records')->fetchColumn(),
-        'accredited_programs' => (int) $pdo->query("SELECT COUNT(DISTINCT (program_id, campus_id)) FROM program_accreditations WHERE status = 'current'")->fetchColumn(),
-        'open_kpi_requests' => (int) $pdo->query("SELECT COUNT(*) FROM kpi_requests WHERE status = 'open'")->fetchColumn(),
+        'faculty' => (int) $pdo->query('SELECT COUNT(DISTINCT f.id) FROM faculty f LEFT JOIN faculty_qualifications q ON q.faculty_id=f.id WHERE TRUE' . $facultyYearCondition)->fetchColumn(),
+        'board_exam_records' => (int) $pdo->query('SELECT COUNT(*) FROM board_exam_records' . $boardYearCondition)->fetchColumn(),
+        'accredited_programs' => (int) $pdo->query("SELECT COUNT(DISTINCT (program_id, campus_id)) FROM program_accreditations WHERE status = 'current'" . $accreditationYearCondition)->fetchColumn(),
+        'open_kpi_requests' => (int) $pdo->query("SELECT COUNT(*) FROM kpi_requests WHERE status = 'open'{$requestYearCondition}")->fetchColumn(),
         'programs' => (int) $pdo->query('SELECT COUNT(*) FROM programs')->fetchColumn(),
     ];
+    $scorecardYearCondition = $selectedYear === null ? '' : " AND academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
     $scorecards = $pdo->query(
-        'SELECT id, indicator, strategic_area, academic_year, target_value, actual_value, unit, updated_at
-         FROM institutional_scorecards WHERE active = TRUE
-         ORDER BY strategic_area, indicator, academic_year DESC'
+        "SELECT id, indicator, strategic_area, academic_year, target_value, actual_value, unit, updated_at
+         FROM institutional_scorecards WHERE active = TRUE{$scorecardYearCondition}
+         ORDER BY strategic_area, indicator, academic_year DESC"
     )->fetchAll();
 
     return ['counts' => $counts, 'scorecards' => $scorecards];
