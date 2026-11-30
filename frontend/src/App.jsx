@@ -50,12 +50,6 @@ export default function App() {
   const [overview, setOverview] = useState(null);
   const [overviewError, setOverviewError] = useState('');
   const [overviewLoading, setOverviewLoading] = useState(false);
-  const [scorecardSaving, setScorecardSaving] = useState(false);
-  const [scorecardMessage, setScorecardMessage] = useState('');
-  const [scorecardForm, setScorecardForm] = useState({
-    indicator: '', strategic_area: 'Institutional Performance', academic_year: '',
-    target_value: '', actual_value: '', unit: '%',
-  });
   const dashboardYear = dashboardYearOverride ?? selectedYear;
   const scorecardsYear = scorecardsYearOverride ?? selectedYear;
   const overviewYear = activeSection === 'dashboard' ? dashboardYear : activeSection === 'scorecards' ? scorecardsYear : selectedYear;
@@ -124,32 +118,6 @@ export default function App() {
       setView('login');
       setActiveSection('dashboard');
       setNotice('You have signed out.');
-    }
-  }
-
-  async function handleScorecardSave(event) {
-    event.preventDefault();
-    setScorecardSaving(true);
-    setScorecardMessage('');
-    try {
-      const response = await fetch(DASHBOARD_API, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(scorecardForm),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not save the scorecard measure.');
-      const refreshed = await fetch(`${DASHBOARD_API}${scorecardsYear ? `?year=${scorecardsYear}` : ''}`, { credentials: 'include' });
-      const data = await refreshed.json();
-      if (!refreshed.ok) throw new Error(data.error || 'Measure saved, but the scorecard could not be refreshed.');
-      setOverview(data);
-      setScorecardForm({ indicator: '', strategic_area: 'Institutional Performance', academic_year: '', target_value: '', actual_value: '', unit: '%' });
-      setScorecardMessage('Measure added to the institutional scorecard.');
-    } catch (error) {
-      setScorecardMessage(error.message || 'Could not save the scorecard measure.');
-    } finally {
-      setScorecardSaving(false);
     }
   }
 
@@ -237,17 +205,7 @@ export default function App() {
           <div className="overview-bottom"><section className="system-pulse"><div className="panel-heading compact"><div><span className="panel-kicker">SYSTEM COVERAGE</span><h2>Records at a glance</h2></div></div><div className="pulse-row"><span>Academic programs</span><strong>{overviewLoading ? '—' : formatValue(counts.programs || 0)}</strong></div><div className="pulse-row"><span>Programs with current accreditation</span><strong>{overviewLoading ? '—' : formatValue(counts.accredited_programs || 0)}</strong></div><div className="pulse-row"><span>Board exam outcomes</span><strong>{overviewLoading ? '—' : formatValue(counts.board_exam_records || 0)}</strong></div></section>
             <section className="welcome-panel"><span className="welcome-symbol">✦</span><span className="panel-kicker">VICE PRESIDENT FOR ACADEMIC AFFAIRS</span><h2>Welcome, {user.display_name?.split(' ')[0] || 'VPAA'}</h2><p>Use this workspace to monitor records and institutional performance across ZPPSU.</p></section></div>
         </div> : currentSection === 'scorecards' ? <div className="module-placeholder scorecard-management">
-          <span className="module-icon">{activeItem.icon}</span><span className="panel-kicker">PERFORMANCE MONITORING</span><h2>Institutional KPI scorecards</h2><p>Record a measure and compare its target with actual institutional performance.</p>
-          <form className="scorecard-form" onSubmit={handleScorecardSave}>
-            <label>Measure name<input required maxLength="200" value={scorecardForm.indicator} onChange={(event) => setScorecardForm({ ...scorecardForm, indicator: event.target.value })} placeholder="e.g. Board exam passing rate" /></label>
-            <label>Strategic area<input maxLength="120" value={scorecardForm.strategic_area} onChange={(event) => setScorecardForm({ ...scorecardForm, strategic_area: event.target.value })} /></label>
-            <label>Academic year<input required maxLength="20" value={scorecardForm.academic_year} onChange={(event) => setScorecardForm({ ...scorecardForm, academic_year: event.target.value })} placeholder="e.g. 2026–2027" /></label>
-            <label>Target<input required type="number" min="0" step="any" value={scorecardForm.target_value} onChange={(event) => setScorecardForm({ ...scorecardForm, target_value: event.target.value })} /></label>
-            <label>Actual<input type="number" min="0" step="any" value={scorecardForm.actual_value} onChange={(event) => setScorecardForm({ ...scorecardForm, actual_value: event.target.value })} placeholder="Leave blank until reported" /></label>
-            <label>Unit<input required maxLength="40" value={scorecardForm.unit} onChange={(event) => setScorecardForm({ ...scorecardForm, unit: event.target.value })} placeholder="%, students, points…" /></label>
-            <button className="submit-button scorecard-save" type="submit" disabled={scorecardSaving}>{scorecardSaving ? 'Saving…' : 'Add scorecard measure'} <span aria-hidden="true">→</span></button>
-          </form>
-          {scorecardMessage && <p className="scorecard-message" role="status">{scorecardMessage}</p>}
+          <span className="module-icon">{activeItem.icon}</span><span className="panel-kicker">PERFORMANCE MONITORING</span><h2>Institutional KPI scorecards</h2><p>Compare institutional targets with actual performance.</p>
           <div className="managed-scorecards"><div className="managed-heading"><strong>{scorecardsYear ? `Measures for ${scorecardsYear}` : 'Current measures'}</strong><span>{scorecards.length} shown</span><YearSelect selectedYear={scorecardsYear} onChange={setScorecardsYearOverride} /></div>
             {scorecards.length === 0 ? <div className="managed-empty">No institutional measures have been added yet.</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th></tr></thead><tbody>{scorecards.map((item) => <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(item.target_value)} {item.unit}</td><td>{item.actual_value === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(item.actual_value)} ${item.unit}`}</td></tr>)}</tbody></table></div>}
           </div>
