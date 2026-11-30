@@ -88,7 +88,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 $lookups['programs'] = $pdo->query($programSql . ' ORDER BY p.name')->fetchAll();
                 return ['items' => $items, 'lookups' => $lookups, 'requests' => $requests];
             case 'accreditation':
-                $accreditationSql = 'SELECT a.id,a.accreditation_level,a.accrediting_body,a.status,a.valid_from,a.valid_until,a.notes,p.name AS program,c.name AS campus FROM program_accreditations a JOIN programs p ON p.id=a.program_id JOIN campuses c ON c.id=a.campus_id';
+                $accreditationSql = 'SELECT a.id,a.program_id,a.campus_id,p.department_id,a.accreditation_level,a.accrediting_body,a.status,a.valid_from,a.valid_until,a.notes,p.name AS program,d.name AS department,c.name AS campus FROM program_accreditations a JOIN programs p ON p.id=a.program_id JOIN departments d ON d.id=p.department_id JOIN campuses c ON c.id=a.campus_id';
                 if ($selectedYear !== null) $accreditationSql .= ' WHERE (a.valid_from IS NULL OR a.valid_from <= make_date(' . $selectedYear . ',12,31)) AND (a.valid_until IS NULL OR a.valid_until >= make_date(' . $selectedYear . ',1,1))';
                 $items = $pdo->query($accreditationSql . ' ORDER BY a.updated_at DESC')->fetchAll();
                 return ['items' => $items, 'lookups' => $lookups];
@@ -155,6 +155,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     exit;
 }
 
+if ($section === 'accreditation' && !$isIqaAccount) {
+    http_response_code(403);
+    echo json_encode(['error' => 'Only IQA accounts can add accreditation records.']);
+    exit;
+}
 if ($section === 'faculty' && !$isIqaAccount) {
     http_response_code(403);
     echo json_encode(['error' => 'Only IQA accounts can add or update faculty records.']);

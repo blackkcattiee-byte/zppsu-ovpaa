@@ -36,3 +36,4 @@
 @media(max-width:760px){.board-request-action{align-items:flex-start;flex-direction:column}.board-exam-tools{grid-template-columns:1fr}}
 .board-exam-tools{grid-template-columns:repeat(3,minmax(160px,1fr))}
 @media(max-width:760px){.board-exam-tools{grid-template-columns:1fr}}
+.accreditation-tools .year-filter{height:auto;letter-spacing:normal}.accreditation-tools .year-filter select{height:38px}
