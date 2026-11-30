@@ -51,6 +51,9 @@ CREATE TABLE IF NOT EXISTS faculty (
     appointment_type VARCHAR(20) NOT NULL CHECK (appointment_type IN ('regular','visiting')),
     academic_rank VARCHAR(120),
     application_date DATE,
+    studying_masters BOOLEAN NOT NULL DEFAULT FALSE,
+    studying_doctorate BOOLEAN NOT NULL DEFAULT FALSE,
+    studying_post_doctorate BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

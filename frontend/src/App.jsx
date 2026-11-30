@@ -45,6 +45,7 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false);
   const [activeSection, setActiveSection] = useState('dashboard');
   const [dashboardYear, setDashboardYear] = useState('');
+  const [showAllDashboardScorecards, setShowAllDashboardScorecards] = useState(false);
   const [scorecardsYear, setScorecardsYear] = useState('');
   const [overview, setOverview] = useState(null);
   const [overviewError, setOverviewError] = useState('');
@@ -59,18 +60,26 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    setShowAllDashboardScorecards(false);
+  }, [activeSection, dashboardYear]);
+
+  useEffect(() => {
     if (!user || !['vpaa', 'iqa', 'cet_dean', 'cet_chair', 'cte_dean', 'cte_chair'].includes(user.role)) return;
+    if (activeSection !== 'dashboard' && activeSection !== 'scorecards') return;
+    const request = new AbortController();
+    setOverviewError('');
     setOverviewLoading(true);
-    fetch(`${DASHBOARD_API}${overviewYear ? `?year=${overviewYear}` : ''}`, { credentials: 'include' })
+    fetch(`${DASHBOARD_API}${overviewYear ? `?year=${overviewYear}` : ''}`, { credentials: 'include', signal: request.signal })
       .then(async (response) => {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || 'Could not load the institutional overview.');
         return data;
       })
-      .then(setOverview)
-      .catch((error) => setOverviewError(error.message || 'Could not load the institutional overview.'))
-      .finally(() => setOverviewLoading(false));
-  }, [user, overviewYear]);
+      .then((data) => { if (!request.signal.aborted) setOverview(data); })
+      .catch((error) => { if (!request.signal.aborted) setOverviewError(error.message || 'Could not load the institutional overview.'); })
+      .finally(() => { if (!request.signal.aborted) setOverviewLoading(false); });
+    return () => request.abort();
+  }, [user, activeSection, overviewYear]);
 
   async function handleLogin(event) {
     event.preventDefault();
@@ -143,6 +152,7 @@ export default function App() {
     const activeItem = visibleNavigation.find((item) => item.id === currentSection) || visibleNavigation[0];
     const counts = overview?.counts || {};
     const scorecards = overview?.scorecards || [];
+    const dashboardScorecards = showAllDashboardScorecards ? scorecards : scorecards.slice(0, 10);
     const formatValue = (value) => Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 });
     return <main className="portal-layout">
       <aside className="portal-sidebar">
@@ -186,9 +196,25 @@ export default function App() {
             <article className="summary-card"><div className="summary-top"><span>Current accreditations</span><span className="summary-icon lavender">✿</span></div><strong>{overviewLoading ? '—' : formatValue(counts.accredited_programs || 0)}</strong><small>Program and campus combinations</small></article>
             <article className="summary-card"><div className="summary-top"><span>Open KPI assignments</span><span className="summary-icon green">◯</span></div><strong>{overviewLoading ? '—' : formatValue(counts.open_kpi_requests || 0)}</strong><small>Requests awaiting submissions</small></article>
           </div>
+          <section className="faculty-overview" aria-labelledby="faculty-overview-title">
+            <h2 id="faculty-overview-title">Faculty overview</h2>
+            <p>Current university-wide counts across all campuses.</p>
+            <div className="overview-bottom">
+              {[
+                ['Faculty appointments', [['regular', 'Regular faculty'], ['visiting', 'Visiting lecturers']]],
+                ['Graduate studies in progress', [['masters', 'Master’s'], ['doctorate', 'Doctoral'], ['post_doctorate', 'Postdoctoral']]],
+              ].map(([title, metrics]) => <section className="system-pulse" key={title}>
+                <h3>{title}</h3>
+                <dl>{metrics.map(([key, label]) => <div className="pulse-row" key={key}>
+                  <dt>{label}</dt>
+                  <dd>{overviewLoading || overviewError || !overview?.faculty_overview ? '—' : formatValue(overview.faculty_overview[key])}</dd>
+                </div>)}</dl>
+              </section>)}
+            </div>
+          </section>
           <section className="scorecard-panel">
-            <div className="panel-heading"><div><span className="panel-kicker">PERFORMANCE MONITORING</span><h2>Institutional scorecard</h2><p>Compare institutional targets with actual performance.</p></div><div className="panel-heading-actions"><YearSelect selectedYear={dashboardYear} onChange={setDashboardYear} /><button type="button" className="panel-link" onClick={() => setActiveSection('scorecards')}>View scorecards <span>→</span></button></div></div>
-            {overviewLoading ? <div className="empty-scorecard">Loading institutional scorecard…</div> : scorecards.length === 0 ? <div className="empty-scorecard"><span className="empty-mark">◎</span><strong>No scorecard measures yet</strong><p>Institutional targets and actual results will appear here once KPI scorecard data is entered.</p><button type="button" className="outline-button" onClick={() => setActiveSection('scorecards')}>Open KPI scorecards</button></div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th><th>PROGRESS TO TARGET</th></tr></thead><tbody>{scorecards.map((item) => {
+            <div className="panel-heading"><div><span className="panel-kicker">PERFORMANCE MONITORING</span><h2>Institutional scorecard</h2><p>Compare institutional targets with actual performance.</p></div><div className="panel-heading-actions"><YearSelect selectedYear={dashboardYear} onChange={setDashboardYear} />{!overviewLoading && !overviewError && dashboardScorecards.length < scorecards.length && <button type="button" className="outline-button" onClick={() => setShowAllDashboardScorecards(true)}>See more ({scorecards.length - dashboardScorecards.length} remaining)</button>}<button type="button" className="panel-link" onClick={() => setActiveSection('scorecards')}>View scorecards <span>→</span></button></div></div>
+            {overviewLoading ? <div className="empty-scorecard">Loading institutional scorecard…</div> : scorecards.length === 0 ? <div className="empty-scorecard"><span className="empty-mark">◎</span><strong>No scorecard measures yet</strong><p>Institutional targets and actual results will appear here once KPI scorecard data is entered.</p><button type="button" className="outline-button" onClick={() => setActiveSection('scorecards')}>Open KPI scorecards</button></div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th><th>PROGRESS TO TARGET</th></tr></thead><tbody>{dashboardScorecards.map((item) => {
               const target = Number(item.target_value);
               const actual = item.actual_value === null ? null : Number(item.actual_value);
               const progress = actual === null || target <= 0 ? 0 : Math.min((actual / target) * 100, 100);

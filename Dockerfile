@@ -11,6 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libpq-dev libon
     && a2enmod rewrite \
     && rm -rf /var/lib/apt/lists/*
 COPY backend/src/ /var/www/app/src/
+COPY backend/database/ /var/www/app/database/
 COPY backend/bin/ /var/www/app/bin/
 COPY backend/public/api/ /var/www/html/api/
 COPY --from=frontend-build /app/dist/ /var/www/html/

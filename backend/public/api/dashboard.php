@@ -122,5 +122,14 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
          ORDER BY strategic_area, indicator, academic_year DESC"
     )->fetchAll();
 
-    return ['counts' => $counts, 'scorecards' => $scorecards];
+    $facultyOverview = $pdo->query(
+        "SELECT COUNT(*) FILTER (WHERE appointment_type = 'regular') AS regular,
+                COUNT(*) FILTER (WHERE appointment_type = 'visiting') AS visiting,
+                COUNT(*) FILTER (WHERE studying_masters) AS masters,
+                COUNT(*) FILTER (WHERE studying_doctorate) AS doctorate,
+                COUNT(*) FILTER (WHERE studying_post_doctorate) AS post_doctorate
+         FROM faculty"
+    )->fetch();
+
+    return ['counts' => $counts, 'scorecards' => $scorecards, 'faculty_overview' => array_map('intval', $facultyOverview)];
 });

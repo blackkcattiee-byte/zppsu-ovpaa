@@ -60,7 +60,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                     'accredited_programs' => (int) $pdo->query("SELECT COUNT(DISTINCT (program_id, campus_id)) FROM program_accreditations WHERE status = 'current'")->fetchColumn(),
                 ]];
             case 'faculty':
-                $facultySql = 'SELECT f.id, f.employee_no, f.full_name, f.department_id, f.program_id, f.campus_id, f.application_date, d.name AS department, p.name AS program, c.name AS campus, f.appointment_type, f.academic_rank, COALESCE(string_agg(DISTINCT q.degree_name, \' · \' ORDER BY q.degree_name), \'\') AS qualifications, COALESCE(string_agg(DISTINCT q.degree_level || \' | \' || q.degree_name || \' | \' || COALESCE(q.field_of_study, \'\') || \' | \' || COALESCE(q.institution, \'\') || \' | \' || COALESCE(q.year_completed::text, \'\'), E\'\\n\' ORDER BY q.degree_level || \' | \' || q.degree_name || \' | \' || COALESCE(q.field_of_study, \'\') || \' | \' || COALESCE(q.institution, \'\') || \' | \' || COALESCE(q.year_completed::text, \'\')), \'\') AS qualification_details, string_agg(DISTINCT q.year_completed::text, \' · \' ORDER BY q.year_completed::text) AS qualification_years FROM faculty f JOIN departments d ON d.id=f.department_id LEFT JOIN programs p ON p.id=f.program_id LEFT JOIN campuses c ON c.id=f.campus_id LEFT JOIN faculty_qualifications q ON q.faculty_id=f.id';
+                $facultySql = 'SELECT f.id, f.employee_no, f.full_name, f.department_id, f.program_id, f.campus_id, f.application_date, f.studying_masters::int AS studying_masters, f.studying_doctorate::int AS studying_doctorate, f.studying_post_doctorate::int AS studying_post_doctorate, d.name AS department, p.name AS program, c.name AS campus, f.appointment_type, f.academic_rank, COALESCE(string_agg(DISTINCT q.degree_name, \' · \' ORDER BY q.degree_name), \'\') AS qualifications, COALESCE(string_agg(DISTINCT q.degree_level || \' | \' || q.degree_name || \' | \' || COALESCE(q.field_of_study, \'\') || \' | \' || COALESCE(q.institution, \'\') || \' | \' || COALESCE(q.year_completed::text, \'\'), E\'\\n\' ORDER BY q.degree_level || \' | \' || q.degree_name || \' | \' || COALESCE(q.field_of_study, \'\') || \' | \' || COALESCE(q.institution, \'\') || \' | \' || COALESCE(q.year_completed::text, \'\')), \'\') AS qualification_details, COALESCE(string_agg(DISTINCT q.degree_level, \',\' ORDER BY q.degree_level), \'\') AS attainment_levels, string_agg(DISTINCT q.year_completed::text, \' · \' ORDER BY q.year_completed::text) AS qualification_years FROM faculty f JOIN departments d ON d.id=f.department_id LEFT JOIN programs p ON p.id=f.program_id LEFT JOIN campuses c ON c.id=f.campus_id LEFT JOIN faculty_qualifications q ON q.faculty_id=f.id';
                 if ($selectedYear !== null) $facultySql .= ' WHERE EXTRACT(YEAR FROM f.application_date) = ' . $selectedYear;
                 $items = $pdo->query($facultySql . ' GROUP BY f.id, d.name, p.name, c.name ORDER BY lower(f.full_name), f.id')->fetchAll();
                 return ['items' => $items, 'lookups' => $lookups];
@@ -228,6 +228,20 @@ try {
                 $id = (int) $stmt->fetchColumn();
                 $action = 'created';
             }
+            $studyStatuses = [];
+            foreach (['studying_masters', 'studying_doctorate', 'studying_post_doctorate'] as $field) {
+                if (array_key_exists($field, $input) && !is_bool($input[$field])) {
+                    throw new InvalidArgumentException('Choose which graduate studies are in progress.');
+                }
+                $studyStatuses[] = isset($input[$field]) ? ($input[$field] ? 'true' : 'false') : null;
+            }
+            $studyUpdate = $pdo->prepare(
+                'UPDATE faculty SET studying_masters = COALESCE(CAST(? AS boolean), studying_masters),
+                     studying_doctorate = COALESCE(CAST(? AS boolean), studying_doctorate),
+                     studying_post_doctorate = COALESCE(CAST(? AS boolean), studying_post_doctorate)
+                 WHERE id = ?'
+            );
+            $studyUpdate->execute([...$studyStatuses, $id]);
             if (trim((string) ($input['degree_name'] ?? '')) !== '') {
                 $q = $pdo->prepare('INSERT INTO faculty_qualifications (faculty_id,degree_level,degree_name,field_of_study,institution,year_completed) VALUES (?,?,?,?,?,NULLIF(?,\'\')::smallint)');
                 $q->execute([$id, $input['degree_level'] ?? 'masters', trim((string) $input['degree_name']), trim((string) ($input['field_of_study'] ?? '')) ?: null, trim((string) ($input['institution'] ?? '')) ?: null, (string) ($input['year_completed'] ?? '')]);
