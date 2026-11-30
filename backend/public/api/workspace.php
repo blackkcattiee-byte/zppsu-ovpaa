@@ -82,7 +82,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 } elseif ($departmentFilterId > 0) $requestConditions[] = '(department_id IS NULL OR department_id = ' . $departmentFilterId . ')';
                 if ($programFilterId > 0) $requestConditions[] = '(program_id IS NULL OR program_id = ' . $programFilterId . ')';
                 $requests = $pdo->query('SELECT id,title,academic_year,exam_name,department_id,program_id FROM kpi_requests WHERE ' . implode(' AND ', $requestConditions) . ' ORDER BY due_date NULLS LAST, created_at DESC')->fetchAll();
-                $programSql = 'SELECT p.id,p.name FROM programs p JOIN departments d ON d.id=p.department_id WHERE p.board_exam=TRUE';
+                $programSql = 'SELECT p.id,p.name,p.department_id,p.board_exam FROM programs p JOIN departments d ON d.id=p.department_id WHERE p.board_exam=TRUE';
                 if ($isDepartmentAccount) $programSql .= ' AND d.name = ' . $pdo->quote($departmentName);
                 elseif ($departmentFilterId > 0) $programSql .= ' AND d.id = ' . $departmentFilterId;
                 $lookups['programs'] = $pdo->query($programSql . ' ORDER BY p.name')->fetchAll();
