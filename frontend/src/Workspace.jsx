@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
-const WORKSPACE_API = `${(import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? 'https://zppsu-api.onrender.com' : '')).replace(/\/+$/, '')}/api/workspace.php`;
+const WORKSPACE_API_BASE = import.meta.env.PROD ? '' : (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+const WORKSPACE_API = `${WORKSPACE_API_BASE}/api/workspace.php`;
 const YEAR_OPTIONS = Array.from({ length: Math.max(1, new Date().getFullYear() - 1999) }, (_, index) => 2000 + index);
 
 export function YearSelect({ selectedYear, onChange }) {

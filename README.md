@@ -50,18 +50,18 @@ For an existing database, run `php /var/www/app/bin/migrate_iqa_role.php` once t
 
 ## 5. Frontend and integration
 
-The Vite frontend uses React, Bootstrap, and a small custom stylesheet. In production it calls the API URL set in Vercel as `VITE_API_BASE_URL`; during local development the Vite proxy forwards `/api` to the local Docker app. The PHP API allows credentialed CORS requests only from origins listed in `FRONTEND_ORIGINS`.
+The Vite frontend uses React, Bootstrap, and a small custom stylesheet. In production, API requests use same-origin `/api` URLs; `frontend/vercel.json` proxies those requests to Render so the session cookie remains first-party in mobile browsers. Do not set `VITE_API_BASE_URL` on Vercel. During local development the Vite proxy forwards `/api` to the local Docker app. The PHP API allows credentialed CORS requests only from origins listed in `FRONTEND_ORIGINS`.
 
 ## 6. Deploy to Vercel, Render, and Neon
 
 1. Push this folder as one GitHub repository. Do not commit `.env`.
 2. In Vercel, import the repository and set **Root Directory** to `frontend`, build command to `npm run build`, and output directory to `dist`.
-3. Add Vercel environment variable `VITE_API_BASE_URL` with your Render API URL, such as `https://zppsu-api.onrender.com` (no trailing slash), then deploy.
+3. Keep `frontend/vercel.json` configured to proxy `/api/*` to the Render API. Do not set `VITE_API_BASE_URL` in Vercel; production frontend calls use the same origin automatically.
 4. In Render, create a Docker Web Service from the same repository or use the included Blueprint. It uses `backend/Dockerfile` to deploy the PHP API only.
 5. Set Render environment variables `DATABASE_URL` to your Neon connection string (including `sslmode=require`) and `FRONTEND_ORIGINS` to the exact Vercel origin, such as `https://your-project.vercel.app`.
-6. Deploy the Render API, then redeploy Vercel so the frontend receives its API URL.
+6. Deploy the Render API, then redeploy Vercel to activate the same-origin API rewrite.
 
-For production sign-in sessions, use custom domains on the same parent domain for the frontend and API (for example, `app.example.com` and `api.example.com`). Browsers may block session cookies across the default `vercel.app` and `onrender.com` sites.
+Vercel proxies API requests through the frontend origin, avoiding third-party session cookies that mobile browsers may block between `vercel.app` and `onrender.com`.
 
 Do not commit real credentials. Set secrets in Render's environment settings. The account and dashboard endpoints use session authentication; the scaffold's remaining demo endpoints still need role based authorization before they handle real student or employee data. Add schema migrations and configure backups before public launch.
 

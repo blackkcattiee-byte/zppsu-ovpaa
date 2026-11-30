@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
 import Workspace, { YearSelect } from './Workspace.jsx';
 
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL ||
-  (import.meta.env.PROD ? 'https://zppsu-api.onrender.com' : '')
-).replace(/\/+$/, '');
+// Production API calls stay on the Vercel origin so mobile browsers treat the
+// PHP session cookie as first-party. frontend/vercel.json proxies /api to Render.
+const API_BASE_URL = import.meta.env.PROD ? '' : (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 const AUTH_API = `${API_BASE_URL}/api/auth.php`;
 const DASHBOARD_API = `${API_BASE_URL}/api/dashboard.php`;
 const NAVIGATION = [
