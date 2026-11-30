@@ -161,17 +161,33 @@ try {
             if ($name === '' || !$departmentId || !in_array($appointment, ['regular','visiting'], true)) throw new InvalidArgumentException('Name, department, and appointment type are required.');
             $programId = ($input['program_id'] ?? '') !== '' ? (int) $input['program_id'] : null;
             $campusId = ($input['campus_id'] ?? '') !== '' ? (int) $input['campus_id'] : null;
+            $recordId = !empty($input['id']) ? (int) $input['id'] : 0;
             $employeeNo = trim((string) ($input['employee_no'] ?? '')) ?: null;
             $academicRank = trim((string) ($input['academic_rank'] ?? '')) ?: null;
             $applicationDate = trim((string) ($input['application_date'] ?? '')) ?: null;
             if (!in_array($appointment, ['regular','visiting'], true)) throw new InvalidArgumentException('Choose Regular or VL employment status.');
+            $sameProgram = false;
+            if ($recordId > 0) {
+                $currentProgram = $pdo->prepare('SELECT program_id FROM faculty WHERE id = ?');
+                $currentProgram->execute([$recordId]);
+                $currentProgramId = $currentProgram->fetchColumn();
+                if ($currentProgramId === false) throw new InvalidArgumentException('Faculty record was not found.');
+                $sameProgram = $programId !== null && (int) $currentProgramId === $programId;
+            }
             if ($programId !== null) {
                 $programCheck = $pdo->prepare('SELECT 1 FROM programs WHERE id = ? AND department_id = ?');
                 $programCheck->execute([$programId, $departmentId]);
                 if (!$programCheck->fetchColumn()) throw new InvalidArgumentException('Choose a program offered by the selected department.');
+                if (!$sameProgram) {
+                    $programLock = $pdo->prepare('SELECT pg_advisory_xact_lock(hashtextextended(CAST(? AS TEXT), 0))');
+                    $programLock->execute(['faculty_program_' . $programId]);
+                    $capacityCheck = $pdo->prepare('SELECT COUNT(*) FROM faculty WHERE program_id = ? AND id <> ?');
+                    $capacityCheck->execute([$programId, $recordId]);
+                    if ((int) $capacityCheck->fetchColumn() >= 10) throw new InvalidArgumentException('A program can have at most 10 faculty records.');
+                }
             }
             if (!empty($input['id'])) {
-                $id = (int) $input['id'];
+                $id = $recordId;
                 $exists = $pdo->prepare('SELECT 1 FROM faculty WHERE id=?');
                 $exists->execute([$id]);
                 if (!$exists->fetchColumn()) throw new InvalidArgumentException('Faculty record was not found.');
