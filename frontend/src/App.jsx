@@ -6,6 +6,12 @@ import Workspace, { YearSelect } from './Workspace.jsx';
 const API_BASE_URL = import.meta.env.PROD ? '' : (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 const AUTH_API = `${API_BASE_URL}/api/auth.php`;
 const DASHBOARD_API = `${API_BASE_URL}/api/dashboard.php`;
+const FACULTY_RECORDS_API = `${API_BASE_URL}/api/workspace.php?section=faculty`;
+const facultyStudyFields = {
+  masters: 'studying_masters',
+  doctorate: 'studying_doctorate',
+  post_doctorate: 'studying_post_doctorate',
+};
 const NAVIGATION = [
   { id: 'dashboard', label: 'Dashboard', icon: '▦' },
   { id: 'faculty', label: 'Faculty Records', icon: '♟' },
@@ -50,6 +56,7 @@ export default function App() {
   const [overview, setOverview] = useState(null);
   const [overviewError, setOverviewError] = useState('');
   const [overviewLoading, setOverviewLoading] = useState(false);
+  const [facultyOverview, setFacultyOverview] = useState(null);
   const overviewYear = activeSection === 'dashboard' ? dashboardYear : activeSection === 'scorecards' ? scorecardsYear : '';
 
   useEffect(() => {
@@ -69,14 +76,45 @@ export default function App() {
     const request = new AbortController();
     setOverviewError('');
     setOverviewLoading(true);
+    setFacultyOverview(null);
     fetch(`${DASHBOARD_API}${overviewYear ? `?year=${overviewYear}` : ''}`, { credentials: 'include', signal: request.signal })
       .then(async (response) => {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || 'Could not load the institutional overview.');
         return data;
       })
-      .then((data) => { if (!request.signal.aborted) setOverview(data); })
-      .catch((error) => { if (!request.signal.aborted) setOverviewError(error.message || 'Could not load the institutional overview.'); })
+      .catch((error) => {
+        if (!request.signal.aborted) setOverviewError(error.message || 'Could not load the institutional overview.');
+        return null;
+      })
+      .then(async (data) => {
+        if (request.signal.aborted) return;
+        setOverview(data);
+        if (user.role !== 'vpaa' || activeSection !== 'dashboard') return;
+        if (data?.faculty_overview) {
+          setFacultyOverview(data.faculty_overview);
+          return;
+        }
+
+        // Older dashboard responses can lack the aggregate during a backend rollout.
+        try {
+          const response = await fetch(FACULTY_RECORDS_API, { credentials: 'include', signal: request.signal });
+          if (!response.ok) return;
+          const { items } = await response.json();
+          if (request.signal.aborted || !Array.isArray(items)) return;
+          const totals = {
+            regular: items.filter((faculty) => faculty.appointment_type === 'regular').length,
+            visiting: items.filter((faculty) => faculty.appointment_type === 'visiting').length,
+          };
+          for (const [level, field] of Object.entries(facultyStudyFields)) {
+            const hasStudyStatus = items.every((faculty) => [true, false, 0, 1, '0', '1'].includes(faculty[field]));
+            totals[level] = hasStudyStatus ? items.filter((faculty) => Number(faculty[field]) === 1).length : null;
+          }
+          setFacultyOverview(totals);
+        } catch {
+          // The overview displays an unavailable status when neither response can supply counts.
+        }
+      })
       .finally(() => { if (!request.signal.aborted) setOverviewLoading(false); });
     return () => request.abort();
   }, [user, activeSection, overviewYear]);
@@ -178,8 +216,8 @@ export default function App() {
           <div className="overview-heading"><div><h2>{collegeCode} dashboard</h2><p>Board examination submissions and KPI assignments for the {collegeName}.</p></div><div className="overview-heading-actions"><YearSelect selectedYear={dashboardYear} onChange={setDashboardYear} /><span className="live-badge"><i /> {collegeCode} WORKSPACE</span></div></div>
           {overviewError && <div className="dashboard-error" role="alert">{overviewError}</div>}
           <div className="summary-grid">
-            <article className="summary-card"><div className="summary-top"><span>Board exam records</span><span className="summary-icon blush">▣</span></div><strong>{overviewLoading ? '—' : formatValue(counts.board_exam_records || 0)}</strong><small>{collegeCode} examinee outcomes entered</small></article>
-            <article className="summary-card"><div className="summary-top"><span>Passed examinees</span><span className="summary-icon green">✓</span></div><strong>{overviewLoading ? '—' : formatValue(counts.passed || 0)}</strong><small>{collegeCode} board exam pass results</small></article>
+            <article className="summary-card"><div className="summary-top"><span>All board exam outcomes</span><span className="summary-icon blush">▣</span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.board_exam_records || 0)}</strong><small>{collegeCode} records across all result statuses</small></article>
+            <article className="summary-card"><div className="summary-top"><span>Passed examinees</span><span className="summary-icon green">✓</span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.passed || 0)}</strong><small>{collegeCode} records in the Board Exam directory</small></article>
             <article className="summary-card"><div className="summary-top"><span>Open KPI assignments</span><span className="summary-icon lavender">◯</span></div><strong>{overviewLoading ? '—' : formatValue(counts.open_kpi_requests || 0)}</strong><small>Requests accepting submissions</small></article>
             <article className="summary-card"><div className="summary-top"><span>Board exam programs</span><span className="summary-icon gold">▤</span></div><strong>{overviewLoading ? '—' : formatValue(counts.programs || 0)}</strong><small>{collegeCode} programs in the system</small></article>
           </div>
@@ -192,7 +230,7 @@ export default function App() {
           {overviewError && <div className="dashboard-error" role="alert">{overviewError}</div>}
           <div className="summary-grid">
             <article className="summary-card"><div className="summary-top"><span>Faculty records</span><span className="summary-icon gold">♟</span></div><strong>{overviewLoading ? '—' : formatValue(counts.faculty || 0)}</strong><small>University faculty profiles</small></article>
-            <article className="summary-card"><div className="summary-top"><span>Board exam records</span><span className="summary-icon blush">▣</span></div><strong>{overviewLoading ? '—' : formatValue(counts.board_exam_records || 0)}</strong><small>Student exam outcomes recorded</small></article>
+            <article className="summary-card"><div className="summary-top"><span>Board exam records</span><span className="summary-icon blush">▣</span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.board_exam_records || 0)}</strong><small>Passing records in the Board Exam directory</small></article>
             <article className="summary-card"><div className="summary-top"><span>Current accreditations</span><span className="summary-icon lavender">✿</span></div><strong>{overviewLoading ? '—' : formatValue(counts.accredited_programs || 0)}</strong><small>Program and campus combinations</small></article>
             <article className="summary-card"><div className="summary-top"><span>Open KPI assignments</span><span className="summary-icon green">◯</span></div><strong>{overviewLoading ? '—' : formatValue(counts.open_kpi_requests || 0)}</strong><small>Requests awaiting submissions</small></article>
           </div>
@@ -207,10 +245,12 @@ export default function App() {
                 <h3>{title}</h3>
                 <dl>{metrics.map(([key, label]) => <div className="pulse-row" key={key}>
                   <dt>{label}</dt>
-                  <dd>{overviewLoading || overviewError || !overview?.faculty_overview ? '—' : formatValue(overview.faculty_overview[key])}</dd>
+                  <dd>{overviewLoading ? 'Loading…' : facultyOverview?.[key] == null ? 'Unavailable' : formatValue(facultyOverview[key])}</dd>
                 </div>)}</dl>
               </section>)}
             </div>
+            {!overviewLoading && facultyOverview && Object.keys(facultyStudyFields).some((level) => facultyOverview[level] == null) &&
+              <p>The Faculty Records service has yet to provide study statuses.</p>}
           </section>
           <section className="scorecard-panel">
             <div className="panel-heading"><div><span className="panel-kicker">PERFORMANCE MONITORING</span><h2>Institutional scorecard</h2><p>Compare institutional targets with actual performance.</p></div><div className="panel-heading-actions"><YearSelect selectedYear={dashboardYear} onChange={setDashboardYear} />{!overviewLoading && !overviewError && dashboardScorecards.length < scorecards.length && <button type="button" className="outline-button" onClick={() => setShowAllDashboardScorecards(true)}>See more ({scorecards.length - dashboardScorecards.length} remaining)</button>}<button type="button" className="panel-link" onClick={() => setActiveSection('scorecards')}>View scorecards <span>→</span></button></div></div>
@@ -221,14 +261,14 @@ export default function App() {
               return <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(target)} {item.unit}</td><td>{actual === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(actual)} ${item.unit}`}</td><td><div className="progress-cell"><div className="progress-track"><span style={{ width: `${progress}%` }} /></div><small>{actual === null ? 'No actual reported' : `${formatValue(progress)}% of target`}</small></div></td></tr>;
             })}</tbody></table></div>}
           </section>
-          <div className="overview-bottom"><section className="system-pulse"><div className="panel-heading compact"><div><span className="panel-kicker">SYSTEM COVERAGE</span><h2>Records at a glance</h2></div></div><div className="pulse-row"><span>Academic programs</span><strong>{overviewLoading ? '—' : formatValue(counts.programs || 0)}</strong></div><div className="pulse-row"><span>Programs with current accreditation</span><strong>{overviewLoading ? '—' : formatValue(counts.accredited_programs || 0)}</strong></div><div className="pulse-row"><span>Board exam outcomes</span><strong>{overviewLoading ? '—' : formatValue(counts.board_exam_records || 0)}</strong></div></section>
+          <div className="overview-bottom"><section className="system-pulse"><div className="panel-heading compact"><div><span className="panel-kicker">SYSTEM COVERAGE</span><h2>Records at a glance</h2></div></div><div className="pulse-row"><span>Academic programs</span><strong>{overviewLoading ? '—' : formatValue(counts.programs || 0)}</strong></div><div className="pulse-row"><span>Programs with current accreditation</span><strong>{overviewLoading ? '—' : formatValue(counts.accredited_programs || 0)}</strong></div><div className="pulse-row"><span>Passing board exam records</span><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.board_exam_records || 0)}</strong></div></section>
             <section className="welcome-panel"><span className="welcome-symbol">✦</span><span className="panel-kicker">VICE PRESIDENT FOR ACADEMIC AFFAIRS</span><h2>Welcome, {user.display_name?.split(' ')[0] || 'VPAA'}</h2><p>Use this workspace to monitor records and institutional performance across ZPPSU.</p></section></div>
         </div> : currentSection === 'scorecards' ? <div className="module-placeholder scorecard-management">
           <span className="module-icon">{activeItem.icon}</span><span className="panel-kicker">PERFORMANCE MONITORING</span><h2>Institutional KPI scorecards</h2><p>Compare institutional targets with actual performance.</p>
           <div className="managed-scorecards"><div className="managed-heading"><strong>{scorecardsYear ? `Measures for ${scorecardsYear}` : 'Current measures'}</strong><span>{scorecards.length} shown</span><YearSelect selectedYear={scorecardsYear} onChange={setScorecardsYear} /></div>
             {scorecards.length === 0 ? <div className="managed-empty">No institutional measures have been added yet.</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th></tr></thead><tbody>{scorecards.map((item) => <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(item.target_value)} {item.unit}</td><td>{item.actual_value === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(item.actual_value)} ${item.unit}`}</td></tr>)}</tbody></table></div>}
           </div>
-        </div> : <Workspace key={currentSection} section={currentSection} isCollege={collegeAccount} isIqa={iqaAccount} collegeCode={collegeCode} onNavigate={setActiveSection} />}
+        </div> : <Workspace key={currentSection} section={currentSection} isCollege={collegeAccount} isIqa={iqaAccount} collegeCode={collegeCode} selectedYear={currentSection === 'board-exams' ? dashboardYear : ''} onYearChange={setDashboardYear} onNavigate={setActiveSection} />}
       </section>
     </main>;
   }

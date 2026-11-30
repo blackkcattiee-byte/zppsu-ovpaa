@@ -3,6 +3,7 @@ declare(strict_types=1);
 $bootstrap = dirname(__DIR__, 2) . '/app/src/bootstrap.php';
 if (!is_file($bootstrap)) $bootstrap = dirname(__DIR__, 2) . '/src/bootstrap.php';
 require_once $bootstrap;
+require_once dirname($bootstrap) . '/board_exam_directory.php';
 
 session_start();
 $user = $_SESSION['user'] ?? null;
@@ -65,14 +66,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 $items = $pdo->query($facultySql . ' GROUP BY f.id, d.name, p.name, c.name ORDER BY lower(f.full_name), f.id')->fetchAll();
                 return ['items' => $items, 'lookups' => $lookups];
             case 'board-exams':
-                $sql = 'SELECT b.id,b.student_name,b.student_number,b.graduation_year,b.exam_date,b.first_time,b.percentile,p.name AS program,d.name AS department,c.name AS campus,r.title AS request_title FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id JOIN campuses c ON c.id=b.campus_id JOIN kpi_requests r ON r.id=b.request_id';
-                $conditions = ["b.result='passed'"];
-                if ($isDepartmentAccount) $conditions[] = 'd.name = ' . $pdo->quote($departmentName);
-                elseif ($departmentFilterId > 0) $conditions[] = 'd.id = ' . $departmentFilterId;
-                if ($programFilterId > 0) $conditions[] = 'p.id = ' . $programFilterId;
-                if ($selectedYear !== null) $conditions[] = '(b.graduation_year = ' . $selectedYear . ' OR EXTRACT(YEAR FROM b.exam_date) = ' . $selectedYear . ')';
-                if ($conditions) $sql .= ' WHERE ' . implode(' AND ', $conditions);
-                $items = $pdo->query($sql . ' ORDER BY b.created_at DESC')->fetchAll();
+                [$scope, $params] = board_exam_directory_scope(
+                    $selectedYear, $isDepartmentAccount ? $departmentName : null, $departmentFilterId, $programFilterId
+                );
+                $statement = $pdo->prepare(
+                    'SELECT b.id,b.student_name,b.student_number,b.graduation_year,b.exam_date,b.first_time,b.percentile,p.name AS program,d.name AS department,c.name AS campus,r.title AS request_title'
+                    . $scope . ' ORDER BY b.created_at DESC'
+                );
+                $statement->execute($params);
+                $items = $statement->fetchAll();
                 $requestConditions = ["status='open'"];
                 if ($selectedYear !== null) $requestConditions[] = "academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
                 if ($isDepartmentAccount) {

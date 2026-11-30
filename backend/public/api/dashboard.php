@@ -3,6 +3,7 @@ declare(strict_types=1);
 $bootstrap = dirname(__DIR__, 2) . '/app/src/bootstrap.php';
 if (!is_file($bootstrap)) $bootstrap = dirname(__DIR__, 2) . '/src/bootstrap.php';
 require_once $bootstrap;
+require_once dirname($bootstrap) . '/board_exam_directory.php';
 
 session_start();
 $user = $_SESSION['user'] ?? null;
@@ -82,15 +83,13 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
         $count = $pdo->prepare('SELECT COUNT(*) FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id WHERE d.name=?' . $boardYearCondition);
         $count->execute([$department]);
         $records = (int) $count->fetchColumn();
-        $passed = $pdo->prepare("SELECT COUNT(*) FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id WHERE d.name=? AND b.result='passed'" . $boardYearCondition);
-        $passed->execute([$department]);
         $programs = $pdo->prepare('SELECT COUNT(*) FROM programs p JOIN departments d ON d.id=p.department_id WHERE d.name=? AND p.board_exam=TRUE');
         $programs->execute([$department]);
         $requestYearCondition = $selectedYear === null ? '' : " AND academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
         $openRequests = (int) $pdo->query("SELECT COUNT(*) FROM kpi_requests WHERE status='open'{$requestYearCondition}")->fetchColumn();
         return ['counts' => [
             'board_exam_records' => $records,
-            'passed' => (int) $passed->fetchColumn(),
+            'passed' => count_board_exam_directory_records($pdo, $selectedYear, $department),
             'open_kpi_requests' => $openRequests,
             'programs' => (int) $programs->fetchColumn(),
         ], 'scorecards' => []];
@@ -105,12 +104,11 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
         ], 'scorecards' => []];
     }
     $facultyYearCondition = $selectedYear === null ? '' : ' AND q.year_completed=' . $selectedYear;
-    $boardYearCondition = $selectedYear === null ? '' : ' WHERE graduation_year=' . $selectedYear . ' OR EXTRACT(YEAR FROM exam_date)=' . $selectedYear;
     $accreditationYearCondition = $selectedYear === null ? '' : ' AND (valid_from IS NULL OR valid_from<=make_date(' . $selectedYear . ',12,31)) AND (valid_until IS NULL OR valid_until>=make_date(' . $selectedYear . ',1,1))';
     $requestYearCondition = $selectedYear === null ? '' : " AND academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
     $counts = [
         'faculty' => (int) $pdo->query('SELECT COUNT(DISTINCT f.id) FROM faculty f LEFT JOIN faculty_qualifications q ON q.faculty_id=f.id WHERE TRUE' . $facultyYearCondition)->fetchColumn(),
-        'board_exam_records' => (int) $pdo->query('SELECT COUNT(*) FROM board_exam_records' . $boardYearCondition)->fetchColumn(),
+        'board_exam_records' => count_board_exam_directory_records($pdo, $selectedYear),
         'accredited_programs' => (int) $pdo->query("SELECT COUNT(DISTINCT (program_id, campus_id)) FROM program_accreditations WHERE status = 'current'" . $accreditationYearCondition)->fetchColumn(),
         'open_kpi_requests' => (int) $pdo->query("SELECT COUNT(*) FROM kpi_requests WHERE status = 'open'{$requestYearCondition}")->fetchColumn(),
         'programs' => (int) $pdo->query('SELECT COUNT(*) FROM programs')->fetchColumn(),
