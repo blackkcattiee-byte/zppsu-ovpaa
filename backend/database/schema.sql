@@ -124,6 +124,7 @@ CREATE TABLE IF NOT EXISTS board_exam_records (
     exam_date DATE,
     first_time BOOLEAN NOT NULL DEFAULT TRUE,
     result VARCHAR(20) NOT NULL CHECK (result IN ('passed','failed','pending','absent')),
+    percentile NUMERIC(5,2) CHECK (percentile IS NULL OR (percentile >= 0 AND percentile <= 100)),
     entered_by BIGINT NOT NULL REFERENCES accounts(id),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

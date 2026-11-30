@@ -65,8 +65,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 $items = $pdo->query($facultySql . ' GROUP BY f.id, d.name, p.name, c.name ORDER BY lower(f.full_name), f.id')->fetchAll();
                 return ['items' => $items, 'lookups' => $lookups];
             case 'board-exams':
-                $sql = 'SELECT b.id,b.student_name,b.student_number,b.graduation_year,b.exam_date,b.first_time,b.result,p.name AS program,d.name AS department,c.name AS campus,r.title AS request_title FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id JOIN campuses c ON c.id=b.campus_id JOIN kpi_requests r ON r.id=b.request_id';
-                $conditions = [];
+                $sql = 'SELECT b.id,b.student_name,b.student_number,b.graduation_year,b.exam_date,b.first_time,b.percentile,p.name AS program,d.name AS department,c.name AS campus,r.title AS request_title FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id JOIN campuses c ON c.id=b.campus_id JOIN kpi_requests r ON r.id=b.request_id';
+                $conditions = ["b.result='passed'"];
                 if ($isDepartmentAccount) $conditions[] = 'd.name = ' . $pdo->quote($departmentName);
                 elseif ($departmentFilterId > 0) $conditions[] = 'd.id = ' . $departmentFilterId;
                 if ($programFilterId > 0) $conditions[] = 'p.id = ' . $programFilterId;
@@ -243,7 +243,8 @@ try {
             break;
         case 'board-exams':
             $name = trim((string) ($input['student_name'] ?? ''));
-            if ($name === '' || empty($input['request_id']) || empty($input['program_id']) || empty($input['campus_id']) || !in_array($input['result'] ?? '', ['passed','failed','pending','absent'], true)) throw new InvalidArgumentException('Request, program, campus, student name, and result are required.');
+            $percentileInput = trim((string) ($input['percentile'] ?? ''));
+            if ($name === '' || empty($input['request_id']) || empty($input['program_id']) || empty($input['campus_id']) || $percentileInput === '' || !is_numeric($percentileInput) || (float)$percentileInput < 0 || (float)$percentileInput > 100) throw new InvalidArgumentException('Request, program, campus, student name, and a percentile from 0 to 100 are required.');
             $recordYear = trim((string)($input['graduation_year'] ?? ''));
             if (!ctype_digit($recordYear) || (int)$recordYear < 2000 || (int)$recordYear > (int)date('Y')) throw new InvalidArgumentException('Choose the year specified by the record request.');
             $requestCheck = $pdo->prepare('SELECT r.status,r.department_id,r.program_id,r.academic_year,p.department_id AS record_department_id FROM kpi_requests r JOIN programs p ON p.id=? WHERE r.id=? AND p.board_exam=TRUE');
@@ -257,8 +258,8 @@ try {
             if ($request['department_id'] !== null && (int) $request['department_id'] !== $departmentId) throw new InvalidArgumentException('This record request belongs to another department.');
             if ($request['program_id'] !== null && (int) $request['program_id'] !== (int) $input['program_id']) throw new InvalidArgumentException('Choose the program specified by this record request.');
             if (preg_match('/\b\d{4}\b/', (string)$request['academic_year'], $requestedYear) && $recordYear !== $requestedYear[0]) throw new InvalidArgumentException('Enter student outcomes for the year specified by this record request.');
-            $stmt = $pdo->prepare('INSERT INTO board_exam_records (request_id,program_id,campus_id,student_number,student_name,graduation_year,exam_date,first_time,result,entered_by) VALUES (?,?,?,?,?,NULLIF(?,\'\')::smallint,NULLIF(?,\'\')::date,?,?,?) RETURNING id');
-            $stmt->execute([(int)$input['request_id'],(int)$input['program_id'],(int)$input['campus_id'],trim((string)($input['student_number']??''))?:null,$name,(string)($input['graduation_year']??''),(string)($input['exam_date']??''),filter_var($input['first_time']??true,FILTER_VALIDATE_BOOL),$input['result'],(int)$user['id']]);
+            $stmt = $pdo->prepare('INSERT INTO board_exam_records (request_id,program_id,campus_id,student_number,student_name,graduation_year,exam_date,first_time,result,percentile,entered_by) VALUES (?,?,?,?,?,NULLIF(?,\'\')::smallint,NULLIF(?,\'\')::date,?,\'passed\',?,?) RETURNING id');
+            $stmt->execute([(int)$input['request_id'],(int)$input['program_id'],(int)$input['campus_id'],trim((string)($input['student_number']??''))?:null,$name,(string)($input['graduation_year']??''),(string)($input['exam_date']??''),filter_var($input['first_time']??true,FILTER_VALIDATE_BOOL),(float)$percentileInput,(int)$user['id']]);
             $id=(int)$stmt->fetchColumn();
             write_audit($pdo,$user,'created','board_exam_record',$id,['student_name'=>$name]);
             break;
