@@ -44,20 +44,12 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [activeSection, setActiveSection] = useState('dashboard');
-  const [selectedYear, setSelectedYear] = useState('');
-  const [dashboardYearOverride, setDashboardYearOverride] = useState(null);
-  const [scorecardsYearOverride, setScorecardsYearOverride] = useState(null);
+  const [dashboardYear, setDashboardYear] = useState('');
+  const [scorecardsYear, setScorecardsYear] = useState('');
   const [overview, setOverview] = useState(null);
   const [overviewError, setOverviewError] = useState('');
   const [overviewLoading, setOverviewLoading] = useState(false);
-  const dashboardYear = dashboardYearOverride ?? selectedYear;
-  const scorecardsYear = scorecardsYearOverride ?? selectedYear;
-  const overviewYear = activeSection === 'dashboard' ? dashboardYear : activeSection === 'scorecards' ? scorecardsYear : selectedYear;
-  const handleGlobalYearChange = (year) => {
-    setSelectedYear(year);
-    setDashboardYearOverride(null);
-    setScorecardsYearOverride(null);
-  };
+  const overviewYear = activeSection === 'dashboard' ? dashboardYear : activeSection === 'scorecards' ? scorecardsYear : '';
 
   useEffect(() => {
     fetch(AUTH_API, { credentials: 'include' })
@@ -114,7 +106,8 @@ export default function App() {
     } finally {
       setUser(null);
       setPassword('');
-      setSelectedYear('');
+      setDashboardYear('');
+      setScorecardsYear('');
       setView('login');
       setActiveSection('dashboard');
       setNotice('You have signed out.');
@@ -161,9 +154,9 @@ export default function App() {
         <div className="sidebar-account"><div className="account-profile"><span className="account-avatar">{user.display_name?.slice(0, 1) || 'V'}</span><div className="account-meta"><strong>{user.display_name}</strong><span>{iqaAccount ? 'Institutional Quality Assurance' : collegeAccount ? collegeRole : 'Vice President for Academic Affairs'}</span></div></div><button type="button" className="sidebar-signout" onClick={handleLogout}><span aria-hidden="true">↪</span><span>Log out</span></button></div>
       </aside>
       <section className="portal-main">
-        <header className="portal-topbar"><div><span className="topbar-kicker">{iqaAccount ? 'ZPPSU · QUALITY ASSURANCE' : collegeAccount ? `ZPPSU · ${collegeCode} DEPARTMENT` : 'ZPPSU · INSTITUTIONAL RECORDS'}</span><h1>{activeItem.label}</h1></div><div className="topbar-actions"><YearSelect selectedYear={selectedYear} onChange={handleGlobalYearChange} /><div className="topbar-user"><span className="status-dot" /> <span>{user.email}</span></div></div></header>
+        <header className="portal-topbar"><div><span className="topbar-kicker">{iqaAccount ? 'ZPPSU · QUALITY ASSURANCE' : collegeAccount ? `ZPPSU · ${collegeCode} DEPARTMENT` : 'ZPPSU · INSTITUTIONAL RECORDS'}</span><h1>{activeItem.label}</h1></div><div className="topbar-actions"><div className="topbar-user"><span className="status-dot" /> <span>{user.email}</span></div></div></header>
         {currentSection === 'dashboard' && iqaAccount ? <div className="dashboard-content">
-          <div className="overview-heading"><div><h2>University wide records</h2><p>Faculty qualifications and program accreditation across the main and extension campuses.</p></div><div className="overview-heading-actions"><YearSelect selectedYear={dashboardYear} onChange={setDashboardYearOverride} /><span className="live-badge"><i /> IQA WORKSPACE</span></div></div>
+          <div className="overview-heading"><div><h2>University wide records</h2><p>Faculty qualifications and program accreditation across the main and extension campuses.</p></div><div className="overview-heading-actions"><YearSelect selectedYear={dashboardYear} onChange={setDashboardYear} /><span className="live-badge"><i /> IQA WORKSPACE</span></div></div>
           {overviewError && <div className="dashboard-error" role="alert">{overviewError}</div>}
           <div className="summary-grid">
             <article className="summary-card"><div className="summary-top"><span>Faculty records</span><span className="summary-icon gold">♟</span></div><strong>{overviewLoading ? '—' : formatValue(counts.faculty || 0)}</strong><small>University wide faculty profiles</small></article>
@@ -172,7 +165,7 @@ export default function App() {
           </div>
           <section className="scorecard-panel"><div className="panel-heading"><div><span className="panel-kicker">IQA RECORDS</span><h2>Maintain university quality records</h2><p>Record accreditation levels per program and campus, and maintain faculty appointment and qualification details.</p></div></div><div className="panel-heading"><button type="button" className="outline-button" onClick={() => setActiveSection('accreditation')}>Open accreditation records</button><button type="button" className="outline-button" onClick={() => setActiveSection('faculty')}>Open faculty records</button></div></section>
         </div> : currentSection === 'dashboard' && collegeAccount ? <div className="dashboard-content">
-          <div className="overview-heading"><div><h2>{collegeCode} dashboard</h2><p>Board examination submissions and KPI assignments for the {collegeName}.</p></div><div className="overview-heading-actions"><YearSelect selectedYear={dashboardYear} onChange={setDashboardYearOverride} /><span className="live-badge"><i /> {collegeCode} WORKSPACE</span></div></div>
+          <div className="overview-heading"><div><h2>{collegeCode} dashboard</h2><p>Board examination submissions and KPI assignments for the {collegeName}.</p></div><div className="overview-heading-actions"><YearSelect selectedYear={dashboardYear} onChange={setDashboardYear} /><span className="live-badge"><i /> {collegeCode} WORKSPACE</span></div></div>
           {overviewError && <div className="dashboard-error" role="alert">{overviewError}</div>}
           <div className="summary-grid">
             <article className="summary-card"><div className="summary-top"><span>Board exam records</span><span className="summary-icon blush">▣</span></div><strong>{overviewLoading ? '—' : formatValue(counts.board_exam_records || 0)}</strong><small>{collegeCode} examinee outcomes entered</small></article>
@@ -185,7 +178,7 @@ export default function App() {
             <div className="panel-heading"><button type="button" className="outline-button" onClick={() => setActiveSection('board-exams')}>Open board exam records</button><button type="button" className="outline-button" onClick={() => setActiveSection('assignments')}>View KPI assignments</button><button type="button" className="outline-button" onClick={() => setActiveSection('reports')}>View reports</button></div>
           </section>
         </div> : currentSection === 'dashboard' ? <div className="dashboard-content">
-          <div className="overview-heading"><div><h2>Institutional overview</h2><p>A university wide view of academic records, KPI activity, and performance.</p></div><div className="overview-heading-actions"><YearSelect selectedYear={dashboardYear} onChange={setDashboardYearOverride} /><span className="live-badge"><i /> CURRENT OVERVIEW</span></div></div>
+          <div className="overview-heading"><div><h2>Institutional overview</h2><p>A university wide view of academic records, KPI activity, and performance.</p></div><div className="overview-heading-actions"><YearSelect selectedYear={dashboardYear} onChange={setDashboardYear} /><span className="live-badge"><i /> CURRENT OVERVIEW</span></div></div>
           {overviewError && <div className="dashboard-error" role="alert">{overviewError}</div>}
           <div className="summary-grid">
             <article className="summary-card"><div className="summary-top"><span>Faculty records</span><span className="summary-icon gold">♟</span></div><strong>{overviewLoading ? '—' : formatValue(counts.faculty || 0)}</strong><small>University faculty profiles</small></article>
@@ -194,7 +187,7 @@ export default function App() {
             <article className="summary-card"><div className="summary-top"><span>Open KPI assignments</span><span className="summary-icon green">◯</span></div><strong>{overviewLoading ? '—' : formatValue(counts.open_kpi_requests || 0)}</strong><small>Requests awaiting submissions</small></article>
           </div>
           <section className="scorecard-panel">
-            <div className="panel-heading"><div><span className="panel-kicker">PERFORMANCE MONITORING</span><h2>Institutional scorecard</h2><p>Compare institutional targets with actual performance.</p></div><div className="panel-heading-actions"><YearSelect selectedYear={dashboardYear} onChange={setDashboardYearOverride} /><button type="button" className="panel-link" onClick={() => setActiveSection('scorecards')}>View scorecards <span>→</span></button></div></div>
+            <div className="panel-heading"><div><span className="panel-kicker">PERFORMANCE MONITORING</span><h2>Institutional scorecard</h2><p>Compare institutional targets with actual performance.</p></div><div className="panel-heading-actions"><YearSelect selectedYear={dashboardYear} onChange={setDashboardYear} /><button type="button" className="panel-link" onClick={() => setActiveSection('scorecards')}>View scorecards <span>→</span></button></div></div>
             {overviewLoading ? <div className="empty-scorecard">Loading institutional scorecard…</div> : scorecards.length === 0 ? <div className="empty-scorecard"><span className="empty-mark">◎</span><strong>No scorecard measures yet</strong><p>Institutional targets and actual results will appear here once KPI scorecard data is entered.</p><button type="button" className="outline-button" onClick={() => setActiveSection('scorecards')}>Open KPI scorecards</button></div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th><th>PROGRESS TO TARGET</th></tr></thead><tbody>{scorecards.map((item) => {
               const target = Number(item.target_value);
               const actual = item.actual_value === null ? null : Number(item.actual_value);
@@ -206,10 +199,10 @@ export default function App() {
             <section className="welcome-panel"><span className="welcome-symbol">✦</span><span className="panel-kicker">VICE PRESIDENT FOR ACADEMIC AFFAIRS</span><h2>Welcome, {user.display_name?.split(' ')[0] || 'VPAA'}</h2><p>Use this workspace to monitor records and institutional performance across ZPPSU.</p></section></div>
         </div> : currentSection === 'scorecards' ? <div className="module-placeholder scorecard-management">
           <span className="module-icon">{activeItem.icon}</span><span className="panel-kicker">PERFORMANCE MONITORING</span><h2>Institutional KPI scorecards</h2><p>Compare institutional targets with actual performance.</p>
-          <div className="managed-scorecards"><div className="managed-heading"><strong>{scorecardsYear ? `Measures for ${scorecardsYear}` : 'Current measures'}</strong><span>{scorecards.length} shown</span><YearSelect selectedYear={scorecardsYear} onChange={setScorecardsYearOverride} /></div>
+          <div className="managed-scorecards"><div className="managed-heading"><strong>{scorecardsYear ? `Measures for ${scorecardsYear}` : 'Current measures'}</strong><span>{scorecards.length} shown</span><YearSelect selectedYear={scorecardsYear} onChange={setScorecardsYear} /></div>
             {scorecards.length === 0 ? <div className="managed-empty">No institutional measures have been added yet.</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th></tr></thead><tbody>{scorecards.map((item) => <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(item.target_value)} {item.unit}</td><td>{item.actual_value === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(item.actual_value)} ${item.unit}`}</td></tr>)}</tbody></table></div>}
           </div>
-        </div> : <Workspace key={currentSection} section={currentSection} isCollege={collegeAccount} isIqa={iqaAccount} collegeCode={collegeCode} selectedYear={selectedYear} onYearChange={setSelectedYear} onNavigate={setActiveSection} />}
+        </div> : <Workspace key={currentSection} section={currentSection} isCollege={collegeAccount} isIqa={iqaAccount} collegeCode={collegeCode} onNavigate={setActiveSection} />}
       </section>
     </main>;
   }
