@@ -134,7 +134,10 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const filteredFaculty = section === 'faculty' ? items.filter((faculty) => {
     const query = facultySearch.trim().toLocaleLowerCase();
     const searchable = [faculty.full_name, faculty.employee_no, faculty.department, faculty.program, faculty.campus, faculty.academic_rank, faculty.qualifications].join(' ').toLocaleLowerCase();
-    return (!query || searchable.includes(query)) && (!departmentFilter || String(faculty.department_id) === departmentFilter) && (!programFilter || faculty.program === programFilter);
+    const departmentMatches = !departmentFilter
+      || String(faculty.department_id) === departmentFilter
+      || (selectedDepartmentName && String(faculty.department || '').trim().toLocaleLowerCase() === selectedDepartmentName.trim().toLocaleLowerCase());
+    return (!query || searchable.includes(query)) && departmentMatches && (!programFilter || faculty.program === programFilter);
   }) : [];
   const formConfig = editingFaculty ? { ...form, id: selectedFaculty?.id } : form;
   const saveFaculty = async (event) => {
