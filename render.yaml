@@ -5,6 +5,7 @@ services:
     plan: free
     dockerfilePath: ./backend/Dockerfile
     dockerContext: .
+    autoDeployTrigger: commit
     healthCheckPath: /api/health.php
     envVars:
       - key: PORT
