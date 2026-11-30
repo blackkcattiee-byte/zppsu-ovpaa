@@ -19,7 +19,7 @@ export const PROGRAM_CATALOG = {
     'Bachelor of Elementary Education',
     'Bachelor of Secondary Education — Major in Mathematics',
     'Bachelor of Secondary Education — Major in English',
-    ...['Heating, Ventilation, and Air-Conditioning Technology', 'Automotive Technology', 'Civil Technology', 'Drafting Technology', 'Electrical Technology', 'Electronics Technology', 'Food and Services Management', 'Garments, Fashion, and Design', 'Mechanical Technology', 'Welding and Fabrication Technology'].map((major) => `Bachelor of Technical-Vocational Teacher Education — Major in ${major}`),
+    ...['Heating, Ventilation, and Air-Conditioning Technology', 'Automotive Technology', 'Civil Technology', 'Drafting Technology', 'Electrical Technology', 'Electronics Technology', 'Food and Services Management', 'Food and Service Management', 'Garments, Fashion, and Design', 'Garments, Fashion and Design', 'Mechanical Technology', 'Welding and Fabrication Technology'].map((major) => `Bachelor of Technical-Vocational Teacher Education — Major in ${major}`),
     ...['Home Economics', 'Industrial Arts', 'Information Communication Technology'].map((major) => `Bachelor of Technology and Livelihood Education — Major in ${major}`),
   ],
   'College of Physical Education and Sports': [

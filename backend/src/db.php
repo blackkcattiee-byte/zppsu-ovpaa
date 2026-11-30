@@ -75,17 +75,17 @@ function db(): PDO
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_faculty_program ON faculty(program_id)');
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_faculty_application_date ON faculty(application_date)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS app_schema_migrations (name VARCHAR(200) PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
-    $catalogMigration = '2026_11_30_program_catalog.sql';
     $migrationCheck = $pdo->prepare('SELECT 1 FROM app_schema_migrations WHERE name = ?');
-    $migrationCheck->execute([$catalogMigration]);
-    if (!$migrationCheck->fetchColumn()) {
-        $migrationPath = dirname(__DIR__) . '/database/migrations/' . $catalogMigration;
-        if (!is_file($migrationPath)) throw new RuntimeException('The program catalog migration is missing.');
+    foreach (['2026_11_30_program_catalog.sql', '2026_11_30_extension_program_offerings.sql'] as $migrationName) {
+        $migrationCheck->execute([$migrationName]);
+        if ($migrationCheck->fetchColumn()) continue;
+        $migrationPath = dirname(__DIR__) . '/database/migrations/' . $migrationName;
+        if (!is_file($migrationPath)) throw new RuntimeException('A required database migration is missing: ' . $migrationName);
         $pdo->beginTransaction();
         try {
             $pdo->exec((string) file_get_contents($migrationPath));
             $markMigration = $pdo->prepare('INSERT INTO app_schema_migrations (name) VALUES (?) ON CONFLICT (name) DO NOTHING');
-            $markMigration->execute([$catalogMigration]);
+            $markMigration->execute([$migrationName]);
             $pdo->commit();
         } catch (Throwable $error) {
             if ($pdo->inTransaction()) $pdo->rollBack();
