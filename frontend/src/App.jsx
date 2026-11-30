@@ -177,7 +177,7 @@ export default function App() {
       : collegeAccount
         ? NAVIGATION.filter((item) => ['dashboard', 'board-exams', 'assignments', 'reports'].includes(item.id))
         .map((item) => item.id === 'assignments' ? { ...item, label: 'KPI' } : item)
-      : NAVIGATION;
+      : NAVIGATION.filter((item) => item.id !== 'assignments');
     const currentSection = (collegeAccount || iqaAccount) && !visibleNavigation.some((item) => item.id === activeSection) ? 'dashboard' : activeSection;
     const activeItem = visibleNavigation.find((item) => item.id === currentSection) || visibleNavigation[0];
     const counts = overview?.counts || {};
