@@ -74,5 +74,23 @@ function db(): PDO
     $pdo->exec('ALTER TABLE faculty ADD COLUMN IF NOT EXISTS application_date DATE');
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_faculty_program ON faculty(program_id)');
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_faculty_application_date ON faculty(application_date)');
+    $pdo->exec('CREATE TABLE IF NOT EXISTS app_schema_migrations (name VARCHAR(200) PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
+    $catalogMigration = '2026_11_30_program_catalog.sql';
+    $migrationCheck = $pdo->prepare('SELECT 1 FROM app_schema_migrations WHERE name = ?');
+    $migrationCheck->execute([$catalogMigration]);
+    if (!$migrationCheck->fetchColumn()) {
+        $migrationPath = dirname(__DIR__) . '/database/migrations/' . $catalogMigration;
+        if (!is_file($migrationPath)) throw new RuntimeException('The program catalog migration is missing.');
+        $pdo->beginTransaction();
+        try {
+            $pdo->exec((string) file_get_contents($migrationPath));
+            $markMigration = $pdo->prepare('INSERT INTO app_schema_migrations (name) VALUES (?) ON CONFLICT (name) DO NOTHING');
+            $markMigration->execute([$catalogMigration]);
+            $pdo->commit();
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $error;
+        }
+    }
     return $pdo;
 }

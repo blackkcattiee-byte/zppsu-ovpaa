@@ -47,7 +47,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
         $lookups = [
             'departments' => $pdo->query('SELECT id, name FROM departments ORDER BY name')->fetchAll(),
             'campuses' => $pdo->query('SELECT id, name FROM campuses ORDER BY name')->fetchAll(),
-            'programs' => $pdo->query('SELECT p.id, p.name, p.board_exam, d.name AS department FROM programs p JOIN departments d ON d.id = p.department_id ORDER BY p.name')->fetchAll(),
+            'programs' => $pdo->query('SELECT p.id, p.name, p.board_exam, p.department_id, d.name AS department FROM programs p JOIN departments d ON d.id = p.department_id ORDER BY d.name, p.name')->fetchAll(),
         ];
         switch ($section) {
             case 'dashboard':
@@ -165,6 +165,11 @@ try {
             $academicRank = trim((string) ($input['academic_rank'] ?? '')) ?: null;
             $applicationDate = trim((string) ($input['application_date'] ?? '')) ?: null;
             if (!in_array($appointment, ['regular','visiting'], true)) throw new InvalidArgumentException('Choose Regular or VL employment status.');
+            if ($programId !== null) {
+                $programCheck = $pdo->prepare('SELECT 1 FROM programs WHERE id = ? AND department_id = ?');
+                $programCheck->execute([$programId, $departmentId]);
+                if (!$programCheck->fetchColumn()) throw new InvalidArgumentException('Choose a program offered by the selected department.');
+            }
             if (!empty($input['id'])) {
                 $id = (int) $input['id'];
                 $exists = $pdo->prepare('SELECT 1 FROM faculty WHERE id=?');

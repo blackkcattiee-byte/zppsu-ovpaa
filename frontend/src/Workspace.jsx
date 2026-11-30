@@ -50,6 +50,13 @@ const optionList = (field, data) => {
   return (data.lookups?.[source] || []).map((option) => [option.id, option.name]);
 };
 
+function fieldOptions(field, data, section, form) {
+  const options = optionList(field, data);
+  if (section !== 'faculty' || field[0] !== 'program_id') return options;
+  if (!form.department_id) return [];
+  return options.filter(([id]) => String(data.lookups?.programs?.find((program) => String(program.id) === String(id))?.department_id) === String(form.department_id));
+}
+
 function displayValue(value, key) {
   if (value === null || value === undefined || value === '') return '—';
   if (typeof value === 'object') return JSON.stringify(value);
@@ -137,7 +144,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
     <div className="workspace-intro"><span className="panel-kicker">{section === 'board-exams' ? 'BOARD EXAM DATA ENTRY' : isIqa ? 'IQA WORKSPACE' : isCollege ? `${collegeCode} WORKSPACE` : 'VPAA WORKSPACE'}</span><h2>{config.title}</h2><p>{config.description}</p><div className="workspace-record-tools"><span className="record-count">{loading ? 'Loading…' : `${items.length} record${items.length === 1 ? '' : 's'}${selectedYear ? ` for ${selectedYear}` : ''}`}</span>{section !== 'faculty' && <YearSelect selectedYear={selectedYear} onChange={onYearChange} />}</div></div>
     {error && <div className="dashboard-error" role="alert">{error}</div>}
     {config.fields && (section !== 'faculty' || isIqa) && <form className="workspace-form" onSubmit={section === 'faculty' ? saveFaculty : save}><div className="workspace-form-heading"><strong>{editingFaculty ? 'Update faculty record' : 'Add a record'}</strong><span>Fields marked required must be completed.</span></div><div className="workspace-fields">
-      {config.fields.map(([name,label,type='text',required=false,source]) => <label key={name}>{label}{type === 'select' ? <select required={required} value={form[name] ?? ''} onChange={(event) => setForm({ ...form, [name]: event.target.value })}><option value="">Select…</option>{optionList([name,label,type,required,source],data).map(([value,text]) => <option key={value} value={value}>{text}</option>)}</select> : type === 'textarea' ? <textarea rows="2" placeholder={name === 'additional_qualifications' ? 'One per line: degree level | degree name | field of study | institution | year completed' : undefined} value={form[name] ?? ''} onChange={(event) => setForm({ ...form, [name]: event.target.value })} /> : <input type={type} required={required} min={type === 'number' ? '0' : undefined} value={form[name] ?? ''} onChange={(event) => setForm({ ...form, [name]: event.target.value })} />}</label>)}
+      {config.fields.map(([name,label,type='text',required=false,source]) => <label key={name}>{label}{type === 'select' ? <select required={required} disabled={section === 'faculty' && name === 'program_id' && !form.department_id} value={form[name] ?? ''} onChange={(event) => setForm(name === 'department_id' && section === 'faculty' ? { ...form, department_id: event.target.value, program_id: '' } : { ...form, [name]: event.target.value })}><option value="">{section === 'faculty' && name === 'program_id' && !form.department_id ? 'Select department first' : 'Select…'}</option>{fieldOptions([name,label,type,required,source],data,section,form).map(([value,text]) => <option key={value} value={value}>{text}</option>)}</select> : type === 'textarea' ? <textarea rows="2" placeholder={name === 'additional_qualifications' ? 'One per line: degree level | degree name | field of study | institution | year completed' : undefined} value={form[name] ?? ''} onChange={(event) => setForm({ ...form, [name]: event.target.value })} /> : <input type={type} required={required} min={type === 'number' ? '0' : undefined} value={form[name] ?? ''} onChange={(event) => setForm({ ...form, [name]: event.target.value })} />}</label>)}
       <button className="submit-button workspace-submit" type="submit" disabled={saving || loading}>{saving ? 'Saving…' : editingFaculty ? 'Update record' : 'Save record'} <span aria-hidden="true">→</span></button>{editingFaculty && <button className="outline-button" type="button" onClick={() => { setEditingFaculty(false); setForm({}); }}>Cancel edit</button>}
     </div></form>}
     {message && <p className="scorecard-message" role="status">{message}</p>}
