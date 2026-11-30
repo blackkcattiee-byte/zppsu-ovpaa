@@ -35,6 +35,12 @@ CREATE TABLE IF NOT EXISTS accounts (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS app_sessions (
+    session_key CHAR(64) PRIMARY KEY,
+    session_data TEXT NOT NULL,
+    last_activity TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS faculty (
     id BIGSERIAL PRIMARY KEY,
     employee_no VARCHAR(60) UNIQUE,

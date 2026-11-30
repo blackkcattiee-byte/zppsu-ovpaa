@@ -63,6 +63,11 @@ function db(): PDO
         details JSONB NOT NULL DEFAULT '{}'::jsonb,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS app_sessions (
+        session_key CHAR(64) PRIMARY KEY,
+        session_data TEXT NOT NULL,
+        last_activity TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )");
     // Keep existing hosted databases compatible with the faculty directory.
     $pdo->exec('ALTER TABLE faculty ADD COLUMN IF NOT EXISTS program_id BIGINT REFERENCES programs(id)');
     $pdo->exec('ALTER TABLE faculty ADD COLUMN IF NOT EXISTS application_date DATE');

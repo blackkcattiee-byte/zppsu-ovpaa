@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/session_handler.php';
+
+ini_set('session.use_strict_mode', '1');
+session_set_save_handler(new NeonSessionHandler(), true);
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
