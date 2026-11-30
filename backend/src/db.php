@@ -70,7 +70,7 @@ function db(): PDO
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_faculty_application_date ON faculty(application_date)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS app_schema_migrations (name VARCHAR(200) PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
     $migrationCheck = $pdo->prepare('SELECT 1 FROM app_schema_migrations WHERE name = ?');
-    foreach (['2026_11_30_program_catalog.sql', '2026_11_30_extension_program_offerings.sql', '2026_11_30_sample_faculty_records.sql'] as $migrationName) {
+    foreach (['2026_11_30_program_catalog.sql', '2026_11_30_extension_program_offerings.sql', '2026_11_30_sample_faculty_records.sql', '2026_11_30_scoped_board_exam_requests.sql'] as $migrationName) {
         $migrationCheck->execute([$migrationName]);
         if ($migrationCheck->fetchColumn()) continue;
         $migrationPath = dirname(__DIR__) . '/database/migrations/' . $migrationName;

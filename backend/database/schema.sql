@@ -77,6 +77,8 @@ CREATE TABLE IF NOT EXISTS kpi_requests (
     id BIGSERIAL PRIMARY KEY,
     title VARCHAR(200) NOT NULL,
     instructions TEXT,
+    department_id BIGINT REFERENCES departments(id),
+    program_id BIGINT REFERENCES programs(id),
     academic_year VARCHAR(20) NOT NULL,
     exam_name VARCHAR(180) NOT NULL,
     due_date DATE,

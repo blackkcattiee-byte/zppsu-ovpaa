@@ -241,7 +241,7 @@ export default function App() {
           <div className="managed-scorecards"><div className="managed-heading"><strong>{selectedYear ? `Measures for ${selectedYear}` : 'Current measures'}</strong><span>{scorecards.length} shown</span><YearSelect selectedYear={selectedYear} onChange={setSelectedYear} /></div>
             {scorecards.length === 0 ? <div className="managed-empty">No institutional measures have been added yet.</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th></tr></thead><tbody>{scorecards.map((item) => <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(item.target_value)} {item.unit}</td><td>{item.actual_value === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(item.actual_value)} ${item.unit}`}</td></tr>)}</tbody></table></div>}
           </div>
-        </div> : <Workspace key={currentSection} section={currentSection} isCollege={collegeAccount} isIqa={iqaAccount} collegeCode={collegeCode} selectedYear={selectedYear} onYearChange={setSelectedYear} />}
+        </div> : <Workspace key={currentSection} section={currentSection} isCollege={collegeAccount} isIqa={iqaAccount} collegeCode={collegeCode} selectedYear={selectedYear} onYearChange={setSelectedYear} onNavigate={setActiveSection} />}
       </section>
     </main>;
   }

@@ -20,6 +20,8 @@ if (($user['role'] ?? '') !== 'vpaa' && ($user['role'] ?? '') !== 'iqa' && !in_a
 $section = (string) ($_GET['section'] ?? '');
 $yearValue = trim((string) ($_GET['year'] ?? ''));
 $selectedYear = $yearValue !== '' && ctype_digit($yearValue) && (int) $yearValue >= 1900 && (int) $yearValue <= 2200 ? (int) $yearValue : null;
+$departmentFilterId = isset($_GET['department_id']) && ctype_digit((string) $_GET['department_id']) ? (int) $_GET['department_id'] : 0;
+$programFilterId = isset($_GET['program_id']) && ctype_digit((string) $_GET['program_id']) ? (int) $_GET['program_id'] : 0;
 $isDepartmentAccount = in_array(($user['role'] ?? ''), ['cet_dean', 'cet_chair', 'cte_dean', 'cte_chair'], true);
 $isIqaAccount = ($user['role'] ?? '') === 'iqa';
 $iqaSections = ['dashboard', 'faculty', 'accreditation', 'reports'];
@@ -43,7 +45,7 @@ function write_audit(PDO $pdo, array $user, string $action, string $entity, int 
 }
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
-    respond(function () use ($pdo, $section, $isDepartmentAccount, $isIqaAccount, $departmentName, $selectedYear): array {
+    respond(function () use ($pdo, $section, $isDepartmentAccount, $isIqaAccount, $departmentName, $selectedYear, $departmentFilterId, $programFilterId): array {
         $lookups = [
             'departments' => $pdo->query('SELECT id, name FROM departments ORDER BY name')->fetchAll(),
             'campuses' => $pdo->query('SELECT id, name FROM campuses ORDER BY name')->fetchAll(),
@@ -63,16 +65,26 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 $items = $pdo->query($facultySql . ' GROUP BY f.id, d.name, p.name, c.name ORDER BY lower(f.full_name), f.id')->fetchAll();
                 return ['items' => $items, 'lookups' => $lookups];
             case 'board-exams':
-                $sql = 'SELECT b.id,b.student_name,b.student_number,b.graduation_year,b.exam_date,b.first_time,b.result,p.name AS program,c.name AS campus,r.title AS request_title FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id JOIN campuses c ON c.id=b.campus_id JOIN kpi_requests r ON r.id=b.request_id';
+                $sql = 'SELECT b.id,b.student_name,b.student_number,b.graduation_year,b.exam_date,b.first_time,b.result,p.name AS program,d.name AS department,c.name AS campus,r.title AS request_title FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id JOIN campuses c ON c.id=b.campus_id JOIN kpi_requests r ON r.id=b.request_id';
                 $conditions = [];
                 if ($isDepartmentAccount) $conditions[] = 'd.name = ' . $pdo->quote($departmentName);
+                elseif ($departmentFilterId > 0) $conditions[] = 'd.id = ' . $departmentFilterId;
+                if ($programFilterId > 0) $conditions[] = 'p.id = ' . $programFilterId;
                 if ($selectedYear !== null) $conditions[] = '(b.graduation_year = ' . $selectedYear . ' OR EXTRACT(YEAR FROM b.exam_date) = ' . $selectedYear . ')';
                 if ($conditions) $sql .= ' WHERE ' . implode(' AND ', $conditions);
                 $items = $pdo->query($sql . ' ORDER BY b.created_at DESC')->fetchAll();
-                $requestYearCondition = $selectedYear === null ? '' : " AND academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
-                $requests = $pdo->query("SELECT id,title,academic_year,exam_name FROM kpi_requests WHERE status='open'{$requestYearCondition} ORDER BY due_date NULLS LAST, created_at DESC")->fetchAll();
+                $requestConditions = ["status='open'"];
+                if ($selectedYear !== null) $requestConditions[] = "academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
+                if ($isDepartmentAccount) {
+                    $departmentIdQuery = $pdo->prepare('SELECT id FROM departments WHERE name=?');
+                    $departmentIdQuery->execute([$departmentName]);
+                    $requestConditions[] = '(department_id IS NULL OR department_id = ' . (int) $departmentIdQuery->fetchColumn() . ')';
+                } elseif ($departmentFilterId > 0) $requestConditions[] = '(department_id IS NULL OR department_id = ' . $departmentFilterId . ')';
+                if ($programFilterId > 0) $requestConditions[] = '(program_id IS NULL OR program_id = ' . $programFilterId . ')';
+                $requests = $pdo->query('SELECT id,title,academic_year,exam_name,department_id,program_id FROM kpi_requests WHERE ' . implode(' AND ', $requestConditions) . ' ORDER BY due_date NULLS LAST, created_at DESC')->fetchAll();
                 $programSql = 'SELECT p.id,p.name FROM programs p JOIN departments d ON d.id=p.department_id WHERE p.board_exam=TRUE';
                 if ($isDepartmentAccount) $programSql .= ' AND d.name = ' . $pdo->quote($departmentName);
+                elseif ($departmentFilterId > 0) $programSql .= ' AND d.id = ' . $departmentFilterId;
                 $lookups['programs'] = $pdo->query($programSql . ' ORDER BY p.name')->fetchAll();
                 return ['items' => $items, 'lookups' => $lookups, 'requests' => $requests];
             case 'accreditation':
@@ -84,10 +96,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 if ($isDepartmentAccount) {
                     $departmentLiteral = $pdo->quote($departmentName);
                     $yearCondition = $selectedYear === null ? '' : " AND r.academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
-                    $items = $pdo->query("SELECT r.id,r.title,r.instructions,r.academic_year,r.exam_name,r.due_date,r.status,a.display_name AS created_by,COUNT(b.id) FILTER (WHERE d.name={$departmentLiteral})::int AS records_entered FROM kpi_requests r JOIN accounts a ON a.id=r.created_by LEFT JOIN board_exam_records b ON b.request_id=r.id LEFT JOIN programs p ON p.id=b.program_id LEFT JOIN departments d ON d.id=p.department_id WHERE TRUE{$yearCondition} GROUP BY r.id,a.display_name ORDER BY r.created_at DESC")->fetchAll();
+                    $items = $pdo->query("SELECT r.id,r.title,r.instructions,r.academic_year,r.exam_name,r.due_date,r.status,a.display_name AS created_by,rd.name AS department,rp.name AS program,COUNT(b.id) FILTER (WHERE d.name={$departmentLiteral})::int AS records_entered FROM kpi_requests r JOIN accounts a ON a.id=r.created_by LEFT JOIN departments rd ON rd.id=r.department_id LEFT JOIN programs rp ON rp.id=r.program_id LEFT JOIN board_exam_records b ON b.request_id=r.id LEFT JOIN programs p ON p.id=b.program_id LEFT JOIN departments d ON d.id=p.department_id WHERE (r.department_id IS NULL OR rd.name={$departmentLiteral}){$yearCondition} GROUP BY r.id,a.display_name,rd.name,rp.name ORDER BY r.created_at DESC")->fetchAll();
                 } else {
                     $yearCondition = $selectedYear === null ? '' : " WHERE r.academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
-                    $items = $pdo->query('SELECT r.id,r.title,r.instructions,r.academic_year,r.exam_name,r.due_date,r.status,a.display_name AS created_by,COUNT(b.id)::int AS records_entered FROM kpi_requests r JOIN accounts a ON a.id=r.created_by LEFT JOIN board_exam_records b ON b.request_id=r.id' . $yearCondition . ' GROUP BY r.id,a.display_name ORDER BY r.created_at DESC')->fetchAll();
+                    $items = $pdo->query('SELECT r.id,r.title,r.instructions,r.academic_year,r.exam_name,r.due_date,r.status,a.display_name AS created_by,rd.name AS department,rp.name AS program,COUNT(b.id)::int AS records_entered FROM kpi_requests r JOIN accounts a ON a.id=r.created_by LEFT JOIN departments rd ON rd.id=r.department_id LEFT JOIN programs rp ON rp.id=r.program_id LEFT JOIN board_exam_records b ON b.request_id=r.id' . $yearCondition . ' GROUP BY r.id,a.display_name,rd.name,rp.name ORDER BY r.created_at DESC')->fetchAll();
                 }
                 return ['items' => $items, 'lookups' => $lookups];
             case 'users':
@@ -146,6 +158,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
 if ($section === 'faculty' && !$isIqaAccount) {
     http_response_code(403);
     echo json_encode(['error' => 'Only IQA accounts can add or update faculty records.']);
+    exit;
+}
+if ($section === 'board-exams' && !$isDepartmentAccount) {
+    http_response_code(403);
+    echo json_encode(['error' => 'Only CET and CTE accounts can enter board exam outcomes. VPAA accounts must request records from the responsible department.']);
+    exit;
+}
+if ($section === 'assignments' && ($user['role'] ?? '') !== 'vpaa') {
+    http_response_code(403);
+    echo json_encode(['error' => 'Only VPAA accounts can send board exam record requests.']);
     exit;
 }
 
@@ -222,11 +244,19 @@ try {
         case 'board-exams':
             $name = trim((string) ($input['student_name'] ?? ''));
             if ($name === '' || empty($input['request_id']) || empty($input['program_id']) || empty($input['campus_id']) || !in_array($input['result'] ?? '', ['passed','failed','pending','absent'], true)) throw new InvalidArgumentException('Request, program, campus, student name, and result are required.');
-            if ($isDepartmentAccount) {
-                $check = $pdo->prepare('SELECT COUNT(*) FROM programs p JOIN departments d ON d.id=p.department_id WHERE p.id=? AND p.board_exam=TRUE AND d.name=?');
-                $check->execute([(int) $input['program_id'], $departmentName]);
-                if ((int) $check->fetchColumn() !== 1) throw new InvalidArgumentException('Choose a board exam program under your college.');
-            }
+            $recordYear = trim((string)($input['graduation_year'] ?? ''));
+            if (!ctype_digit($recordYear) || (int)$recordYear < 2000 || (int)$recordYear > (int)date('Y')) throw new InvalidArgumentException('Choose the year specified by the record request.');
+            $requestCheck = $pdo->prepare('SELECT r.status,r.department_id,r.program_id,r.academic_year,p.department_id AS record_department_id FROM kpi_requests r JOIN programs p ON p.id=? WHERE r.id=? AND p.board_exam=TRUE');
+            $requestCheck->execute([(int) $input['program_id'], (int) $input['request_id']]);
+            $request = $requestCheck->fetch();
+            $departmentIdCheck = $pdo->prepare('SELECT id FROM departments WHERE name=?');
+            $departmentIdCheck->execute([$departmentName]);
+            $departmentId = (int) $departmentIdCheck->fetchColumn();
+            if (!$request || $request['status'] !== 'open') throw new InvalidArgumentException('Choose an open board exam record request.');
+            if ((int) $request['record_department_id'] !== $departmentId) throw new InvalidArgumentException('Choose a board exam program under your college.');
+            if ($request['department_id'] !== null && (int) $request['department_id'] !== $departmentId) throw new InvalidArgumentException('This record request belongs to another department.');
+            if ($request['program_id'] !== null && (int) $request['program_id'] !== (int) $input['program_id']) throw new InvalidArgumentException('Choose the program specified by this record request.');
+            if (preg_match('/\b\d{4}\b/', (string)$request['academic_year'], $requestedYear) && $recordYear !== $requestedYear[0]) throw new InvalidArgumentException('Enter student outcomes for the year specified by this record request.');
             $stmt = $pdo->prepare('INSERT INTO board_exam_records (request_id,program_id,campus_id,student_number,student_name,graduation_year,exam_date,first_time,result,entered_by) VALUES (?,?,?,?,?,NULLIF(?,\'\')::smallint,NULLIF(?,\'\')::date,?,?,?) RETURNING id');
             $stmt->execute([(int)$input['request_id'],(int)$input['program_id'],(int)$input['campus_id'],trim((string)($input['student_number']??''))?:null,$name,(string)($input['graduation_year']??''),(string)($input['exam_date']??''),filter_var($input['first_time']??true,FILTER_VALIDATE_BOOL),$input['result'],(int)$user['id']]);
             $id=(int)$stmt->fetchColumn();
@@ -242,9 +272,14 @@ try {
             break;
         case 'assignments':
             $title=trim((string)($input['title']??'')); $year=trim((string)($input['academic_year']??'')); $exam=trim((string)($input['exam_name']??''));
-            if ($title===''||$year===''||$exam==='') throw new InvalidArgumentException('Title, academic year, and exam name are required.');
-            $stmt=$pdo->prepare('INSERT INTO kpi_requests (title,instructions,academic_year,exam_name,due_date,status,created_by) VALUES (?,?,?, ?,NULLIF(?,\'\')::date,\'open\',?) RETURNING id');
-            $stmt->execute([$title,trim((string)($input['instructions']??''))?:null,$year,$exam,(string)($input['due_date']??''),(int)$user['id']]);
+            $departmentId=(int)($input['department_id']??0); $programId=(int)($input['program_id']??0);
+            if ($title===''||$year===''||$exam===''||!$departmentId||!$programId) throw new InvalidArgumentException('Department, program, year, request title, and board exam are required.');
+            if (!ctype_digit($year) || (int)$year < 2000 || (int)$year > (int)date('Y')) throw new InvalidArgumentException('Choose a valid year.');
+            $scopeCheck=$pdo->prepare("SELECT 1 FROM programs p JOIN departments d ON d.id=p.department_id WHERE p.id=? AND p.department_id=? AND p.board_exam=TRUE AND d.name IN ('College of Engineering and Technology','College of Teacher Education')");
+            $scopeCheck->execute([$programId,$departmentId]);
+            if (!$scopeCheck->fetchColumn()) throw new InvalidArgumentException('Choose a board exam program under CET or CTE.');
+            $stmt=$pdo->prepare('INSERT INTO kpi_requests (title,instructions,department_id,program_id,academic_year,exam_name,due_date,status,created_by) VALUES (?,?,?,?,?,?,NULLIF(?,\'\')::date,\'open\',?) RETURNING id');
+            $stmt->execute([$title,trim((string)($input['instructions']??''))?:null,$departmentId,$programId,$year,$exam,(string)($input['due_date']??''),(int)$user['id']]);
             $id=(int)$stmt->fetchColumn();
             write_audit($pdo,$user,'created','kpi_request',$id,['title'=>$title]);
             break;
