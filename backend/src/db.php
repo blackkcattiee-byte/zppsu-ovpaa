@@ -30,12 +30,6 @@ function db(): PDO
     $dsn = "pgsql:host={$host};port={$port};dbname={$name}";
     if ($sslmode) $dsn .= ";sslmode={$sslmode}";
     $libpqOptions = (string) ($options['options'] ?? '');
-    // Older libpq clients need Neon's endpoint ID explicitly because they do
-    // not send it through TLS SNI. Derive it from the standard Neon hostname.
-    if (preg_match('/^(ep-[^.]+?)(?:-pooler)?\\..*\\.neon\\.tech$/', $host, $endpointMatch)
-        && !preg_match('/(?:^|\\s)endpoint=/', $libpqOptions)) {
-        $libpqOptions = trim($libpqOptions . ' endpoint=' . $endpointMatch[1]);
-    }
     if ($libpqOptions !== '') $dsn .= ";options=" . str_replace(';', '\\;', $libpqOptions);
     $pdo = new PDO($dsn, $user, $pass, [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
