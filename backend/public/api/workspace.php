@@ -75,6 +75,26 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 );
                 $statement->execute($params);
                 $items = $statement->fetchAll();
+                $rankingConditions = ["p.board_exam=TRUE", "b.result IN ('passed','failed')"];
+                $rankingParams = [];
+                if ($selectedYear !== null) {
+                    $rankingConditions[] = '(b.graduation_year = ? OR EXTRACT(YEAR FROM b.exam_date) = ?)';
+                    array_push($rankingParams, $selectedYear, $selectedYear);
+                }
+                if ($isDepartmentAccount) {
+                    $rankingConditions[] = 'd.name = ?';
+                    $rankingParams[] = $departmentName;
+                }
+                $rankingWhere = ' WHERE ' . implode(' AND ', $rankingConditions);
+                $departmentRankings = $pdo->prepare(
+                    "SELECT d.id,d.name AS label,COUNT(*) FILTER (WHERE b.result='passed')::int AS passers,COUNT(*)::int AS total_examinees,COUNT(*) FILTER (WHERE b.result='failed')::int AS failures,ROUND(100.0*COUNT(*) FILTER (WHERE b.result='passed')/NULLIF(COUNT(*),0),2) AS pass_rate,COUNT(DISTINCT p.id)::int AS program_count FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id{$rankingWhere} GROUP BY d.id,d.name ORDER BY passers DESC,pass_rate DESC NULLS LAST,d.name"
+                );
+                $departmentRankings->execute($rankingParams);
+                $programRankings = $pdo->prepare(
+                    "SELECT p.id,p.name AS label,d.name AS department,COUNT(*) FILTER (WHERE b.result='passed')::int AS passers,COUNT(*)::int AS total_examinees,COUNT(*) FILTER (WHERE b.result='failed')::int AS failures,ROUND(100.0*COUNT(*) FILTER (WHERE b.result='passed')/NULLIF(COUNT(*),0),2) AS pass_rate FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id{$rankingWhere} GROUP BY p.id,p.name,d.name ORDER BY passers DESC,pass_rate DESC NULLS LAST,p.name"
+                );
+                $programRankings->execute($rankingParams);
+                $rankings = ['departments' => $departmentRankings->fetchAll(), 'programs' => $programRankings->fetchAll()];
                 $requestConditions = ["status='open'"];
                 if ($selectedYear !== null) $requestConditions[] = "academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
                 if ($isDepartmentAccount) {
@@ -88,7 +108,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 if ($isDepartmentAccount) $programSql .= ' AND d.name = ' . $pdo->quote($departmentName);
                 elseif ($departmentFilterId > 0) $programSql .= ' AND d.id = ' . $departmentFilterId;
                 $lookups['programs'] = $pdo->query($programSql . ' ORDER BY p.name')->fetchAll();
-                return ['items' => $items, 'lookups' => $lookups, 'requests' => $requests];
+                return ['items' => $items, 'lookups' => $lookups, 'requests' => $requests, 'rankings' => $rankings];
             case 'accreditation':
                 $accreditationSql = 'SELECT a.id,a.program_id,a.campus_id,p.department_id,a.accreditation_level,a.accrediting_body,a.status,a.valid_from,a.valid_until,a.notes,p.name AS program,d.name AS department,c.name AS campus FROM program_accreditations a JOIN programs p ON p.id=a.program_id JOIN departments d ON d.id=p.department_id JOIN campuses c ON c.id=a.campus_id';
                 if ($selectedYear !== null) $accreditationSql .= ' WHERE (a.valid_from IS NULL OR a.valid_from <= make_date(' . $selectedYear . ',12,31)) AND (a.valid_until IS NULL OR a.valid_until >= make_date(' . $selectedYear . ',1,1))';

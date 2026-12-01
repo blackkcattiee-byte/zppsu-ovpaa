@@ -96,6 +96,28 @@ function attainmentLabels(levels = '') {
   return String(levels).split(',').filter(Boolean).map((level) => labels[level] || level);
 }
 
+function RankingTable({ title, kind, rows, selected, onSelect, expanded, onExpand, loading }) {
+  const visibleRows = expanded ? rows : rows.slice(0, 10);
+  return <section className="passer-ranking-card">
+    <h3>{title}</h3>
+    {loading ? <p className="ranking-empty">Loading rankings…</p> : rows.length === 0 ? <p className="ranking-empty">No recorded outcomes for this year.</p> : <>
+      <div className="ranking-table-wrap"><table className="passer-ranking-table"><thead><tr><th>Rank</th><th>{kind === 'department' ? 'Department' : 'Program'}</th><th>Passers</th><th>Pass rate</th></tr></thead><tbody>
+        {visibleRows.map((row, index) => {
+          const key = `${kind}:${row.id}`;
+          const chosen = selected === key;
+          return <tr key={key} className={chosen ? 'selected' : ''}>
+            <td>{index + 1}</td>
+            <td><button type="button" className="ranking-name-button" aria-pressed={chosen} onClick={() => onSelect({ key, kind, row })}><strong>{row.label}</strong><small>{kind === 'department' ? `${row.program_count} program${Number(row.program_count) === 1 ? '' : 's'}` : row.department}</small></button></td>
+            <td>{row.passers}</td>
+            <td>{row.pass_rate === null || row.pass_rate === undefined ? '—' : `${Number(row.pass_rate).toFixed(2)}%`}</td>
+          </tr>;
+        })}
+      </tbody></table></div>
+      {rows.length > visibleRows.length && <button type="button" className="outline-button ranking-see-more" onClick={onExpand}>See more ({rows.length - visibleRows.length} remaining)</button>}
+    </>}
+  </section>;
+}
+
 export default function Workspace({ section, isCollege = false, isIqa = false, collegeCode = 'CET', selectedYear = '', onYearChange = () => {}, onNavigate = () => {} }) {
   const config = isIqa && section === 'reports' ? {
     title: 'Program Accreditation Report',
@@ -118,6 +140,9 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const [boardProgramFilter, setBoardProgramFilter] = useState('');
   const [boardExamBatch, setBoardExamBatch] = useState('1');
   const [showAllRecords, setShowAllRecords] = useState(false);
+  const [selectedRanking, setSelectedRanking] = useState(null);
+  const [showAllDepartmentRankings, setShowAllDepartmentRankings] = useState(false);
+  const [showAllProgramRankings, setShowAllProgramRankings] = useState(false);
   const [pageYearOverride, setPageYearOverride] = useState(null);
   const [shownFaculty, setShownFaculty] = useState(10);
   const [selectedFaculty, setSelectedFaculty] = useState(null);
@@ -149,6 +174,9 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
 
   useEffect(() => {
     setShowAllRecords(false);
+    setSelectedRanking(null);
+    setShowAllDepartmentRankings(false);
+    setShowAllProgramRankings(false);
   }, [section, refresh, pageYear, boardDepartmentFilter, boardProgramFilter, accreditationSearch, departmentFilter, programFilter, campusFilter]);
 
   if (!config) return null;
@@ -186,6 +214,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const activeBatch = boardExamBatch === '' && !hasUnassignedBatch ? '1' : boardExamBatch;
   const tableItems = isBoardExam ? items.filter((item) => String(item.exam_batch ?? '') === activeBatch) : items;
   const visibleItems = limitRecords && !showAllRecords ? tableItems.slice(0, 10) : tableItems;
+  const boardRankings = data.rankings || { departments: [], programs: [] };
   const selectedDepartmentName = data.lookups?.departments?.find((department) => String(department.id) === departmentFilter)?.name;
   const catalogPrograms = selectedDepartmentName
     ? (PROGRAM_CATALOG[selectedDepartmentName] || [])
@@ -280,6 +309,14 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
       </dl></article>}
     </section> : config.columns && <>
       {section === 'board-exams' && <div className="faculty-tools board-exam-tools"><label><span>Department</span><select value={boardDepartmentFilter} onChange={(event) => { setBoardDepartmentFilter(event.target.value); setBoardProgramFilter(''); setShowAllRecords(false); }}><option value="">All departments</option>{boardDepartments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label><label><span>Program</span><select value={boardProgramFilter} onChange={(event) => { setBoardProgramFilter(event.target.value); setShowAllRecords(false); }}><option value="">All programs</option>{boardPrograms.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label><YearSelect selectedYear={pageYear} onChange={(year) => { setShowAllRecords(false); setPageYearOverride(year); }} /></div>}
+      {section === 'board-exams' && <section className="passer-rankings">
+        <header className="passer-rankings-heading"><span className="panel-kicker">BOARD EXAM PERFORMANCE</span><h2>Passer rankings · {pageYear || 'All years'}</h2><p>Ranked by the number of students who passed. Select a department or program to see how its pass rate was calculated.</p></header>
+        <div className="passer-rankings-grid">
+          <RankingTable title="By department" kind="department" rows={boardRankings.departments || []} selected={selectedRanking?.key} onSelect={setSelectedRanking} expanded={showAllDepartmentRankings} onExpand={() => setShowAllDepartmentRankings(true)} loading={loading} />
+          <RankingTable title="By program" kind="program" rows={boardRankings.programs || []} selected={selectedRanking?.key} onSelect={setSelectedRanking} expanded={showAllProgramRankings} onExpand={() => setShowAllProgramRankings(true)} loading={loading} />
+        </div>
+        {selectedRanking && <aside className="ranking-calculation" aria-live="polite"><strong>{selectedRanking.row.label} · pass-rate calculation</strong><p>{Number(selectedRanking.row.passers)} passed + {Number(selectedRanking.row.failures)} failed = {Number(selectedRanking.row.total_examinees)} outcomes recorded. {Number(selectedRanking.row.total_examinees) ? `${Number(selectedRanking.row.passers)} ÷ ${Number(selectedRanking.row.total_examinees)} × 100 = ${Number(selectedRanking.row.pass_rate).toFixed(2)}%.` : 'There are not enough recorded outcomes to calculate a pass rate.'}</p><small>Only outcomes recorded as passed or failed are included; candidates without a recorded result are excluded.</small></aside>}
+      </section>}
       <section className="managed-scorecards workspace-table"><div className="managed-heading"><strong>{section === 'audit' ? 'Recent activity' : section === 'reports' ? 'Program performance' : section === 'board-exams' ? 'Student outcomes' : 'Current records'}</strong>{isBoardExam && <div className="board-exam-batches" role="group" aria-label="Exam batch">{(hasUnassignedBatch ? [...BOARD_EXAM_BATCHES, ['', 'Unassigned']] : BOARD_EXAM_BATCHES).map(([batch, label]) => <button key={batch || 'unassigned'} type="button" className="outline-button" aria-pressed={activeBatch === batch} onClick={() => { setBoardExamBatch(batch); setShowAllRecords(false); }}>{label}</button>)}</div>}<span>{limitRecords ? `${visibleItems.length} of ${tableItems.length} shown` : `${tableItems.length} shown`}</span>{!loading && limitRecords && tableItems.length > visibleItems.length && <button type="button" className="outline-button" onClick={() => setShowAllRecords(true)}>See more ({tableItems.length - visibleItems.length} remaining)</button>}{section !== 'board-exams' && !isAccreditationReview && <YearSelect selectedYear={pageYear} onChange={setPageYearOverride} />}</div>{loading ? <div className="managed-empty">Loading records…</div> : tableItems.length === 0 ? <div className="managed-empty">{section === 'board-exams' ? `No student outcomes for ${activeBatch === '' ? 'unassigned records' : `Batch ${activeBatch}`} match the current filters.` : isAccreditationReview ? 'No accreditation records match these search and filter settings.' : 'No records found.'}</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr>{config.columns.map(([key,label]) => <th key={key}>{label.toUpperCase()}</th>)}</tr></thead><tbody>{visibleItems.map((item) => <tr key={item.id}>{config.columns.map(([key]) => <td key={key}>{displayValue(item[key],key)}</td>)}</tr>)}</tbody></table></div>}</section>
     </>}
   </div>;
