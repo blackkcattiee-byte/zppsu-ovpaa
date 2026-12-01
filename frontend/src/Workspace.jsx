@@ -3,6 +3,7 @@ import { PROGRAM_CATALOG } from './programCatalog';
 
 const WORKSPACE_API_BASE = import.meta.env.PROD ? '' : (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 const WORKSPACE_API = `${WORKSPACE_API_BASE}/api/workspace.php`;
+const BOARD_EXAM_BATCHES = [['1', '1st Batch'], ['2', '2nd Batch']];
 const YEAR_OPTIONS = Array.from({ length: Math.max(1, new Date().getFullYear() - 1999) }, (_, index) => 2000 + index);
 
 export function YearSelect({ selectedYear, onChange }) {
@@ -21,8 +22,8 @@ const MODULES = {
   },
   'board-exams': {
     title: 'Board Exam Records', description: 'Review exam scores for students who passed and request records from the responsible department.',
-    fields: [['request_id','KPI assignment','select',true,'requests'],['program_id','Board exam program','select',true,'programs'],['campus_id','Campus','select',true,'campuses'],['student_name','Student name','text',true],['student_number','Student number','text'],['graduation_year','Year','select',true,'years'],['exam_date','Exam date','date'],['first_time','First-time examinee','select',true,[['true','Yes'],['false','No']]],['percentile','Score (%)','number',true]],
-    columns: [['student_name','Student'],['department','Department'],['program','Program'],['campus','Campus'],['request_title','Request'],['graduation_year','Year'],['percentile','Score (%)']],
+    fields: [['request_id','KPI assignment','select',true,'requests'],['program_id','Board exam program','select',true,'programs'],['campus_id','Campus','select',true,'campuses'],['student_name','Student name','text',true],['student_number','Student number','text'],['graduation_year','Year','select',true,'years'],['exam_date','Exam date','date'],['exam_batch','Exam batch','select',true,BOARD_EXAM_BATCHES],['first_time','First-time examinee','select',true,[['true','Yes'],['false','No']]],['percentile','Score (%)','number',true]],
+    columns: [['student_name','Student'],['department','Department'],['program','Program'],['campus','Campus'],['request_title','Request'],['graduation_year','Year'],['exam_batch','Batch'],['percentile','Score (%)']],
   },
   accreditation: {
     title: 'IQA Accreditation', description: 'Track accreditation level, status, validity, and evidence by campus and program.',
@@ -80,6 +81,7 @@ function displayValue(value, key) {
   if (key === 'active') return value ? 'Active' : 'Inactive';
   if (key === 'passing_rate') return `${value}%`;
   if (key === 'percentile') return `${Number(value)}%`;
+  if (key === 'exam_batch') return value === 1 || value === '1' ? '1st Batch' : value === 2 || value === '2' ? '2nd Batch' : 'Unassigned';
   return String(value);
 }
 
@@ -114,6 +116,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const [campusFilter, setCampusFilter] = useState('');
   const [boardDepartmentFilter, setBoardDepartmentFilter] = useState('');
   const [boardProgramFilter, setBoardProgramFilter] = useState('');
+  const [boardExamBatch, setBoardExamBatch] = useState('1');
   const [showAllRecords, setShowAllRecords] = useState(false);
   const [pageYearOverride, setPageYearOverride] = useState(null);
   const [shownFaculty, setShownFaculty] = useState(10);
@@ -178,7 +181,11 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const accreditationPrograms = (data.lookups?.programs || [])
     .filter((program) => !departmentFilter || String(program.department_id) === departmentFilter);
   const limitRecords = section === 'board-exams' || section === 'accreditation';
-  const visibleItems = limitRecords && !showAllRecords ? items.slice(0, 10) : items;
+  const isBoardExam = section === 'board-exams';
+  const hasUnassignedBatch = isBoardExam && items.some((item) => item.exam_batch == null);
+  const activeBatch = boardExamBatch === '' && !hasUnassignedBatch ? '1' : boardExamBatch;
+  const tableItems = isBoardExam ? items.filter((item) => String(item.exam_batch ?? '') === activeBatch) : items;
+  const visibleItems = limitRecords && !showAllRecords ? tableItems.slice(0, 10) : tableItems;
   const selectedDepartmentName = data.lookups?.departments?.find((department) => String(department.id) === departmentFilter)?.name;
   const catalogPrograms = selectedDepartmentName
     ? (PROGRAM_CATALOG[selectedDepartmentName] || [])
@@ -272,8 +279,8 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
         <div><dt>Name</dt><dd>{selectedFaculty.full_name}</dd></div><div><dt>University number</dt><dd>{displayValue(selectedFaculty.employee_no)}</dd></div><div><dt>Employment status</dt><dd>{selectedFaculty.appointment_type === 'regular' ? 'Regular' : 'Visiting Lecturer (VL)'}</dd></div><div><dt>Department</dt><dd>{displayValue(selectedFaculty.department)}</dd></div><div><dt>Program</dt><dd>{displayValue(selectedFaculty.program)}</dd></div><div><dt>Rank</dt><dd>{displayValue(selectedFaculty.academic_rank)}</dd></div><div><dt>Highest educational attainment</dt><dd>{attainmentLabels(selectedFaculty.attainment_levels).join(' · ') || 'Not recorded'}</dd></div><div><dt>Graduate studies in progress</dt><dd>{facultyStudyLevels.filter(([key]) => Number(selectedFaculty[key]) === 1).map(([, label]) => label).join(' · ') || 'None recorded'}</dd></div><div><dt>Qualifications</dt><dd>{displayValue(selectedFaculty.qualification_details || selectedFaculty.qualifications)}</dd></div><div><dt>Date of application</dt><dd>{displayValue(selectedFaculty.application_date)}</dd></div>
       </dl></article>}
     </section> : config.columns && <>
-      {section === 'board-exams' && <div className="faculty-tools board-exam-tools"><label><span>Department</span><select value={boardDepartmentFilter} onChange={(event) => { setBoardDepartmentFilter(event.target.value); setBoardProgramFilter(''); setShowAllRecords(false); }}><option value="">All departments</option>{boardDepartments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label><label><span>Program</span><select value={boardProgramFilter} onChange={(event) => { setBoardProgramFilter(event.target.value); setShowAllRecords(false); }}><option value="">All programs</option>{boardPrograms.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label><YearSelect selectedYear={pageYear} onChange={(year) => { setShowAllRecords(false); onYearChange(year); }} /></div>}
-      <section className="managed-scorecards workspace-table"><div className="managed-heading"><strong>{section === 'audit' ? 'Recent activity' : section === 'reports' ? 'Program performance' : section === 'board-exams' ? 'Student outcomes' : 'Current records'}</strong><span>{limitRecords ? `${visibleItems.length} of ${items.length} shown` : `${items.length} shown`}</span>{!loading && limitRecords && items.length > visibleItems.length && <button type="button" className="outline-button" onClick={() => setShowAllRecords(true)}>See more ({items.length - visibleItems.length} remaining)</button>}{section !== 'board-exams' && !isAccreditationReview && <YearSelect selectedYear={pageYear} onChange={setPageYearOverride} />}</div>{loading ? <div className="managed-empty">Loading records…</div> : items.length === 0 ? <div className="managed-empty">{section === 'board-exams' ? 'No board exam records match these filters.' : isAccreditationReview ? 'No accreditation records match these search and filter settings.' : 'No records found.'}</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr>{config.columns.map(([key,label]) => <th key={key}>{label.toUpperCase()}</th>)}</tr></thead><tbody>{visibleItems.map((item) => <tr key={item.id}>{config.columns.map(([key]) => <td key={key}>{displayValue(item[key],key)}</td>)}</tr>)}</tbody></table></div>}</section>
+      {section === 'board-exams' && <div className="faculty-tools board-exam-tools"><label><span>Department</span><select value={boardDepartmentFilter} onChange={(event) => { setBoardDepartmentFilter(event.target.value); setBoardProgramFilter(''); setShowAllRecords(false); }}><option value="">All departments</option>{boardDepartments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label><label><span>Program</span><select value={boardProgramFilter} onChange={(event) => { setBoardProgramFilter(event.target.value); setShowAllRecords(false); }}><option value="">All programs</option>{boardPrograms.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label><YearSelect selectedYear={pageYear} onChange={(year) => { setShowAllRecords(false); setPageYearOverride(year); }} /></div>}
+      <section className="managed-scorecards workspace-table"><div className="managed-heading"><strong>{section === 'audit' ? 'Recent activity' : section === 'reports' ? 'Program performance' : section === 'board-exams' ? 'Student outcomes' : 'Current records'}</strong>{isBoardExam && <div className="board-exam-batches" role="group" aria-label="Exam batch">{(hasUnassignedBatch ? [...BOARD_EXAM_BATCHES, ['', 'Unassigned']] : BOARD_EXAM_BATCHES).map(([batch, label]) => <button key={batch || 'unassigned'} type="button" className="outline-button" aria-pressed={activeBatch === batch} onClick={() => { setBoardExamBatch(batch); setShowAllRecords(false); }}>{label}</button>)}</div>}<span>{limitRecords ? `${visibleItems.length} of ${tableItems.length} shown` : `${tableItems.length} shown`}</span>{!loading && limitRecords && tableItems.length > visibleItems.length && <button type="button" className="outline-button" onClick={() => setShowAllRecords(true)}>See more ({tableItems.length - visibleItems.length} remaining)</button>}{section !== 'board-exams' && !isAccreditationReview && <YearSelect selectedYear={pageYear} onChange={setPageYearOverride} />}</div>{loading ? <div className="managed-empty">Loading records…</div> : tableItems.length === 0 ? <div className="managed-empty">{section === 'board-exams' ? `No student outcomes for ${activeBatch === '' ? 'unassigned records' : `Batch ${activeBatch}`} match the current filters.` : isAccreditationReview ? 'No accreditation records match these search and filter settings.' : 'No records found.'}</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr>{config.columns.map(([key,label]) => <th key={key}>{label.toUpperCase()}</th>)}</tr></thead><tbody>{visibleItems.map((item) => <tr key={item.id}>{config.columns.map(([key]) => <td key={key}>{displayValue(item[key],key)}</td>)}</tr>)}</tbody></table></div>}</section>
     </>}
   </div>;
 }

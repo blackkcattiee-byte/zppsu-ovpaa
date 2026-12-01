@@ -66,3 +66,4 @@
 .board-exam-tools{grid-template-columns:repeat(3,minmax(160px,1fr))}
 @media(max-width:760px){.board-exam-tools{grid-template-columns:1fr}}
 .accreditation-tools .year-filter{height:auto;letter-spacing:normal}.accreditation-tools .year-filter select{height:38px}
+.board-exam-batches{display:flex;align-items:center;gap:6px}.board-exam-batches .outline-button{min-height:30px;padding:6px 11px;font-size:10px}.board-exam-batches .outline-button[aria-pressed="true"]{border-color:#7b1a30;background:#7b1a30;color:#fff}

@@ -131,6 +131,7 @@ CREATE TABLE IF NOT EXISTS board_exam_records (
     student_name VARCHAR(180) NOT NULL,
     graduation_year SMALLINT,
     exam_date DATE,
+    exam_batch SMALLINT CHECK (exam_batch IN (1, 2)),
     first_time BOOLEAN NOT NULL DEFAULT TRUE,
     result VARCHAR(20) NOT NULL CHECK (result IN ('passed','failed','pending','absent')),
     percentile NUMERIC(5,2) CHECK (percentile IS NULL OR (percentile >= 0 AND percentile <= 100)),
