@@ -1,9 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PROGRAM_CATALOG } from './programCatalog';
+import './submission-review.css';
 
 const WORKSPACE_API_BASE = import.meta.env.PROD ? '' : (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 const WORKSPACE_API = `${WORKSPACE_API_BASE}/api/workspace.php`;
 const BOARD_EXAM_BATCHES = [['1', '1st Batch'], ['2', '2nd Batch']];
+const REVIEW_STATUSES = {
+  pending: 'Pending review',
+  approved: 'Approved',
+  returned: 'Returned for correction',
+  legacy: 'Historical',
+};
 const YEAR_OPTIONS = Array.from({ length: Math.max(1, new Date().getFullYear() - 1999) }, (_, index) => 2000 + index);
 
 export function YearSelect({ selectedYear, onChange, label = 'Year' }) {
@@ -40,9 +47,9 @@ const MODULES = {
     fields: [['display_name','Name','text',true],['email','Email','email',true],['password','Temporary password','password',true],['role','Role','select',true,'roles']],
     columns: [['display_name','Name'],['email','Email'],['role','Role'],['active','Active'],['created_at','Created']],
   },
-  reports: { title: 'Reports', description: 'Board exam passing rates by program and campus.', columns: [['program','Program'],['campus','Campus'],['total_examinees','Examinees'],['passed','Passed'],['failed','Failed'],['passing_rate','Passing rate']] },
+  reports: { title: 'Reports', description: 'Passing rates by program and campus for approved submissions and historical results.', columns: [['program','Program'],['campus','Campus'],['total_examinees','Examinees'],['passed','Passed'],['failed','Failed'],['passing_rate','Passing rate']] },
   audit: { title: 'Audit Logs', description: 'Recent account and records activity. The latest 200 events are shown.', columns: [['created_at','Time'],['display_name','Account'],['action','Action'],['entity','Record type'],['entity_id','Record ID'],['details','Details']] },
-  'ai-support': { title: 'AI Decision Support', description: 'Review data quality and planning observations generated from current records.' },
+  'ai-support': { title: 'Rule-based Decision Support', description: 'Predefined checks flag issues in the current records for staff to verify.' },
 };
 
 const optionList = (field, data, form = {}) => {
@@ -65,7 +72,7 @@ function fieldOptions(field, data, section, form) {
   if (section === 'board-exams' && field[0] === 'graduation_year' && form.request_id) {
     const selectedRequest = (data.requests || []).find((request) => String(request.id) === String(form.request_id));
     const requestYear = String(selectedRequest?.academic_year || '').match(/\b\d{4}\b/)?.[0];
-    if (requestYear) return options.filter(([year]) => String(year) === requestYear);
+    if (requestYear) return [[requestYear, requestYear]];
   }
   if (section !== 'faculty' || field[0] !== 'program_id') return options;
   if (!form.department_id) return [];
@@ -94,6 +101,170 @@ const facultyStudyLevels = [
 function attainmentLabels(levels = '') {
   const labels = { masters: 'Master’s', doctorate: 'Doctoral', post_doctorate: 'Postdoctoral', bachelors: 'Bachelor’s', other: 'Other' };
   return String(levels).split(',').filter(Boolean).map((level) => labels[level] || level);
+}
+
+function WorkspaceFields({ fields, data, section, form, setForm, fixedRequest = false }) {
+  function changeField(name, value) {
+    if (section === 'board-exams' && name === 'request_id') {
+      const request = (data.requests || []).find((item) => String(item.id) === value);
+      const requestYear = String(request?.academic_year || '').match(/\b\d{4}\b/)?.[0] || '';
+      setForm({ ...form, request_id: value, program_id: request?.program_id ? String(request.program_id) : '', graduation_year: requestYear });
+    } else if ((section === 'faculty' || section === 'assignments') && name === 'department_id') {
+      setForm({ ...form, department_id: value, program_id: '' });
+    } else {
+      setForm({ ...form, [name]: value });
+    }
+  }
+
+  return fields.map((field) => {
+    const [name, label, type = 'text', required = false] = field;
+    const waitingForDepartment = name === 'program_id' && (section === 'faculty' || section === 'assignments') && !form.department_id;
+    const waitingForRequest = name === 'program_id' && section === 'board-exams' && !form.request_id;
+    const value = form[name] ?? '';
+    const onChange = (event) => changeField(name, event.target.value);
+    return <label key={name}>
+      <span>{label}{required && ' *'}</span>
+      {type === 'select' ? <select
+        name={name}
+        required={required}
+        disabled={waitingForDepartment || waitingForRequest || (fixedRequest && name === 'request_id')}
+        value={value}
+        onChange={onChange}
+      >
+        <option value="">{waitingForDepartment ? 'Choose department first' : waitingForRequest ? 'Choose assignment first' : 'Select…'}</option>
+        {fieldOptions(field, data, section, form).map(([optionValue, optionLabel]) => <option key={optionValue} value={optionValue}>{optionLabel}</option>)}
+      </select> : type === 'textarea' ? <textarea
+        name={name}
+        rows="2"
+        required={required}
+        placeholder={name === 'additional_qualifications' ? 'One per line: degree level | degree name | field of study | institution | year completed' : undefined}
+        value={value}
+        onChange={onChange}
+      /> : <input
+        name={name}
+        type={type}
+        required={required}
+        min={type === 'number' ? '0' : undefined}
+        max={name === 'percentile' ? '100' : undefined}
+        step={name === 'percentile' ? '0.01' : undefined}
+        value={value}
+        onChange={onChange}
+      />}
+    </label>;
+  });
+}
+
+function SubmissionReviewDialog({ record, data, isCollege, onClose, onSave }) {
+  const dialog = useRef(null);
+  const [returning, setReturning] = useState(false);
+  const [correcting, setCorrecting] = useState(false);
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [form, setForm] = useState(() => ({
+    ...Object.fromEntries(MODULES['board-exams'].fields.map(([key]) => [key, String(record[key] ?? '')])),
+    first_time: [true, 't', 1, '1', 'true'].includes(record.first_time) ? 'true' : 'false',
+  }));
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element.open) element.showModal();
+  }, []);
+
+  const assignmentData = {
+    ...data,
+    requests: [{ id: record.request_id, title: record.request_title, academic_year: record.request_year, program_id: record.request_program_id }],
+  };
+
+  const reviewDate = record.reviewed_at ? new Date(record.reviewed_at) : null;
+  const formattedReviewDate = reviewDate && !Number.isNaN(reviewDate.valueOf()) ? reviewDate.toLocaleString() : record.reviewed_at;
+  const details = [
+    ['Student number', record.student_number],
+    ['Department', record.department],
+    ['Program', record.program],
+    ['Campus', record.campus],
+    ['Assignment', record.request_title],
+    ['Year', record.graduation_year],
+    ['Exam date', record.exam_date],
+    ['Exam batch', displayValue(record.exam_batch, 'exam_batch')],
+    ['First-time examinee', [true, 't', 1, '1', 'true'].includes(record.first_time) ? 'Yes' : 'No'],
+    ['Score', displayValue(record.percentile, 'percentile')],
+    [record.review_status === 'pending' ? 'Previous reviewer' : 'Reviewed by', record.reviewed_by_name],
+    [record.review_status === 'pending' ? 'Previous review' : 'Reviewed at', formattedReviewDate],
+  ];
+  const canReview = !isCollege && record.review_status === 'pending';
+  const canCorrect = isCollege && record.review_status === 'returned';
+
+  async function save(action) {
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      const fields = action === 'resubmit' ? form : { review_note: action === 'return' ? note.trim() : '' };
+      await onSave({ ...fields, action, id: record.id, review_version: record.review_version });
+    } catch (reason) {
+      setError(reason.message || 'Could not update this submission.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <dialog
+    ref={dialog}
+    className="submission-dialog"
+    aria-labelledby="submission-dialog-title"
+    onCancel={(event) => {
+      event.preventDefault();
+      if (!saving) onClose();
+    }}
+  >
+    <div className="submission-dialog-header">
+      <div>
+        <span className="panel-kicker">BOARD EXAM SUBMISSION</span>
+        <h2 id="submission-dialog-title">{record.student_name}</h2>
+        <SubmissionStatus status={record.review_status} />
+      </div>
+      <button type="button" className="outline-button" disabled={saving} onClick={onClose}>Close</button>
+    </div>
+    {!correcting && <dl className="submission-details">
+      {details.filter(([, value]) => value != null && value !== '').map(([label, value]) => <div key={label}>
+        <dt>{label}</dt><dd>{value}</dd>
+      </div>)}
+    </dl>}
+    {record.review_note && <div className="submission-note">
+      <strong>{record.review_status === 'pending' ? 'Previous return reason' : 'Return reason'}</strong>
+      <p>{record.review_note}</p>
+    </div>}
+    {error && <div className="dashboard-error" role="alert">{error}</div>}
+    {canReview && (returning ? <form onSubmit={(event) => { event.preventDefault(); save('return'); }}>
+      <label className="submission-reason">
+        <span>Reason for return *</span>
+        <textarea name="review_note" required rows="3" maxLength={1000} value={note} onChange={(event) => setNote(event.target.value)} />
+      </label>
+      <div className="submission-actions">
+        <button type="submit" className="submit-button" disabled={saving || !note.trim()}>{saving ? 'Returning…' : 'Send return reason'}</button>
+        <button type="button" className="outline-button" disabled={saving} onClick={() => { setReturning(false); setError(''); }}>Cancel return</button>
+      </div>
+    </form> : <div className="submission-actions">
+      <button type="button" className="submit-button" disabled={saving} onClick={() => save('approve')}>{saving ? 'Approving…' : 'Approve submission'}</button>
+      <button type="button" className="outline-button" disabled={saving} onClick={() => { setReturning(true); setError(''); }}>Return for correction</button>
+    </div>)}
+    {canCorrect && (correcting ? <form onSubmit={(event) => { event.preventDefault(); save('resubmit'); }}>
+      <div className="workspace-fields">
+        <WorkspaceFields fields={MODULES['board-exams'].fields} data={assignmentData} section="board-exams" form={form} setForm={setForm} fixedRequest />
+      </div>
+      <div className="submission-actions">
+        <button type="submit" className="submit-button" disabled={saving}>{saving ? 'Submitting…' : 'Resubmit for review'}</button>
+        <button type="button" className="outline-button" disabled={saving} onClick={() => { setCorrecting(false); setError(''); }}>Back to details</button>
+      </div>
+    </form> : <div className="submission-actions">
+      <button type="button" className="submit-button" onClick={() => setCorrecting(true)}>Correct this submission</button>
+    </div>)}
+  </dialog>;
+}
+
+function SubmissionStatus({ status }) {
+  return REVIEW_STATUSES[status] ? <span className={`submission-status ${status}`}>{REVIEW_STATUSES[status]}</span> : '—';
 }
 
 function RankingTable({ title, kind, rows, selected, onSelect, expanded, onExpand, loading }) {
@@ -140,6 +311,9 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const [boardDepartmentFilter, setBoardDepartmentFilter] = useState(selectedDepartment);
   const [boardProgramFilter, setBoardProgramFilter] = useState('');
   const [boardExamBatch, setBoardExamBatch] = useState('all');
+  const [reviewFilter, setReviewFilter] = useState('');
+  const [openSubmission, setOpenSubmission] = useState(null);
+  const submissionTrigger = useRef(null);
   const [showAllRecords, setShowAllRecords] = useState(false);
   const [selectedRanking, setSelectedRanking] = useState(null);
   const [showAllDepartmentRankings, setShowAllDepartmentRankings] = useState(false);
@@ -149,6 +323,8 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const [selectedFaculty, setSelectedFaculty] = useState(null);
   const [editingFaculty, setEditingFaculty] = useState(false);
   const pageYear = pageYearOverride ?? selectedYear;
+  const isBoardExam = section === 'board-exams';
+  const reviewEnabled = isBoardExam && data.review_enabled === true;
 
   useEffect(() => {
     const request = new AbortController();
@@ -187,10 +363,48 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not save this record.');
-      setForm({}); setEditingFaculty(false); setMessage(section === 'assignments' ? 'Board exam record request sent to the selected department.' : 'Record saved successfully.'); setRefresh((value) => value + 1);
+      setForm({});
+      setEditingFaculty(false);
+      setMessage(section === 'assignments'
+        ? 'Board exam record request sent to the selected department.'
+        : reviewEnabled ? 'Submission sent to VPAA for review.' : 'Record saved successfully.');
+      setRefresh((value) => value + 1);
     } catch (reason) {
       setError(reason.message || 'Could not save this record.');
     } finally { setSaving(false); }
+  }
+
+  function closeSubmission() {
+    setOpenSubmission(null);
+    requestAnimationFrame(() => {
+      const trigger = submissionTrigger.current;
+      if (trigger?.isConnected) trigger.focus();
+      else document.getElementById('board-review-status')?.focus();
+    });
+  }
+
+  async function updateSubmission(payload) {
+    setMessage('');
+    const response = await fetch(`${WORKSPACE_API}?section=board-exams`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const result = await response.json();
+    if (response.status === 409) {
+      setRefresh((value) => value + 1);
+      throw new Error('This submission changed. Close the details and open the record again to see its current status.');
+    }
+    if (!response.ok) throw new Error(result.error || 'Could not update the submission.');
+    const messages = {
+      approve: 'Submission approved and included in reporting.',
+      return: 'Submission returned to the college for correction.',
+      resubmit: 'Corrected submission sent to VPAA for review.',
+    };
+    closeSubmission();
+    setMessage(messages[payload.action]);
+    setRefresh((value) => value + 1);
   }
 
   const isVpaa = !isCollege && !isIqa;
@@ -207,12 +421,16 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const accreditationPrograms = (data.lookups?.programs || [])
     .filter((program) => !departmentFilter || String(program.department_id) === departmentFilter);
   const limitRecords = section === 'board-exams' || section === 'accreditation';
-  const isBoardExam = section === 'board-exams';
   const hasUnassignedBatch = isBoardExam && items.some((item) => item.exam_batch == null);
   const activeBatch = boardExamBatch === '' && !hasUnassignedBatch ? 'all' : boardExamBatch;
   const batchOptions = [['all', 'All batches'], ...BOARD_EXAM_BATCHES, ...(hasUnassignedBatch ? [['', 'Unassigned']] : [])];
-  const activeBatchLabel = batchOptions.find(([batch]) => batch === activeBatch)?.[1];
-  const tableItems = isBoardExam && activeBatch !== 'all' ? items.filter((item) => String(item.exam_batch ?? '') === activeBatch) : items;
+  const tableItems = isBoardExam ? items.filter((item) =>
+    (activeBatch === 'all' || String(item.exam_batch ?? '') === activeBatch)
+    && (!reviewEnabled || !reviewFilter || item.review_status === reviewFilter)
+  ) : items;
+  const tableColumns = reviewEnabled
+    ? [config.columns[0], ['review_status', 'Review status'], ...config.columns.slice(1)]
+    : config.columns;
   const boardRankings = data.rankings || { departments: [], programs: [] };
   const visibleItems = limitRecords && !showAllRecords ? tableItems.slice(0, 10) : tableItems;
   const selectedDepartmentName = data.lookups?.departments?.find((department) => String(department.id) === departmentFilter)?.name;
@@ -260,8 +478,11 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const ownDepartmentName = collegeCode === 'CTE' ? 'College of Teacher Education' : 'College of Engineering and Technology';
   const boardDepartments = (data.lookups?.departments || []).filter((department) => !isCollege || department.name === ownDepartmentName);
   const boardPrograms = (data.lookups?.programs || []).filter((program) => (program.board_exam === true || program.board_exam === 't' || program.board_exam === 1) && (!boardDepartmentFilter || String(program.department_id) === boardDepartmentFilter));
-  const workspaceDescription = section === 'board-exams' && isCollege
-    ? `Enter exam scores as percentages for students who passed in ${collegeCode} programs requested by VPAA. Students who failed are not included in the directory.`
+  const boardDescription = isCollege
+    ? `Submit percentage scores for students who passed in requested ${collegeCode} programs.`
+    : 'Review student outcomes and request records from the responsible department.';
+  const workspaceDescription = isBoardExam
+    ? boardDescription + (reviewEnabled ? ' Reports and rankings count approved submissions and historical outcomes.' : '')
     : config.description;
   return <div className="module-placeholder workspace-page">
     <div className="workspace-intro"><span className="panel-kicker">{section === 'board-exams' ? isCollege ? `${collegeCode} DATA ENTRY` : 'BOARD EXAM RECORDS' : isIqa ? 'IQA WORKSPACE' : isCollege ? `${collegeCode} WORKSPACE` : 'VPAA WORKSPACE'}</span><h2>{config.title}</h2><p>{workspaceDescription}</p><div className="workspace-record-tools"><span className="record-count">{loading ? 'Loading…' : loadError ? 'Unavailable' : `${recordCount} record${recordCount === 1 ? '' : 's'}${pageYear ? ` for ${pageYear}` : ''}`}</span>{section === 'ai-support' && <YearSelect selectedYear={pageYear} onChange={setPageYearOverride} />}</div></div>
@@ -271,7 +492,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
     {section === 'assignments' && isCollege && <div className="board-request-action"><div><strong>Submit board exam outcomes</strong><p>Open the Board Exam Records page and select an open assignment.</p></div><button type="button" className="outline-button" onClick={() => onNavigate('board-exams')}>Open board exam entry</button></div>}
     {section === 'board-exams' && isCollege && !loading && !loadError && !data.requests?.length && <div className="board-request-action"><div><strong>No open assignments for these filters</strong><p>Clear the year or program filter, or check your KPI assignments.</p></div><button type="button" className="outline-button" onClick={() => onNavigate('assignments')}>View KPI assignments</button></div>}
     {config.fields && !loadError && (section !== 'board-exams' || !!data.requests?.length) && (section !== 'accreditation' || isIqa) && (section !== 'faculty' || isIqa) && (section !== 'board-exams' || isCollege) && (section !== 'assignments' || isVpaa) && <form className="workspace-form" onSubmit={section === 'faculty' ? saveFaculty : save}><div className="workspace-form-heading"><strong>{section === 'board-exams' ? 'Enter board exam outcomes' : section === 'assignments' ? 'Request board exam records' : editingFaculty ? 'Update faculty record' : 'Add a record'}</strong><span>Required fields are marked with *.</span></div><div className="workspace-fields">
-      {config.fields.map(([name,label,type='text',required=false,source]) => <label key={name}>{label}{required ? ' *' : ''}{type === 'select' ? <select required={required} disabled={((section === 'faculty' || section === 'assignments') && name === 'program_id' && !form.department_id) || (section === 'board-exams' && name === 'program_id' && !form.request_id)} value={form[name] ?? ''} onChange={(event) => { if (section === 'board-exams' && name === 'request_id') { const request = (data.requests || []).find((item) => String(item.id) === event.target.value); const requestYear = String(request?.academic_year || '').match(/\b\d{4}\b/)?.[0] || ''; setForm({ ...form, request_id: event.target.value, program_id: request?.program_id ? String(request.program_id) : '', graduation_year: requestYear }); } else setForm((section === 'faculty' || section === 'assignments') && name === 'department_id' ? { ...form, department_id: event.target.value, program_id: '' } : { ...form, [name]: event.target.value }); }}><option value="">{((section === 'faculty' || section === 'assignments') && name === 'program_id' && !form.department_id) || (section === 'board-exams' && name === 'program_id' && !form.request_id) ? section === 'board-exams' ? 'Choose assignment first' : 'Choose department first' : 'Select…'}</option>{fieldOptions([name,label,type,required,source],data,section,form).map(([value,text]) => <option key={value} value={value}>{text}</option>)}</select> : type === 'textarea' ? <textarea rows="2" placeholder={name === 'additional_qualifications' ? 'One per line: degree level | degree name | field of study | institution | year completed' : undefined} value={form[name] ?? ''} onChange={(event) => setForm({ ...form, [name]: event.target.value })} /> : <input type={type} required={required} min={type === 'number' ? '0' : undefined} max={name === 'percentile' ? '100' : undefined} step={name === 'percentile' ? '0.01' : undefined} value={form[name] ?? ''} onChange={(event) => setForm({ ...form, [name]: event.target.value })} />}</label>)}
+      <WorkspaceFields fields={config.fields} data={data} section={section} form={form} setForm={setForm} />
       {section === 'faculty' && <fieldset className="faculty-study-fields">
         <legend>Graduate studies in progress</legend>
         {facultyStudyLevels.map(([key, label]) => <label key={key}>
@@ -279,7 +500,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
           {label}
         </label>)}
       </fieldset>}
-      <button className="submit-button workspace-submit" type="submit" disabled={saving || loading}>{saving ? 'Saving…' : section === 'assignments' ? 'Send record request' : editingFaculty ? 'Update record' : 'Save record'} <span aria-hidden="true">→</span></button>{editingFaculty && <button className="outline-button" type="button" onClick={() => { setEditingFaculty(false); setForm({}); }}>Cancel edit</button>}
+      <button className="submit-button workspace-submit" type="submit" disabled={saving || loading}>{saving ? 'Saving…' : section === 'assignments' ? 'Send record request' : editingFaculty ? 'Update record' : reviewEnabled ? 'Submit for review' : 'Save record'} <span aria-hidden="true">→</span></button>{editingFaculty && <button className="outline-button" type="button" onClick={() => { setEditingFaculty(false); setForm({}); }}>Cancel edit</button>}
     </div></form>}
     {message && <p className="scorecard-message" role="status">{message}</p>}
     {section === 'ai-support' && loading && <div className="managed-empty" role="status">Loading observations…</div>}
@@ -319,19 +540,53 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
         <div><dt>Name</dt><dd>{selectedFaculty.full_name}</dd></div><div><dt>University number</dt><dd>{displayValue(selectedFaculty.employee_no)}</dd></div><div><dt>Employment status</dt><dd>{selectedFaculty.appointment_type === 'regular' ? 'Regular' : 'Visiting Lecturer (VL)'}</dd></div><div><dt>Department</dt><dd>{displayValue(selectedFaculty.department)}</dd></div><div><dt>Program</dt><dd>{displayValue(selectedFaculty.program)}</dd></div><div><dt>Rank</dt><dd>{displayValue(selectedFaculty.academic_rank)}</dd></div><div><dt>Highest educational attainment</dt><dd>{attainmentLabels(selectedFaculty.attainment_levels).join(' · ') || 'Not recorded'}</dd></div><div><dt>Graduate studies in progress</dt><dd>{facultyStudyLevels.filter(([key]) => Number(selectedFaculty[key]) === 1).map(([, label]) => label).join(' · ') || 'None recorded'}</dd></div><div><dt>Qualifications</dt><dd>{displayValue(selectedFaculty.qualification_details || selectedFaculty.qualifications)}</dd></div><div><dt>Date of application</dt><dd>{displayValue(selectedFaculty.application_date)}</dd></div>
       </dl></article>}
     </section> : config.columns && <>
-      {section === 'board-exams' && <div className="faculty-tools board-exam-tools"><label><span>Department</span><select value={boardDepartmentFilter} onChange={(event) => { setBoardDepartmentFilter(event.target.value); setBoardProgramFilter(''); setShowAllRecords(false); }}><option value="">All departments</option>{boardDepartments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label><label><span>Program</span><select value={boardProgramFilter} onChange={(event) => { setBoardProgramFilter(event.target.value); setShowAllRecords(false); }}><option value="">All programs</option>{boardPrograms.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label><YearSelect selectedYear={pageYear} onChange={(year) => { setShowAllRecords(false); setPageYearOverride(year); }} /></div>}
+      {isBoardExam && <div className={`faculty-tools board-exam-tools${reviewEnabled ? ' with-review-status' : ''}`}>
+        <label><span>Department</span><select value={boardDepartmentFilter} onChange={(event) => { setBoardDepartmentFilter(event.target.value); setBoardProgramFilter(''); setShowAllRecords(false); }}><option value="">{isCollege ? ownDepartmentName : 'All departments'}</option>{!isCollege && boardDepartments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label>
+        <label><span>Program</span><select value={boardProgramFilter} onChange={(event) => { setBoardProgramFilter(event.target.value); setShowAllRecords(false); }}><option value="">All programs</option>{boardPrograms.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label>
+        <YearSelect selectedYear={pageYear} onChange={(year) => { setShowAllRecords(false); setPageYearOverride(year); }} />
+        {reviewEnabled && <label htmlFor="board-review-status"><span>Review status</span><select id="board-review-status" value={reviewFilter} onChange={(event) => { setReviewFilter(event.target.value); setShowAllRecords(false); }}>
+          <option value="">All statuses</option>
+          {Object.entries(REVIEW_STATUSES).map(([status, label]) => <option key={status} value={status}>{label}</option>)}
+        </select></label>}
+      </div>}
+      <section className="managed-scorecards workspace-table">
+        <div className="managed-heading">
+          <strong>{section === 'audit' ? 'Recent activity' : section === 'reports' ? 'Program performance' : isBoardExam ? 'Student outcomes' : 'Current records'}</strong>
+          {isBoardExam && <div className="board-exam-batches" role="group" aria-label="Exam batch">
+            {batchOptions.map(([batch, label]) => <button key={batch || 'unassigned'} type="button" className="outline-button" aria-pressed={activeBatch === batch} onClick={() => { setBoardExamBatch(batch); setShowAllRecords(false); }}>{label}</button>)}
+          </div>}
+          <span>{loading ? 'Loading…' : loadError ? 'Unavailable' : limitRecords ? `${visibleItems.length} of ${tableItems.length} shown` : `${tableItems.length} shown`}</span>
+          {!loading && !loadError && limitRecords && tableItems.length > 10 && <button type="button" className="outline-button" onClick={() => setShowAllRecords((showing) => !showing)}>{showAllRecords ? 'Show less' : `See more (${tableItems.length - visibleItems.length} remaining)`}</button>}
+          {!isBoardExam && !isAccreditationReview && <YearSelect selectedYear={pageYear} onChange={setPageYearOverride} />}
+        </div>
+        {loading ? <div className="managed-empty">Loading records…</div> : loadError ? null : tableItems.length === 0 ? <div className="managed-empty">
+          {isBoardExam ? 'No student outcomes match the current filters.' : isAccreditationReview ? 'No accreditation records match these search and filter settings.' : 'No records found.'}
+        </div> : <div className="scorecard-table-wrap"><table className="scorecard-table">
+          <thead><tr>
+            {tableColumns.map(([key, label]) => <th key={key}>{label.toUpperCase()}</th>)}
+          </tr></thead>
+          <tbody>{visibleItems.map((item) => <tr key={item.id ?? JSON.stringify([item.program, item.campus])}>
+            {tableColumns.map(([key]) => key === 'review_status' ? <td key={key} className="submission-review-cell">
+              <SubmissionStatus status={item.review_status} />
+              {item.review_status !== 'legacy' && <button
+                type="button"
+                className="outline-button"
+                aria-label={`${isVpaa && item.review_status === 'pending' ? 'Review' : 'View'} submission for ${item.student_name}`}
+                onClick={(event) => { submissionTrigger.current = event.currentTarget; setOpenSubmission(item); }}
+              >{isVpaa && item.review_status === 'pending' ? 'Review' : 'View details'}</button>}
+            </td> : <td key={key}>{displayValue(item[key], key)}</td>)}
+          </tr>)}</tbody>
+        </table></div>}
+      </section>
       {section === 'board-exams' && !loadError && <section className="passer-rankings">
         <header className="passer-rankings-heading"><span className="panel-kicker">BOARD EXAM PERFORMANCE</span><h2>Passer rankings · {pageYear || 'All years'}</h2><p>Ranked by the number of students who passed. Select a department or program to see how its pass rate was calculated.</p></header>
         <div className="passer-rankings-grid">
           <RankingTable title="By department" kind="department" rows={boardRankings.departments || []} selected={selectedRanking?.key} onSelect={setSelectedRanking} expanded={showAllDepartmentRankings} onExpand={() => setShowAllDepartmentRankings(true)} loading={loading} />
           <RankingTable title="By program" kind="program" rows={boardRankings.programs || []} selected={selectedRanking?.key} onSelect={setSelectedRanking} expanded={showAllProgramRankings} onExpand={() => setShowAllProgramRankings(true)} loading={loading} />
         </div>
-        {selectedRanking && <aside className="ranking-calculation" aria-live="polite"><strong>{selectedRanking.row.label} · pass-rate calculation</strong><p>{Number(selectedRanking.row.passers)} passed + {Number(selectedRanking.row.failures)} failed = {Number(selectedRanking.row.total_examinees)} outcomes recorded. {Number(selectedRanking.row.total_examinees) ? `${Number(selectedRanking.row.passers)} ÷ ${Number(selectedRanking.row.total_examinees)} × 100 = ${Number(selectedRanking.row.pass_rate).toFixed(2)}%.` : 'There are not enough recorded outcomes to calculate a pass rate.'}</p><small>Only outcomes recorded as passed or failed are included; candidates without a recorded result are excluded.</small></aside>}
+        {selectedRanking && <aside className="ranking-calculation" aria-live="polite"><strong>{selectedRanking.row.label} · pass-rate calculation</strong><p>{Number(selectedRanking.row.passers)} passed + {Number(selectedRanking.row.failures)} failed = {Number(selectedRanking.row.total_examinees)} outcomes recorded. {Number(selectedRanking.row.total_examinees) ? `${Number(selectedRanking.row.passers)} ÷ ${Number(selectedRanking.row.total_examinees)} × 100 = ${Number(selectedRanking.row.pass_rate).toFixed(2)}%.` : 'There are not enough recorded outcomes to calculate a pass rate.'}</p><small>This rate uses outcomes recorded as passed or failed.</small></aside>}
       </section>}
-      <section className="managed-scorecards workspace-table"><div className="managed-heading"><strong>{section === 'audit' ? 'Recent activity' : section === 'reports' ? 'Program performance' : section === 'board-exams' ? 'Student outcomes' : 'Current records'}</strong>{isBoardExam && <div className="board-exam-batches" role="group" aria-label="Exam batch">
-          {batchOptions.map(([batch, label]) => <button key={batch || 'unassigned'} type="button" className="outline-button" aria-pressed={activeBatch === batch} onClick={() => { setBoardExamBatch(batch); setShowAllRecords(false); }}>{label}</button>)}
-        </div>}<span>{loading ? 'Loading…' : loadError ? 'Unavailable' : limitRecords ? `${visibleItems.length} of ${tableItems.length} shown` : `${tableItems.length} shown`}</span>{!loading && !loadError && limitRecords && tableItems.length > 10 && <button type="button" className="outline-button" onClick={() => setShowAllRecords((showing) => !showing)}>{showAllRecords ? 'Show less' : `See more (${tableItems.length - visibleItems.length} remaining)`}</button>}{section !== 'board-exams' && !isAccreditationReview && <YearSelect selectedYear={pageYear} onChange={setPageYearOverride} />}</div>
-        {loading ? <div className="managed-empty">Loading records…</div> : loadError ? null : tableItems.length === 0 ? <div className="managed-empty">{section === 'board-exams' ? activeBatch === 'all' ? 'No student outcomes match the current filters.' : `No student outcomes for ${activeBatchLabel} match the current filters.` : isAccreditationReview ? 'No accreditation records match these search and filter settings.' : 'No records found.'}</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr>{config.columns.map(([key,label]) => <th key={key}>{label.toUpperCase()}</th>)}</tr></thead><tbody>{visibleItems.map((item) => <tr key={item.id ?? JSON.stringify([item.program, item.campus])}>{config.columns.map(([key]) => <td key={key}>{displayValue(item[key],key)}</td>)}</tr>)}</tbody></table></div>}</section>
     </>}
+    {openSubmission && <SubmissionReviewDialog record={openSubmission} data={data} isCollege={isCollege} onClose={closeSubmission} onSave={updateSubmission} />}
   </div>;
 }

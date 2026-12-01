@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import Workspace, { YearSelect } from './Workspace.jsx';
+import ScorecardEditor from './ScorecardEditor.jsx';
 
 // Production API calls stay on the Vercel origin so mobile browsers treat the
 // PHP session cookie as first-party. frontend/vercel.json proxies /api to Render.
@@ -19,7 +20,7 @@ const NAVIGATION = [
   { id: 'accreditation', label: 'IQA Accreditation', icon: '✿' },
   { id: 'scorecards', label: 'KPI Scorecards', icon: '◉' },
   { id: 'assignments', label: 'KPI Assignments', icon: '◯' },
-  { id: 'ai-support', label: 'AI Decision Support', icon: '✣' },
+  { id: 'ai-support', label: 'Rule-based Decision Support', icon: '✣' },
   { id: 'reports', label: 'Reports', icon: '▥' },
   { id: 'users', label: 'User Management', icon: '♙' },
   { id: 'audit', label: 'Audit Logs', icon: '◷' },
@@ -133,6 +134,8 @@ export default function App() {
   const [showAllAccreditation, setShowAllAccreditation] = useState(false);
   const [showAllDashboardScorecards, setShowAllDashboardScorecards] = useState(false);
   const [scorecardsYear, setScorecardsYear] = useState('');
+  const [editingMeasure, setEditingMeasure] = useState(null);
+  const [scorecardNotice, setScorecardNotice] = useState('');
   const [overview, setOverview] = useState(null);
   const [overviewError, setOverviewError] = useState('');
   const [overviewLoading, setOverviewLoading] = useState(true);
@@ -153,7 +156,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const restoreSection = () => setActiveSection(sectionFromUrl());
+    const restoreSection = () => {
+      setActiveSection(sectionFromUrl());
+      setEditingMeasure(null);
+      setScorecardNotice('');
+    };
     window.addEventListener('popstate', restoreSection);
     return () => window.removeEventListener('popstate', restoreSection);
   }, []);
@@ -164,6 +171,10 @@ export default function App() {
     else url.searchParams.set('section', section);
     url.hash = '';
     if (url.href !== window.location.href) window.history[replace ? 'replaceState' : 'pushState'](null, '', url);
+    if (section !== currentSection) {
+      setEditingMeasure(null);
+      setScorecardNotice('');
+    }
     setActiveSection(section);
     window.scrollTo(0, 0);
   }
@@ -232,6 +243,17 @@ export default function App() {
     return () => request.abort();
   }, [user, currentSection, overviewYear, overviewDepartment, overviewRetry]);
 
+  function openMeasureEditor(measure = {}) {
+    setScorecardNotice('');
+    setEditingMeasure(measure);
+  }
+
+  function handleMeasureSaved(measure, wasEditing) {
+    setEditingMeasure(null);
+    setScorecardNotice(`KPI measure ${wasEditing ? 'updated' : 'added'} for ${measure.academic_year}.`);
+    setOverviewRetry((value) => value + 1);
+  }
+
   async function handleLogin(event) {
     event.preventDefault();
     setNotice('');
@@ -271,6 +293,8 @@ export default function App() {
       setDashboardYear('');
       setDashboardDepartment('');
       setScorecardsYear('');
+      setEditingMeasure(null);
+      setScorecardNotice('');
       setView('login');
       navigate('dashboard', true);
       setNotice('You have signed out.');
@@ -320,6 +344,15 @@ export default function App() {
     const priorities = [...latestMeasures.values()].filter((item) => item.actual_value !== null && Number(item.actual_value) < Number(item.target_value));
     const onTrack = [...latestMeasures.values()].filter((item) => item.actual_value !== null && Number(item.actual_value) >= Number(item.target_value)).length;
     const openScorecards = () => { setScorecardsYear(dashboardYear); navigate('scorecards'); };
+    const scorecardEditor = user.role === 'vpaa' && editingMeasure && <ScorecardEditor
+      key={editingMeasure.id ?? 'new'}
+      api={DASHBOARD_API}
+      measure={editingMeasure}
+      selectedYear={overviewYear}
+      onCancel={() => setEditingMeasure(null)}
+      onSaved={handleMeasureSaved}
+    />;
+    const measureNotice = scorecardNotice && <p className="scorecard-message scorecard-save-notice" role="status">{scorecardNotice}</p>;
     const overviewReady = !!overview && !overviewLoading && !overviewError;
     const metricCount = (value) => overviewReady && value != null ? formatValue(value) : '—';
     const facultyTotal = facultyOverview?.regular != null && facultyOverview.visiting != null
@@ -369,13 +402,13 @@ export default function App() {
           <div className="overview-heading"><div><h2>{collegeCode} dashboard</h2><p>Board examination submissions and KPI assignments for the {collegeName}.</p></div><div className="overview-heading-actions"><YearSelect selectedYear={dashboardYear} onChange={setDashboardYear} /><span className="live-badge"><i /> {collegeCode} WORKSPACE</span></div></div>
           {overviewError && <div className="dashboard-error load-error" role="alert"><span>{overviewError}</span><button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div>}
           <div className="summary-grid">
-            <article className="summary-card"><div className="summary-top"><span>All board exam outcomes</span><span className="summary-icon blush">▣</span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.board_exam_records || 0)}</strong><small>{collegeCode} records across all result statuses</small></article>
-            <article className="summary-card"><div className="summary-top"><span>Passed examinees</span><span className="summary-icon green">✓</span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.passed || 0)}</strong><small>{collegeCode} records in the Board Exam directory</small></article>
+            <article className="summary-card"><div className="summary-top"><span>Reported board exam outcomes</span><span className="summary-icon blush">▣</span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.board_exam_records || 0)}</strong><small>Approved and historical {collegeCode} records</small></article>
+            <article className="summary-card"><div className="summary-top"><span>Passed examinees</span><span className="summary-icon green">✓</span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.passed || 0)}</strong><small>Passed among reported {collegeCode} records</small></article>
             <article className="summary-card"><div className="summary-top"><span>Open KPI assignments</span><span className="summary-icon lavender">◯</span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.open_kpi_requests || 0)}</strong><small>Requests accepting submissions</small></article>
             <article className="summary-card"><div className="summary-top"><span>Board exam programs</span><span className="summary-icon gold">▤</span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.programs || 0)}</strong><small>{collegeCode} programs in the system</small></article>
           </div>
           <section className="scorecard-panel dashboard-shortcuts">
-            <div className="panel-heading"><div><span className="panel-kicker">{collegeCode} DATA ENTRY</span><h2>Manage board exam submissions</h2><p>Enter student outcomes against an open KPI request and review {collegeCode} performance reports.</p></div></div>
+            <div className="panel-heading"><div><span className="panel-kicker">{collegeCode} DATA ENTRY</span><h2>Manage board exam submissions</h2><p>Submit student outcomes against an open KPI request, track VPAA review, and open {collegeCode} reports.</p></div></div>
             <div className="shortcut-actions"><button type="button" className="outline-button" onClick={() => navigate('board-exams')}>Open board exam records</button><button type="button" className="outline-button" onClick={() => navigate('assignments')}>View KPI assignments</button><button type="button" className="outline-button" onClick={() => navigate('reports')}>View reports</button></div>
           </section>
         </div> : currentSection === 'dashboard' ? <div className="dashboard-content">
@@ -436,7 +469,7 @@ export default function App() {
             <div className="panel-heading">
               <div>
                 <h2 id="board-exam-overview-title">Student board exam overview</h2>
-                <p>{dashboardYear ? `Records for ${dashboardYear}` : 'Records across all years'} · Passing rate is based on passed and failed results.</p>
+                <p>{dashboardYear ? `Records for ${dashboardYear}` : 'Records across all years'} · Counts include approved and historical results.</p>
               </div>
               <button type="button" className="panel-link" onClick={() => navigate('board-exams')}>View board exam records <span aria-hidden="true">→</span></button>
             </div>
@@ -452,7 +485,9 @@ export default function App() {
             onToggle={() => setShowAllAccreditation((showing) => !showing)} onOpen={() => navigate('accreditation')} />
           <div className="performance-grid">
           <section className="scorecard-panel performance-panel">
-            <div className="panel-heading"><div><h2 id="institutional-performance-title">Target vs. actual performance</h2><p>University-wide institutional scorecard</p></div><div className="panel-heading-actions">{!overviewLoading && !overviewError && scorecards.length > 10 && <button type="button" className="outline-button" onClick={() => setShowAllDashboardScorecards((showing) => !showing)}>{showAllDashboardScorecards ? 'Show less' : `See more (${scorecards.length - dashboardScorecards.length} remaining)`}</button>}<button type="button" className="panel-link" onClick={openScorecards}>View full scorecard <span>→</span></button></div></div>
+            <div className="panel-heading"><div><h2 id="institutional-performance-title">Target vs. actual performance</h2><p>University-wide institutional scorecard</p></div><div className="panel-heading-actions">{user.role === 'vpaa' && !editingMeasure && <button type="button" className="outline-button" onClick={() => openMeasureEditor()}>Add KPI measure</button>}{!overviewLoading && !overviewError && scorecards.length > 10 && <button type="button" className="outline-button" onClick={() => setShowAllDashboardScorecards((showing) => !showing)}>{showAllDashboardScorecards ? 'Show less' : `See more (${scorecards.length - dashboardScorecards.length} remaining)`}</button>}<button type="button" className="panel-link" onClick={openScorecards}>View full scorecard <span>→</span></button></div></div>
+            {scorecardEditor}
+            {measureNotice}
             {overviewLoading ? <div className="empty-scorecard">Loading institutional scorecard…</div> : overviewError ? <div className="managed-empty">The scorecard is unavailable.</div> : scorecards.length === 0 ? <div className="empty-scorecard"><span className="empty-mark">◎</span><strong>No scorecard measures yet</strong><p>Institutional targets and actual results will appear here once KPI scorecard data is entered.</p><button type="button" className="outline-button" onClick={openScorecards}>Open KPI scorecards</button></div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>TARGET</th><th>ACTUAL</th><th>PROGRESS TO TARGET</th></tr></thead><tbody>{dashboardScorecards.map((item) => {
               const target = Number(item.target_value);
               const actual = item.actual_value === null ? null : Number(item.actual_value);
@@ -468,9 +503,14 @@ export default function App() {
             </section>
           </div>
         </div> : currentSection === 'scorecards' ? <div className="module-placeholder scorecard-management">
-          <span className="module-icon">{activeItem.icon}</span><span className="panel-kicker">PERFORMANCE MONITORING</span><h2>Institutional KPI scorecards</h2><p>Compare institutional targets with actual performance.</p>
+          <div className="scorecard-management-intro">
+            <div><h2>Institutional KPI scorecards</h2><p>Track institutional targets and record actual results.</p></div>
+            {user.role === 'vpaa' && !editingMeasure && <button type="button" className="outline-button" onClick={() => openMeasureEditor()}>Add KPI measure</button>}
+          </div>
+          {scorecardEditor}
+          {measureNotice}
           <div className="managed-scorecards"><div className="managed-heading"><strong>{scorecardsYear ? `Measures for ${scorecardsYear}` : 'Current measures'}</strong><span>{overviewLoading ? 'Loading…' : overviewError ? 'Unavailable' : `${scorecards.length} shown`}</span><YearSelect selectedYear={scorecardsYear} onChange={setScorecardsYear} /></div>
-            {overviewLoading ? <div className="managed-empty" role="status">Loading KPI scorecards…</div> : overviewError ? <div className="managed-empty" role="alert">{overviewError} <button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div> : scorecards.length === 0 ? <div className="managed-empty">{scorecardsYear ? `No institutional measures for ${scorecardsYear}.` : 'No institutional measures have been added yet.'}</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th></tr></thead><tbody>{scorecards.map((item) => <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(item.target_value)} {item.unit}</td><td>{item.actual_value === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(item.actual_value)} ${item.unit}`}</td></tr>)}</tbody></table></div>}
+            {overviewLoading ? <div className="managed-empty" role="status">Loading KPI scorecards…</div> : overviewError ? <div className="managed-empty" role="alert">{overviewError} <button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div> : scorecards.length === 0 ? <div className="managed-empty">{scorecardsYear ? `No institutional measures for ${scorecardsYear}.` : 'No institutional measures have been added yet.'}</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th>{user.role === 'vpaa' && <th>ACTIONS</th>}</tr></thead><tbody>{scorecards.map((item) => <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(item.target_value)} {item.unit}</td><td>{item.actual_value === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(item.actual_value)} ${item.unit}`}</td>{user.role === 'vpaa' && <td><button type="button" className="outline-button" aria-label={`Edit ${item.indicator}, ${item.academic_year}`} onClick={() => openMeasureEditor(item)}>Edit</button></td>}</tr>)}</tbody></table></div>}
           </div>
         </div> : <Workspace key={currentSection} section={currentSection} isCollege={collegeAccount} isIqa={iqaAccount} collegeCode={collegeCode} selectedYear={['board-exams', 'reports', 'accreditation', 'assignments'].includes(currentSection) ? dashboardYear : ''} selectedDepartment={currentSection === 'board-exams' ? dashboardDepartment : ''} onNavigate={navigate} />}
       </section>

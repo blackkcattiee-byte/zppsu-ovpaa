@@ -178,3 +178,19 @@
   color: #fff;
 }
 .passer-rankings{margin-top:22px;padding:24px;border:1px solid #ebe7e5;border-left:4px solid #7b1a30;border-radius:9px;background:#fff}.passer-rankings-heading h2{margin:8px 0;color:#3e3437;font-family:Georgia,serif;font-size:24px}.passer-rankings-heading p{margin:0;color:#7f7578;font-size:13px;line-height:1.55}.passer-rankings-grid{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1fr);gap:24px;margin-top:18px}.passer-ranking-card{min-width:0}.passer-ranking-card h3{margin:0 0 9px;color:#51484a;font-size:17px;font-weight:600}.ranking-table-wrap{overflow:auto}.passer-ranking-table{width:100%;border-collapse:collapse;text-align:left}.passer-ranking-table th{padding:10px 7px;border-bottom:1px solid #e9e3e2;color:#91878a;font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase}.passer-ranking-table td{padding:11px 7px;border-bottom:1px solid #f0edec;color:#51484a;font-size:13px;white-space:nowrap}.passer-ranking-table th:first-child,.passer-ranking-table td:first-child{width:38px}.passer-ranking-table th:nth-last-child(-n+2),.passer-ranking-table td:nth-last-child(-n+2){text-align:right}.passer-ranking-table tr.selected,.passer-ranking-table tbody tr:hover{background:#fcf8f4}.ranking-name-button{display:flex;max-width:100%;flex-direction:column;align-items:flex-start;gap:3px;padding:0;border:0;background:none;color:#4e2933;text-align:left;cursor:pointer}.ranking-name-button strong{white-space:normal;font-size:13px}.ranking-name-button small{color:#91878a;font-size:11px}.ranking-name-button[aria-pressed="true"] strong{text-decoration:underline;text-decoration-color:#b59455;text-underline-offset:3px}.ranking-see-more{display:block;margin:12px auto 0}.ranking-empty{padding:18px 4px;color:#8c8285;font-size:13px}.ranking-calculation{margin-top:18px;padding:14px 16px;border:1px solid #efe8db;border-radius:7px;background:#fcf9f4}.ranking-calculation strong{color:#5a3f3f;font-size:13px}.ranking-calculation p{margin:7px 0;color:#51484a;font-size:13px;line-height:1.5}.ranking-calculation small{color:#857a7c;font-size:11px;line-height:1.5}@media(max-width:900px){.passer-rankings-grid{grid-template-columns:1fr;gap:18px}}
+
+.scorecard-management-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.scorecard-management-intro h2 { margin: 0 0 5px; font-size: 25px; }
+.scorecard-management-intro p { margin: 0; color: #71696b; font-size: 12px; }
+.scorecard-editor h3 { margin: 0; font-size: 14px; }
+.scorecard-editor .dashboard-error { margin: 12px 0 0; }
+.performance-panel .scorecard-editor { margin: 14px; box-shadow: none; }
+.scorecard-editor-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.scorecard-editor-actions .submit-button { width: auto; margin: 0; padding: 8px 14px; }
+.scorecard-save-notice { margin: 12px 14px; }

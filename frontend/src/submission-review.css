@@ -1,0 +1,97 @@
+.board-exam-tools.with-review-status {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.board-exam-tools.with-review-status select {
+  width: 100%;
+}
+
+.submission-status {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 12px;
+  color: #5e5155;
+  background: #f2eeed;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.submission-status.pending { color: #6e4c15; background: #fbefda; }
+.submission-status.approved { color: #235a43; background: #e6f4ec; }
+.submission-status.returned { color: #8b253c; background: #fae9ee; }
+.submission-review-cell { min-width: 156px; }
+.submission-review-cell button { display: block; margin-top: 5px; }
+
+.submission-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(650px, calc(100% - 28px));
+  max-height: calc(100% - 28px);
+  margin: auto;
+  padding: 22px;
+  overflow: auto;
+  border: 1px solid #eadfe2;
+  border-radius: 12px;
+  background: #fff;
+  color: #342b2e;
+}
+
+.submission-dialog::backdrop { background: rgb(39 19 25 / 58%); }
+
+.submission-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.submission-dialog-header h2 { margin: 5px 0 8px; font-size: 23px; overflow-wrap: anywhere; }
+
+.submission-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+  margin: 0 0 16px;
+}
+.submission-details dt { color: #6b5b60; font-size: 12px; }
+.submission-details dd { margin: 2px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+
+.submission-note {
+  margin-bottom: 16px;
+  padding: 12px;
+  border-left: 3px solid #a45365;
+  border-radius: 4px;
+  background: #fbf2f4;
+  font-size: 13px;
+}
+.submission-note p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.submission-reason { display: grid; gap: 6px; font-size: 13px; font-weight: 700; }
+.submission-reason textarea {
+  padding: 8px 10px;
+  border: 1px solid #cfbfc3;
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+  font-weight: 400;
+}
+
+.submission-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+.submission-actions .submit-button { width: auto; margin: 0; padding: 8px 14px; }
+.submission-actions .outline-button { min-height: 35px; }
+
+@media (max-width: 1100px) {
+  .board-exam-tools.with-review-status { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 420px) {
+  .board-exam-tools.with-review-status { grid-template-columns: minmax(0, 1fr); }
+  .submission-dialog { padding: 16px; }
+}
