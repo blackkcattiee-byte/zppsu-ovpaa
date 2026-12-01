@@ -134,13 +134,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 return ['items' => $items];
             case 'reports':
                 if ($isIqaAccount) {
-                    $yearCondition = $selectedYear === null ? '' : ' WHERE (a.valid_from IS NULL OR a.valid_from <= make_date(' . $selectedYear . ',12,31)) AND (a.valid_until IS NULL OR a.valid_until >= make_date(' . $selectedYear . ',1,1))';
-                    $items = $pdo->query('SELECT p.name AS program,c.name AS campus,a.accreditation_level,a.status,a.accrediting_body,a.valid_until FROM program_campuses pc JOIN programs p ON p.id=pc.program_id JOIN campuses c ON c.id=pc.campus_id LEFT JOIN program_accreditations a ON a.program_id=pc.program_id AND a.campus_id=pc.campus_id' . $yearCondition . ' ORDER BY c.name,p.name')->fetchAll();
+                    $yearCondition = $selectedYear === null ? '' : ' AND (a.valid_from IS NULL OR a.valid_from <= make_date(' . $selectedYear . ',12,31)) AND (a.valid_until IS NULL OR a.valid_until >= make_date(' . $selectedYear . ',1,1))';
+                    $items = $pdo->query('SELECT CONCAT(p.id,\':\',c.id,\':\',COALESCE(a.id,0)) AS id,p.name AS program,c.name AS campus,a.accreditation_level,a.status,a.accrediting_body,a.valid_until FROM program_campuses pc JOIN programs p ON p.id=pc.program_id JOIN campuses c ON c.id=pc.campus_id LEFT JOIN program_accreditations a ON a.program_id=pc.program_id AND a.campus_id=pc.campus_id' . $yearCondition . ' ORDER BY c.name,p.name')->fetchAll();
                     return ['items' => $items];
                 }
-                $reportSql = "SELECT p.name AS program,c.name AS campus,COUNT(b.id)::int AS total_examinees,COUNT(*) FILTER (WHERE b.result='passed')::int AS passed,COUNT(*) FILTER (WHERE b.result='failed')::int AS failed,CASE WHEN COUNT(*) FILTER (WHERE b.result IN ('passed','failed'))=0 THEN NULL ELSE ROUND(100.0*COUNT(*) FILTER (WHERE b.result='passed')/COUNT(*) FILTER (WHERE b.result IN ('passed','failed')),1) END AS passing_rate FROM programs p JOIN departments d ON d.id=p.department_id JOIN program_campuses pc ON pc.program_id=p.id JOIN campuses c ON c.id=pc.campus_id LEFT JOIN board_exam_records b ON b.program_id=p.id AND b.campus_id=c.id WHERE p.board_exam=TRUE";
-                if ($isDepartmentAccount) $reportSql .= ' AND d.name = ' . $pdo->quote($departmentName);
+                $reportSql = "SELECT CONCAT(p.id,':',c.id) AS id,p.name AS program,c.name AS campus,COUNT(b.id)::int AS total_examinees,COUNT(*) FILTER (WHERE b.result='passed')::int AS passed,COUNT(*) FILTER (WHERE b.result='failed')::int AS failed,CASE WHEN COUNT(*) FILTER (WHERE b.result IN ('passed','failed'))=0 THEN NULL ELSE ROUND(100.0*COUNT(*) FILTER (WHERE b.result='passed')/COUNT(*) FILTER (WHERE b.result IN ('passed','failed')),1) END AS passing_rate FROM programs p JOIN departments d ON d.id=p.department_id JOIN program_campuses pc ON pc.program_id=p.id JOIN campuses c ON c.id=pc.campus_id LEFT JOIN board_exam_records b ON b.program_id=p.id AND b.campus_id=c.id";
                 if ($selectedYear !== null) $reportSql .= ' AND b.graduation_year = ' . $selectedYear;
+                $reportSql .= ' WHERE p.board_exam=TRUE';
+                if ($isDepartmentAccount) $reportSql .= ' AND d.name = ' . $pdo->quote($departmentName);
                 $items = $pdo->query($reportSql . ' GROUP BY p.id,c.id ORDER BY p.name,c.name')->fetchAll();
                 return ['items' => $items];
             case 'ai-support':

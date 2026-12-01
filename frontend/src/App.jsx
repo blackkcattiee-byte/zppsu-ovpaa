@@ -37,6 +37,11 @@ const IQA_NAVIGATION = [
   { id: 'reports', label: 'Report', icon: '▥' },
 ];
 
+function sectionFromUrl() {
+  const section = new URLSearchParams(window.location.search).get('section');
+  return NAVIGATION.some((item) => item.id === section) ? section : 'dashboard';
+}
+
 function Mark({ children }) {
   return <span className="field-icon" aria-hidden="true">{children}</span>;
 }
@@ -55,7 +60,7 @@ function formatMeasure(value, unit) {
   return `${formatValue(value)}${unit === '%' ? '%' : ` ${unit}`}`;
 }
 
-function AccreditationAttention({ rows, visibleRows, loading, error, onExpand, onOpen }) {
+function AccreditationAttention({ rows, visibleRows, loading, error, showAll, onToggle, onOpen }) {
   return <section className="scorecard-panel performance-panel" aria-labelledby="accreditation-attention-title">
     <div className="panel-heading">
       <h2 id="accreditation-attention-title">Programs requiring accreditation attention</h2>
@@ -71,7 +76,7 @@ function AccreditationAttention({ rows, visibleRows, loading, error, onExpand, o
           </tr>)}</tbody>
         </table>
       </div>
-      {visibleRows.length < rows.length && <button className="outline-button faculty-see-more" type="button" onClick={onExpand}>See more ({rows.length - visibleRows.length} remaining)</button>}
+      {rows.length > 10 && <button className="outline-button faculty-see-more" type="button" onClick={onToggle}>{showAll ? 'Show less' : `See more (${rows.length - visibleRows.length} remaining)`}</button>}
     </>}
   </section>;
 }
@@ -117,7 +122,10 @@ export default function App() {
   const [password, setPassword] = useState('');
   const [user, setUser] = useState(null);
   const [submitting, setSubmitting] = useState(false);
-  const [activeSection, setActiveSection] = useState('dashboard');
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [signingOut, setSigningOut] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
+  const [activeSection, setActiveSection] = useState(sectionFromUrl);
   const [dashboardYear, setDashboardYear] = useState('');
   const [dashboardDepartment, setDashboardDepartment] = useState('');
   const [draftDepartment, setDraftDepartment] = useState('');
@@ -127,18 +135,38 @@ export default function App() {
   const [scorecardsYear, setScorecardsYear] = useState('');
   const [overview, setOverview] = useState(null);
   const [overviewError, setOverviewError] = useState('');
-  const [overviewLoading, setOverviewLoading] = useState(false);
+  const [overviewLoading, setOverviewLoading] = useState(true);
+  const [overviewRetry, setOverviewRetry] = useState(0);
   const [facultyOverview, setFacultyOverview] = useState(null);
   const [facultyEducation, setFacultyEducation] = useState(null);
-  const overviewYear = activeSection === 'dashboard' ? dashboardYear : activeSection === 'scorecards' ? scorecardsYear : '';
-  const overviewDepartment = activeSection === 'dashboard' ? dashboardDepartment : '';
+  const allowedSections = user?.role === 'iqa' ? IQA_NAVIGATION : /^(cet|cte)_(dean|chair)$/.test(user?.role || '') ? CTE_NAVIGATION : NAVIGATION;
+  const currentSection = allowedSections.some((item) => item.id === activeSection) ? activeSection : 'dashboard';
+  const overviewYear = currentSection === 'dashboard' ? dashboardYear : currentSection === 'scorecards' ? scorecardsYear : '';
+  const overviewDepartment = currentSection === 'dashboard' ? dashboardDepartment : '';
 
   useEffect(() => {
     fetch(AUTH_API, { credentials: 'include' })
       .then((response) => response.ok ? response.json() : null)
       .then((data) => { if (data?.user) setUser(data.user); })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setCheckingSession(false));
   }, []);
+
+  useEffect(() => {
+    const restoreSection = () => setActiveSection(sectionFromUrl());
+    window.addEventListener('popstate', restoreSection);
+    return () => window.removeEventListener('popstate', restoreSection);
+  }, []);
+
+  function navigate(section, replace = false) {
+    const url = new URL(window.location.href);
+    if (section === 'dashboard') url.searchParams.delete('section');
+    else url.searchParams.set('section', section);
+    url.hash = '';
+    if (url.href !== window.location.href) window.history[replace ? 'replaceState' : 'pushState'](null, '', url);
+    setActiveSection(section);
+    window.scrollTo(0, 0);
+  }
 
   useEffect(() => {
     setShowAllDashboardScorecards(false);
@@ -152,7 +180,7 @@ export default function App() {
 
   useEffect(() => {
     if (!user || !['vpaa', 'iqa', 'cet_dean', 'cet_chair', 'cte_dean', 'cte_chair'].includes(user.role)) return;
-    if (activeSection !== 'dashboard' && activeSection !== 'scorecards') return;
+    if (currentSection !== 'dashboard' && currentSection !== 'scorecards') return;
     const request = new AbortController();
     setOverviewError('');
     setOverviewLoading(true);
@@ -175,7 +203,7 @@ export default function App() {
         if (request.signal.aborted) return;
         setOverview(data);
         if (data?.faculty_education) setFacultyEducation(data.faculty_education);
-        if (user.role !== 'vpaa' || activeSection !== 'dashboard') return;
+        if (user.role !== 'vpaa' || currentSection !== 'dashboard') return;
         if (data?.faculty_overview) {
           setFacultyOverview(data.faculty_overview);
           return;
@@ -202,7 +230,7 @@ export default function App() {
       })
       .finally(() => { if (!request.signal.aborted) setOverviewLoading(false); });
     return () => request.abort();
-  }, [user, activeSection, overviewYear, overviewDepartment]);
+  }, [user, currentSection, overviewYear, overviewDepartment, overviewRetry]);
 
   async function handleLogin(event) {
     event.preventDefault();
@@ -218,6 +246,8 @@ export default function App() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Sign-in could not be completed.');
       setUser(data.user);
+      setPassword('');
+      setShowPassword(false);
     } catch (error) {
       setNotice(error.message || 'Could not connect to the sign-in service.');
     } finally {
@@ -226,30 +256,29 @@ export default function App() {
   }
 
   async function handleLogout() {
+    setSigningOut(true);
+    setLogoutError('');
     try {
-      await fetch(AUTH_API, {
+      const response = await fetch(AUTH_API, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'logout' }),
       });
-    } catch {
-      // Always return to the sign-in screen even if the server session is unavailable.
-    } finally {
+      if (!response.ok) throw new Error('Sign-out failed.');
       setUser(null);
       setPassword('');
       setDashboardYear('');
       setDashboardDepartment('');
       setScorecardsYear('');
       setView('login');
-      setActiveSection('dashboard');
+      navigate('dashboard', true);
       setNotice('You have signed out.');
+    } catch {
+      setLogoutError('Could not confirm sign-out. Please try again.');
+    } finally {
+      setSigningOut(false);
     }
-  }
-
-  function handleReset(event) {
-    event.preventDefault();
-    setNotice(`If an account exists for ${email}, password reset instructions will be sent.`);
   }
 
   function openLogin() {
@@ -271,8 +300,8 @@ export default function App() {
       : collegeAccount
         ? NAVIGATION.filter((item) => ['dashboard', 'board-exams', 'assignments', 'reports'].includes(item.id))
         .map((item) => item.id === 'assignments' ? { ...item, label: 'KPI' } : item)
-      : NAVIGATION.filter((item) => item.id !== 'assignments');
-    const currentSection = (collegeAccount || iqaAccount) && !visibleNavigation.some((item) => item.id === activeSection) ? 'dashboard' : activeSection;
+      : NAVIGATION;
+
     const activeItem = visibleNavigation.find((item) => item.id === currentSection) || visibleNavigation[0];
     const counts = overview?.counts || {};
     const accreditationAttention = overview?.accreditation_attention;
@@ -290,26 +319,26 @@ export default function App() {
     }
     const priorities = [...latestMeasures.values()].filter((item) => item.actual_value !== null && Number(item.actual_value) < Number(item.target_value));
     const onTrack = [...latestMeasures.values()].filter((item) => item.actual_value !== null && Number(item.actual_value) >= Number(item.target_value)).length;
-    const openScorecards = () => { setScorecardsYear(dashboardYear); setActiveSection('scorecards'); };
+    const openScorecards = () => { setScorecardsYear(dashboardYear); navigate('scorecards'); };
     const overviewReady = !!overview && !overviewLoading && !overviewError;
     const metricCount = (value) => overviewReady && value != null ? formatValue(value) : '—';
     const facultyTotal = facultyOverview?.regular != null && facultyOverview.visiting != null
       ? facultyOverview.regular + facultyOverview.visiting
       : dashboardYear ? null : counts.faculty;
     const summaryGroups = [
-      { title: 'Academic records', target: 'faculty-overview-title', metrics: [
+      { title: 'Academic records', target: 'faculty-overview-title', section: 'faculty', action: 'Open faculty records', metrics: [
         ['Academic programs', metricCount(counts.programs)],
         ['University-wide faculty records', metricCount(facultyTotal)],
       ] },
-      { title: 'Board exams', target: 'board-exam-overview-title', metrics: [
+      { title: 'Board exams', target: 'board-exam-overview-title', section: 'board-exams', action: 'Open board exam records', metrics: [
         ['Students who passed', metricCount(boardExam?.passed)],
         ['Passing rate', boardExam ? passingRate : '—'],
       ] },
-      { title: 'Accreditation', target: 'accreditation-attention-title', metrics: [
+      { title: 'Accreditation', target: 'accreditation-attention-title', section: 'accreditation', action: 'Open accreditation records', metrics: [
         ['Current program accreditations', metricCount(counts.accredited_programs)],
         ['Offerings requiring attention', metricCount(accreditationAttention?.length)],
       ] },
-      { title: 'Institutional KPIs', target: 'institutional-performance-title', metrics: [
+      { title: 'Institutional KPIs', target: 'institutional-performance-title', section: 'scorecards', action: 'Open KPI scorecards', metrics: [
         ['KPIs on track', overviewReady ? `${onTrack} / ${latestMeasures.size}` : '—'],
         ['KPIs below target', metricCount(priorities.length)],
         ['Open KPI assignments', metricCount(counts.open_kpi_requests)],
@@ -320,33 +349,34 @@ export default function App() {
         <div className="sidebar-brand"><img src="/zppsu-logo.png" alt="" /><div><strong>ZPPSU</strong><span>{iqaAccount ? 'IQA PORTAL' : collegeAccount ? `${collegeCode} PORTAL` : 'VPAA PORTAL'}</span></div></div>
         <div className="sidebar-label">{iqaAccount ? 'QUALITY ASSURANCE' : collegeAccount ? `${collegeCode} DEPARTMENT` : 'VPAA / ADMINISTRATOR'}</div>
         <nav className="sidebar-nav" aria-label={iqaAccount ? 'IQA portal sections' : collegeAccount ? `${collegeCode} portal sections` : 'VPAA portal sections'}>
-          {visibleNavigation.map((item) => <button key={item.id} type="button" className={`nav-item ${currentSection === item.id ? 'active' : ''}`} onClick={() => setActiveSection(item.id)} aria-current={currentSection === item.id ? 'page' : undefined}><span className="nav-icon" aria-hidden="true">{item.icon}</span><span>{item.label}</span></button>)}
+          {visibleNavigation.map((item) => <button key={item.id} type="button" className={`nav-item ${currentSection === item.id ? 'active' : ''}`} onClick={() => navigate(item.id)} aria-current={currentSection === item.id ? 'page' : undefined}><span className="nav-icon" aria-hidden="true">{item.icon}</span><span>{item.label}</span></button>)}
         </nav>
-        <div className="sidebar-account"><div className="account-profile"><span className="account-avatar">{user.display_name?.slice(0, 1) || 'V'}</span><div className="account-meta"><strong>{user.display_name}</strong><span>{iqaAccount ? 'Institutional Quality Assurance' : collegeAccount ? collegeRole : 'Vice President for Academic Affairs'}</span></div></div><button type="button" className="sidebar-signout" onClick={handleLogout}><span aria-hidden="true">↪</span><span>Log out</span></button></div>
+        <div className="sidebar-account"><div className="account-profile"><span className="account-avatar">{user.display_name?.slice(0, 1) || 'V'}</span><div className="account-meta"><strong>{user.display_name}</strong><span>{iqaAccount ? 'Institutional Quality Assurance' : collegeAccount ? collegeRole : 'Vice President for Academic Affairs'}</span></div></div><button type="button" className="sidebar-signout" onClick={handleLogout} disabled={signingOut}><span aria-hidden="true">↪</span><span>{signingOut ? 'Signing out…' : 'Log out'}</span></button></div>
       </aside>
       <section className="portal-main">
+        {logoutError && <div className="dashboard-error logout-error" role="alert">{logoutError}</div>}
         <header className="portal-topbar"><div><span className="topbar-kicker">{iqaAccount ? 'ZPPSU · QUALITY ASSURANCE' : collegeAccount ? `ZPPSU · ${collegeCode} DEPARTMENT` : 'ZPPSU · INSTITUTIONAL RECORDS'}</span><h1>{activeItem.label}</h1></div><div className="topbar-actions"><div className="topbar-user"><span className="status-dot" /> <span>{user.email}</span></div></div></header>
-        {currentSection === 'dashboard' && iqaAccount ? <div className="dashboard-content">
+        {currentSection === 'dashboard' && iqaAccount ? <div className="dashboard-content" aria-busy={overviewLoading}>
           <div className="overview-heading"><div><h2>University wide records</h2><p>Faculty qualifications and program accreditation across the main and extension campuses.</p></div><div className="overview-heading-actions"><YearSelect selectedYear={dashboardYear} onChange={setDashboardYear} /><span className="live-badge"><i /> IQA WORKSPACE</span></div></div>
-          {overviewError && <div className="dashboard-error" role="alert">{overviewError}</div>}
-          <div className="summary-grid">
-            <article className="summary-card"><div className="summary-top"><span>Faculty records</span><span className="summary-icon gold">♟</span></div><strong>{overviewLoading ? '—' : formatValue(counts.faculty || 0)}</strong><small>University wide faculty profiles</small></article>
-            <article className="summary-card"><div className="summary-top"><span>Academic programs</span><span className="summary-icon blush">▤</span></div><strong>{overviewLoading ? '—' : formatValue(counts.programs || 0)}</strong><small>Programs across all campuses</small></article>
-            <article className="summary-card"><div className="summary-top"><span>Current accreditations</span><span className="summary-icon lavender">✿</span></div><strong>{overviewLoading ? '—' : formatValue(counts.accredited_programs || 0)}</strong><small>Program and campus combinations</small></article>
+          {overviewError && <div className="dashboard-error load-error" role="alert"><span>{overviewError}</span><button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div>}
+          <div className="summary-grid iqa-summary-grid">
+            <article className="summary-card"><div className="summary-top"><span>Faculty records</span><span className="summary-icon gold">♟</span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.faculty || 0)}</strong><small>University wide faculty profiles</small></article>
+            <article className="summary-card"><div className="summary-top"><span>Academic programs</span><span className="summary-icon blush">▤</span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.programs || 0)}</strong><small>Programs across all campuses</small></article>
+            <article className="summary-card"><div className="summary-top"><span>Current accreditations</span><span className="summary-icon lavender">✿</span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.accredited_programs || 0)}</strong><small>Program and campus combinations</small></article>
           </div>
-          <section className="scorecard-panel"><div className="panel-heading"><div><span className="panel-kicker">IQA RECORDS</span><h2>Maintain university quality records</h2><p>Record accreditation levels per program and campus, and maintain faculty appointment and qualification details.</p></div></div><div className="panel-heading"><button type="button" className="outline-button" onClick={() => setActiveSection('accreditation')}>Open accreditation records</button><button type="button" className="outline-button" onClick={() => setActiveSection('faculty')}>Open faculty records</button></div></section>
-        </div> : currentSection === 'dashboard' && collegeAccount ? <div className="dashboard-content">
+          <section className="scorecard-panel dashboard-shortcuts"><div className="panel-heading"><div><span className="panel-kicker">IQA RECORDS</span><h2>Maintain university quality records</h2><p>Record accreditation levels per program and campus, and maintain faculty appointment and qualification details.</p></div></div><div className="shortcut-actions"><button type="button" className="outline-button" onClick={() => navigate('accreditation')}>Open accreditation records</button><button type="button" className="outline-button" onClick={() => navigate('faculty')}>Open faculty records</button></div></section>
+        </div> : currentSection === 'dashboard' && collegeAccount ? <div className="dashboard-content" aria-busy={overviewLoading}>
           <div className="overview-heading"><div><h2>{collegeCode} dashboard</h2><p>Board examination submissions and KPI assignments for the {collegeName}.</p></div><div className="overview-heading-actions"><YearSelect selectedYear={dashboardYear} onChange={setDashboardYear} /><span className="live-badge"><i /> {collegeCode} WORKSPACE</span></div></div>
-          {overviewError && <div className="dashboard-error" role="alert">{overviewError}</div>}
+          {overviewError && <div className="dashboard-error load-error" role="alert"><span>{overviewError}</span><button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div>}
           <div className="summary-grid">
             <article className="summary-card"><div className="summary-top"><span>All board exam outcomes</span><span className="summary-icon blush">▣</span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.board_exam_records || 0)}</strong><small>{collegeCode} records across all result statuses</small></article>
             <article className="summary-card"><div className="summary-top"><span>Passed examinees</span><span className="summary-icon green">✓</span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.passed || 0)}</strong><small>{collegeCode} records in the Board Exam directory</small></article>
-            <article className="summary-card"><div className="summary-top"><span>Open KPI assignments</span><span className="summary-icon lavender">◯</span></div><strong>{overviewLoading ? '—' : formatValue(counts.open_kpi_requests || 0)}</strong><small>Requests accepting submissions</small></article>
-            <article className="summary-card"><div className="summary-top"><span>Board exam programs</span><span className="summary-icon gold">▤</span></div><strong>{overviewLoading ? '—' : formatValue(counts.programs || 0)}</strong><small>{collegeCode} programs in the system</small></article>
+            <article className="summary-card"><div className="summary-top"><span>Open KPI assignments</span><span className="summary-icon lavender">◯</span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.open_kpi_requests || 0)}</strong><small>Requests accepting submissions</small></article>
+            <article className="summary-card"><div className="summary-top"><span>Board exam programs</span><span className="summary-icon gold">▤</span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.programs || 0)}</strong><small>{collegeCode} programs in the system</small></article>
           </div>
-          <section className="scorecard-panel">
+          <section className="scorecard-panel dashboard-shortcuts">
             <div className="panel-heading"><div><span className="panel-kicker">{collegeCode} DATA ENTRY</span><h2>Manage board exam submissions</h2><p>Enter student outcomes against an open KPI request and review {collegeCode} performance reports.</p></div></div>
-            <div className="panel-heading"><button type="button" className="outline-button" onClick={() => setActiveSection('board-exams')}>Open board exam records</button><button type="button" className="outline-button" onClick={() => setActiveSection('assignments')}>View KPI assignments</button><button type="button" className="outline-button" onClick={() => setActiveSection('reports')}>View reports</button></div>
+            <div className="shortcut-actions"><button type="button" className="outline-button" onClick={() => navigate('board-exams')}>Open board exam records</button><button type="button" className="outline-button" onClick={() => navigate('assignments')}>View KPI assignments</button><button type="button" className="outline-button" onClick={() => navigate('reports')}>View reports</button></div>
           </section>
         </div> : currentSection === 'dashboard' ? <div className="dashboard-content">
           <div className="overview-heading performance-heading">
@@ -364,15 +394,22 @@ export default function App() {
             </select></label>
             <YearSelect label="Academic year" selectedYear={draftYear} onChange={setDraftYear} />
             <button type="submit" className="submit-button">Apply filters</button>
+            {(draftDepartment || draftYear || dashboardDepartment || dashboardYear) && <button type="button" className="outline-button" onClick={() => {
+              setDraftDepartment('');
+              setDraftYear('');
+              setDashboardDepartment('');
+              setDashboardYear('');
+            }}>Clear filters</button>}
           </form>
-          {overviewError && <div className="dashboard-error" role="alert">{overviewError}</div>}
+          {overviewError && <div className="dashboard-error load-error" role="alert"><span>{overviewError}</span><button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div>}
           <section className="records-overview" aria-labelledby="records-overview-title" aria-busy={overviewLoading}>
             <h2 id="records-overview-title">Records at a glance</h2>
             {dashboardDepartment && <p>{departments.find((department) => String(department.id) === dashboardDepartment)?.name || 'Selected academic unit'} · Faculty and KPI totals are university-wide.</p>}
             <div className="summary-grid">
-              {summaryGroups.map(({ title, target, metrics }) => <article className="summary-card" key={target}>
+              {summaryGroups.map(({ title, target, section, action, metrics }) => <article className="summary-card" key={target}>
                 <h3><a href={`#${target}`}>{title} <span aria-hidden="true">↓</span></a></h3>
                 <dl>{metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+                <button type="button" className="panel-link summary-action" onClick={section === 'scorecards' ? openScorecards : () => navigate(section)}>{action} <span aria-hidden="true">→</span></button>
               </article>)}
             </div>
           </section>
@@ -401,7 +438,7 @@ export default function App() {
                 <h2 id="board-exam-overview-title">Student board exam overview</h2>
                 <p>{dashboardYear ? `Records for ${dashboardYear}` : 'Records across all years'} · Passing rate is based on passed and failed results.</p>
               </div>
-              <button type="button" className="panel-link" onClick={() => setActiveSection('board-exams')}>View board exam records <span aria-hidden="true">→</span></button>
+              <button type="button" className="panel-link" onClick={() => navigate('board-exams')}>View board exam records <span aria-hidden="true">→</span></button>
             </div>
             {boardExam ? <dl className="board-exam-metrics">
               {[
@@ -411,11 +448,11 @@ export default function App() {
             </dl> : <div className="managed-empty" role="status">{overviewLoading ? 'Loading board exam results…' : 'Board exam totals are unavailable.'}</div>}
             <BoardExamPassingChart breakdown={boardExam?.passing_breakdown} loading={overviewLoading} />
           </section>
-          <AccreditationAttention rows={accreditationAttention} visibleRows={visibleAccreditation} loading={overviewLoading} error={overviewError}
-            onExpand={() => setShowAllAccreditation(true)} onOpen={() => setActiveSection('accreditation')} />
+          <AccreditationAttention rows={accreditationAttention} visibleRows={visibleAccreditation} loading={overviewLoading} error={overviewError} showAll={showAllAccreditation}
+            onToggle={() => setShowAllAccreditation((showing) => !showing)} onOpen={() => navigate('accreditation')} />
           <div className="performance-grid">
           <section className="scorecard-panel performance-panel">
-            <div className="panel-heading"><div><h2 id="institutional-performance-title">Target vs. actual performance</h2><p>University-wide institutional scorecard</p></div><div className="panel-heading-actions">{!overviewLoading && !overviewError && dashboardScorecards.length < scorecards.length && <button type="button" className="outline-button" onClick={() => setShowAllDashboardScorecards(true)}>See more ({scorecards.length - dashboardScorecards.length} remaining)</button>}<button type="button" className="panel-link" onClick={openScorecards}>View full scorecard <span>→</span></button></div></div>
+            <div className="panel-heading"><div><h2 id="institutional-performance-title">Target vs. actual performance</h2><p>University-wide institutional scorecard</p></div><div className="panel-heading-actions">{!overviewLoading && !overviewError && scorecards.length > 10 && <button type="button" className="outline-button" onClick={() => setShowAllDashboardScorecards((showing) => !showing)}>{showAllDashboardScorecards ? 'Show less' : `See more (${scorecards.length - dashboardScorecards.length} remaining)`}</button>}<button type="button" className="panel-link" onClick={openScorecards}>View full scorecard <span>→</span></button></div></div>
             {overviewLoading ? <div className="empty-scorecard">Loading institutional scorecard…</div> : overviewError ? <div className="managed-empty">The scorecard is unavailable.</div> : scorecards.length === 0 ? <div className="empty-scorecard"><span className="empty-mark">◎</span><strong>No scorecard measures yet</strong><p>Institutional targets and actual results will appear here once KPI scorecard data is entered.</p><button type="button" className="outline-button" onClick={openScorecards}>Open KPI scorecards</button></div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>TARGET</th><th>ACTUAL</th><th>PROGRESS TO TARGET</th></tr></thead><tbody>{dashboardScorecards.map((item) => {
               const target = Number(item.target_value);
               const actual = item.actual_value === null ? null : Number(item.actual_value);
@@ -432,10 +469,10 @@ export default function App() {
           </div>
         </div> : currentSection === 'scorecards' ? <div className="module-placeholder scorecard-management">
           <span className="module-icon">{activeItem.icon}</span><span className="panel-kicker">PERFORMANCE MONITORING</span><h2>Institutional KPI scorecards</h2><p>Compare institutional targets with actual performance.</p>
-          <div className="managed-scorecards"><div className="managed-heading"><strong>{scorecardsYear ? `Measures for ${scorecardsYear}` : 'Current measures'}</strong><span>{scorecards.length} shown</span><YearSelect selectedYear={scorecardsYear} onChange={setScorecardsYear} /></div>
-            {scorecards.length === 0 ? <div className="managed-empty">No institutional measures have been added yet.</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th></tr></thead><tbody>{scorecards.map((item) => <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(item.target_value)} {item.unit}</td><td>{item.actual_value === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(item.actual_value)} ${item.unit}`}</td></tr>)}</tbody></table></div>}
+          <div className="managed-scorecards"><div className="managed-heading"><strong>{scorecardsYear ? `Measures for ${scorecardsYear}` : 'Current measures'}</strong><span>{overviewLoading ? 'Loading…' : overviewError ? 'Unavailable' : `${scorecards.length} shown`}</span><YearSelect selectedYear={scorecardsYear} onChange={setScorecardsYear} /></div>
+            {overviewLoading ? <div className="managed-empty" role="status">Loading KPI scorecards…</div> : overviewError ? <div className="managed-empty" role="alert">{overviewError} <button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div> : scorecards.length === 0 ? <div className="managed-empty">{scorecardsYear ? `No institutional measures for ${scorecardsYear}.` : 'No institutional measures have been added yet.'}</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th></tr></thead><tbody>{scorecards.map((item) => <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(item.target_value)} {item.unit}</td><td>{item.actual_value === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(item.actual_value)} ${item.unit}`}</td></tr>)}</tbody></table></div>}
           </div>
-        </div> : <Workspace key={currentSection} section={currentSection} isCollege={collegeAccount} isIqa={iqaAccount} collegeCode={collegeCode} selectedYear={currentSection === 'board-exams' ? dashboardYear : ''} onYearChange={setDashboardYear} selectedDepartment={currentSection === 'board-exams' ? dashboardDepartment : ''} onNavigate={setActiveSection} />}
+        </div> : <Workspace key={currentSection} section={currentSection} isCollege={collegeAccount} isIqa={iqaAccount} collegeCode={collegeCode} selectedYear={['board-exams', 'reports', 'accreditation', 'assignments'].includes(currentSection) ? dashboardYear : ''} selectedDepartment={currentSection === 'board-exams' ? dashboardDepartment : ''} onNavigate={navigate} />}
       </section>
     </main>;
   }
@@ -464,12 +501,12 @@ export default function App() {
           <div className="form-heading">
             <span className="form-kicker">{view === 'login' ? 'WELCOME BACK' : 'ACCOUNT RECOVERY'}</span>
             <h2>{view === 'login' ? 'Sign in to your account' : 'Reset your password'}</h2>
-            <p>{view === 'login' ? 'Enter your university credentials to continue.' : 'We’ll send password reset instructions to your university email.'}</p>
+            <p>{view === 'login' ? 'Enter your university credentials to continue.' : 'Contact your portal administrator to reset your password. Have your university email address ready.'}</p>
           </div>
 
           {notice && <div className="notice" role="status"><span className="notice-mark">i</span>{notice}</div>}
 
-          {view === 'login' ? <form className="auth-form" onSubmit={handleLogin}>
+          {checkingSession ? <p role="status">Checking your session…</p> : view === 'login' ? <form className="auth-form" onSubmit={handleLogin}>
             <div className="form-field">
               <label htmlFor="email">University email</label>
               <div className="input-wrap"><Mark>✉</Mark><input id="email" type="email" autoComplete="username" placeholder="name@zppsu.edu.ph" required value={email} onChange={(event) => setEmail(event.target.value)} /></div>
@@ -478,17 +515,10 @@ export default function App() {
               <div className="label-row"><label htmlFor="password">Password</label><button className="text-button" type="button" onClick={() => { setView('forgot'); setNotice(''); }}>Forgot password?</button></div>
               <div className="input-wrap"><Mark>▣</Mark><input id="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="Enter your password" required value={password} onChange={(event) => setPassword(event.target.value)} /><button className="show-password" type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? 'HIDE' : 'SHOW'}</button></div>
             </div>
-            <label className="remember"><input type="checkbox" /><span className="checkmark" /> Remember me</label>
             <button className="submit-button" type="submit" disabled={submitting}>{submitting ? 'Signing in…' : 'Sign in'} <span aria-hidden="true">→</span></button>
-          </form> : <form className="auth-form" onSubmit={handleReset}>
-            <div className="form-field">
-              <label htmlFor="recovery-email">University email</label>
-              <div className="input-wrap"><Mark>✉</Mark><input id="recovery-email" type="email" autoComplete="email" placeholder="name@zppsu.edu.ph" required value={email} onChange={(event) => setEmail(event.target.value)} /></div>
-              <span className="field-hint">Use the email address associated with your account.</span>
-            </div>
-            <button className="submit-button" type="submit">Send reset instructions <span aria-hidden="true">→</span></button>
+          </form> : <div className="auth-form">
             <button className="back-button" type="button" onClick={openLogin}><span aria-hidden="true">←</span> Back to sign in</button>
-          </form>}
+          </div>}
 
           <div className="form-footer"><span className="footer-rule" /> <span>SECURE UNIVERSITY ACCESS</span> <span className="footer-rule" /></div>
         </div>

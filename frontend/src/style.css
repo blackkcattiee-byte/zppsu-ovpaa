@@ -29,13 +29,14 @@
 .reporting-year { padding: 9px 12px; border: 1px solid #ebe7e5; border-radius: 8px; background: #fff; color: #71696b; font-size: 11px; white-space: nowrap; }
 .reporting-year strong { display: block; color: #30282b; }
 .dashboard-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 16px; padding: 14px 16px; border: 1px solid #ebe7e5; border-radius: 9px; background: #fff; }
-.dashboard-filters label { display: grid; gap: 5px; min-width: min(100%, 175px); color: #71696b; font-size: 12px; font-weight: 600; }
-.dashboard-filters label:first-child { width: min(100%, 335px); }
+.dashboard-filters label { flex: 1 1 150px; display: grid; gap: 5px; min-width: 0; color: #71696b; font-size: 12px; font-weight: 600; }
+.dashboard-filters label:first-child { flex: 2 1 250px; }
 .dashboard-filters select { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid #e7e1e1; border-radius: 5px; background: #fff; color: #30282b; font: inherit; }
 .dashboard-filters .submit-button { width: auto; margin: 0; padding: 8px 14px; }
 .records-overview h2 { margin: 0 0 10px; font-size: 17px; }
 .records-overview > p { margin: -2px 0 10px; color: #71696b; font-size: 12px; }
-.records-overview .summary-card { padding: 12px 14px; }
+.records-overview .summary-card { display: flex; flex-direction: column; padding: 12px 14px 8px; }
+.records-overview .summary-action { align-self: flex-start; margin-top: auto; padding-top: 10px; text-align: left; }
 .records-overview h3 { margin: 0 0 6px; font-size: 13px; }
 .records-overview h3 a { display: flex; justify-content: space-between; gap: 6px; color: #7b1a30; text-decoration: none; }
 .records-overview h3 a:hover { text-decoration: underline; }
@@ -104,6 +105,66 @@
 @media(max-width:760px){.board-request-action{align-items:flex-start;flex-direction:column}.board-exam-tools{grid-template-columns:1fr}}
 .board-exam-tools{grid-template-columns:repeat(3,minmax(160px,1fr))}
 @media(max-width:760px){.board-exam-tools{grid-template-columns:1fr}}
+
+.workspace-page,
+.scorecard-management {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 28px clamp(16px, 4vw, 54px) 40px;
+}
+
+.dashboard-shortcuts,
+.scorecard-panel:has(.managed-empty) {
+  min-height: 0;
+}
+
+.shortcut-actions,
+.load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.shortcut-actions { padding: 14px 21px; }
+.load-error > span { flex: 1 1 200px; }
+.logout-error { margin: 12px clamp(16px, 4vw, 54px); }
+.empty-scorecard { min-height: 0; padding: 24px 20px; }
+.iqa-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.faculty-tools { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) auto; }
+.accreditation-tools { grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)) auto; }
+.board-exam-tools { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dashboard-filters .outline-button { min-height: 35px; }
+.workspace-table .scorecard-table td { white-space: normal; overflow-wrap: anywhere; }
+.scorecard-management .scorecard-table-wrap { margin-top: 0; border: 0; border-radius: 0; }
+.scorecard-management .scorecard-table { min-width: 0; }
+.scorecard-management .scorecard-table td:first-child { white-space: normal; }
+
+@media (min-width: 701px) {
+  .portal-sidebar { min-height: 0; }
+  .sidebar-brand, .sidebar-label, .sidebar-account { flex-shrink: 0; }
+  .sidebar-nav { min-height: 0; overflow-y: auto; }
+  .sidebar-nav .nav-item { flex-shrink: 0; }
+}
+
+@media (max-width: 1100px) {
+  .faculty-tools, .accreditation-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .faculty-tools .faculty-search { grid-column: 1 / -1; }
+}
+
+@media (max-width: 760px) {
+  .portal-topbar { flex-wrap: wrap; gap: 8px; }
+  .board-exam-tools { grid-template-columns: minmax(0, 1fr); }
+  .form-panel { min-height: 0; padding-top: 76px; }
+  .iqa-summary-grid .summary-card:last-child { grid-column: 1 / -1; }
+  .iqa-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 420px) {
+  .faculty-tools, .accreditation-tools { grid-template-columns: minmax(0, 1fr); }
+  .panel-heading { flex-wrap: wrap; gap: 8px; }
+  .panel-heading-actions { align-items: flex-start; }
+}
 .accreditation-tools .year-filter{height:auto;letter-spacing:normal}.accreditation-tools .year-filter select{height:38px}
 
 .board-exam-batches {

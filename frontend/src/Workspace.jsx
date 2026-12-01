@@ -33,7 +33,7 @@ const MODULES = {
   assignments: {
     title: 'KPI Assignments', description: 'Request board exam records from CET or CTE by department, program, and year.',
     fields: [['department_id','Department','select',true,'boardDepartments'],['program_id','Program','select',true,'boardPrograms'],['academic_year','Year','select',true,'years'],['title','Request title','text',true],['exam_name','Board exam','text',true],['due_date','Due date','date'],['instructions','Instructions','textarea']],
-    columns: [['title','Request'],['department','Department'],['program','Program'],['exam_name','Board exam'],['academic_year','Year'],['due_date','Due date'],['status','Status'],['records_entered','Records entered']],
+    columns: [['title','Request'],['department','Department'],['program','Program'],['exam_name','Board exam'],['academic_year','Year'],['due_date','Due date'],['status','Status'],['records_entered','Records entered'],['instructions','Instructions']],
   },
   users: {
     title: 'User Management', description: 'Create accounts for VPAA, IQA, and college dean and chair roles.',
@@ -74,6 +74,7 @@ function fieldOptions(field, data, section, form) {
 
 function displayValue(value, key) {
   if (key === 'percentile' && (value === null || value === undefined || value === '')) return 'Not recorded';
+  if (key === 'exam_batch') return BOARD_EXAM_BATCHES.find(([batch]) => batch === String(value))?.[1] || 'Unassigned';
   if (value === null || value === undefined || value === '') return '—';
   if (typeof value === 'object') return JSON.stringify(value);
   if (key === 'appointment_type') return value === 'visiting' ? 'Visiting lecturer' : 'Regular';
@@ -81,7 +82,6 @@ function displayValue(value, key) {
   if (key === 'active') return value ? 'Active' : 'Inactive';
   if (key === 'passing_rate') return `${value}%`;
   if (key === 'percentile') return `${Number(value)}%`;
-  if (key === 'exam_batch') return value === 1 || value === '1' ? '1st Batch' : value === 2 || value === '2' ? '2nd Batch' : 'Unassigned';
   return String(value);
 }
 
@@ -118,7 +118,7 @@ function RankingTable({ title, kind, rows, selected, onSelect, expanded, onExpan
   </section>;
 }
 
-export default function Workspace({ section, isCollege = false, isIqa = false, collegeCode = 'CET', selectedYear = '', selectedDepartment = '', onYearChange = () => {}, onNavigate = () => {} }) {
+export default function Workspace({ section, isCollege = false, isIqa = false, collegeCode = 'CET', selectedYear = '', selectedDepartment = '', onNavigate = () => {} }) {
   const config = isIqa && section === 'reports' ? {
     title: 'Program Accreditation Report',
     description: 'Review accreditation level, status, and validity for university programs at each campus.',
@@ -127,6 +127,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const [data, setData] = useState({ items: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -138,7 +139,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const [campusFilter, setCampusFilter] = useState('');
   const [boardDepartmentFilter, setBoardDepartmentFilter] = useState(selectedDepartment);
   const [boardProgramFilter, setBoardProgramFilter] = useState('');
-  const [boardExamBatch, setBoardExamBatch] = useState('1');
+  const [boardExamBatch, setBoardExamBatch] = useState('all');
   const [showAllRecords, setShowAllRecords] = useState(false);
   const [selectedRanking, setSelectedRanking] = useState(null);
   const [showAllDepartmentRankings, setShowAllDepartmentRankings] = useState(false);
@@ -150,26 +151,23 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const pageYear = pageYearOverride ?? selectedYear;
 
   useEffect(() => {
-    setPageYearOverride(null);
-  }, [selectedYear]);
-
-  useEffect(() => {
-    let mounted = true;
-    setLoading(true); setError('');
+    const request = new AbortController();
+    setLoading(true);
+    setLoadError('');
     const params = new URLSearchParams({ section });
     if (pageYear) params.set('year', pageYear);
     if (section === 'board-exams' && boardDepartmentFilter) params.set('department_id', boardDepartmentFilter);
     if (section === 'board-exams' && boardProgramFilter) params.set('program_id', boardProgramFilter);
-    fetch(`${WORKSPACE_API}?${params.toString()}`, { credentials: 'include' })
+    fetch(`${WORKSPACE_API}?${params.toString()}`, { credentials: 'include', signal: request.signal })
       .then(async (response) => {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Could not load this workspace.');
         return result;
       })
-      .then((result) => { if (mounted) setData(result); })
-      .catch((reason) => { if (mounted) setError(reason.message || 'Could not load this workspace.'); })
-      .finally(() => { if (mounted) setLoading(false); });
-    return () => { mounted = false; };
+      .then((result) => { if (!request.signal.aborted) setData(result); })
+      .catch((reason) => { if (!request.signal.aborted) setLoadError(reason.message || 'Could not load this workspace.'); })
+      .finally(() => { if (!request.signal.aborted) setLoading(false); });
+    return () => request.abort();
   }, [section, refresh, pageYear, boardDepartmentFilter, boardProgramFilter]);
 
   useEffect(() => {
@@ -211,10 +209,12 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const limitRecords = section === 'board-exams' || section === 'accreditation';
   const isBoardExam = section === 'board-exams';
   const hasUnassignedBatch = isBoardExam && items.some((item) => item.exam_batch == null);
-  const activeBatch = boardExamBatch === '' && !hasUnassignedBatch ? '1' : boardExamBatch;
-  const tableItems = isBoardExam ? items.filter((item) => String(item.exam_batch ?? '') === activeBatch) : items;
-  const visibleItems = limitRecords && !showAllRecords ? tableItems.slice(0, 10) : tableItems;
+  const activeBatch = boardExamBatch === '' && !hasUnassignedBatch ? 'all' : boardExamBatch;
+  const batchOptions = [['all', 'All batches'], ...BOARD_EXAM_BATCHES, ...(hasUnassignedBatch ? [['', 'Unassigned']] : [])];
+  const activeBatchLabel = batchOptions.find(([batch]) => batch === activeBatch)?.[1];
+  const tableItems = isBoardExam && activeBatch !== 'all' ? items.filter((item) => String(item.exam_batch ?? '') === activeBatch) : items;
   const boardRankings = data.rankings || { departments: [], programs: [] };
+  const visibleItems = limitRecords && !showAllRecords ? tableItems.slice(0, 10) : tableItems;
   const selectedDepartmentName = data.lookups?.departments?.find((department) => String(department.id) === departmentFilter)?.name;
   const catalogPrograms = selectedDepartmentName
     ? (PROGRAM_CATALOG[selectedDepartmentName] || [])
@@ -236,6 +236,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
       && (!programFilter || faculty.program === programFilter)
       && (!campusFilter || String(faculty.campus_id) === campusFilter);
   }) : [];
+  const recordCount = section === 'faculty' ? filteredFaculty.length : items.length;
   const formConfig = editingFaculty ? { ...form, id: selectedFaculty?.id } : form;
   const saveFaculty = async (event) => {
     event.preventDefault(); setSaving(true); setError(''); setMessage('');
@@ -250,6 +251,12 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
     setForm({ id: faculty.id, full_name: faculty.full_name || '', employee_no: faculty.employee_no || '', department_id: String(faculty.department_id || ''), program_id: String(faculty.program_id || ''), campus_id: String(faculty.campus_id || ''), appointment_type: faculty.appointment_type || 'regular', academic_rank: faculty.academic_rank || '', application_date: faculty.application_date || '', additional_qualifications: faculty.qualification_details || '', ...Object.fromEntries(facultyStudyLevels.map(([key]) => [key, Number(faculty[key]) === 1])) });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+  function openFacultyProfile(faculty) {
+    if (editingFaculty) setForm({});
+    setEditingFaculty(false);
+    setSelectedFaculty(faculty);
+    requestAnimationFrame(() => document.getElementById('faculty-profile')?.focus());
+  }
   const ownDepartmentName = collegeCode === 'CTE' ? 'College of Teacher Education' : 'College of Engineering and Technology';
   const boardDepartments = (data.lookups?.departments || []).filter((department) => !isCollege || department.name === ownDepartmentName);
   const boardPrograms = (data.lookups?.programs || []).filter((program) => (program.board_exam === true || program.board_exam === 't' || program.board_exam === 1) && (!boardDepartmentFilter || String(program.department_id) === boardDepartmentFilter));
@@ -257,11 +264,14 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
     ? `Enter exam scores as percentages for students who passed in ${collegeCode} programs requested by VPAA. Students who failed are not included in the directory.`
     : config.description;
   return <div className="module-placeholder workspace-page">
-    <div className="workspace-intro"><span className="panel-kicker">{section === 'board-exams' ? isCollege ? `${collegeCode} DATA ENTRY` : 'BOARD EXAM RECORDS' : isIqa ? 'IQA WORKSPACE' : isCollege ? `${collegeCode} WORKSPACE` : 'VPAA WORKSPACE'}</span><h2>{config.title}</h2><p>{workspaceDescription}</p><div className="workspace-record-tools"><span className="record-count">{loading ? 'Loading…' : `${items.length} record${items.length === 1 ? '' : 's'}${pageYear ? ` for ${pageYear}` : ''}`}</span>{section !== 'faculty' && section !== 'board-exams' && !isAccreditationReview && <YearSelect selectedYear={pageYear} onChange={setPageYearOverride} />}</div></div>
+    <div className="workspace-intro"><span className="panel-kicker">{section === 'board-exams' ? isCollege ? `${collegeCode} DATA ENTRY` : 'BOARD EXAM RECORDS' : isIqa ? 'IQA WORKSPACE' : isCollege ? `${collegeCode} WORKSPACE` : 'VPAA WORKSPACE'}</span><h2>{config.title}</h2><p>{workspaceDescription}</p><div className="workspace-record-tools"><span className="record-count">{loading ? 'Loading…' : loadError ? 'Unavailable' : `${recordCount} record${recordCount === 1 ? '' : 's'}${pageYear ? ` for ${pageYear}` : ''}`}</span>{section === 'ai-support' && <YearSelect selectedYear={pageYear} onChange={setPageYearOverride} />}</div></div>
+    {loadError && <div className="dashboard-error load-error" role="alert"><span>{loadError}</span><button type="button" className="outline-button" onClick={() => setRefresh((value) => value + 1)}>Try again</button></div>}
     {error && <div className="dashboard-error" role="alert">{error}</div>}
     {section === 'board-exams' && isVpaa && <div className="board-request-action"><div><strong>Need records from a department?</strong><p>Send a scoped request to CET or CTE for a program and year.</p></div><button type="button" className="submit-button" onClick={() => onNavigate('assignments')}>Request Record <span aria-hidden="true">→</span></button></div>}
-    {config.fields && (section !== 'accreditation' || isIqa) && (section !== 'faculty' || isIqa) && (section !== 'board-exams' || isCollege) && (section !== 'assignments' || isVpaa) && <form className="workspace-form" onSubmit={section === 'faculty' ? saveFaculty : save}><div className="workspace-form-heading"><strong>{section === 'board-exams' ? 'Enter board exam outcomes' : section === 'assignments' ? 'Request board exam records' : editingFaculty ? 'Update faculty record' : 'Add a record'}</strong><span>Fields marked required must be completed.</span></div><div className="workspace-fields">
-      {config.fields.map(([name,label,type='text',required=false,source]) => <label key={name}>{label}{type === 'select' ? <select required={required} disabled={((section === 'faculty' || section === 'assignments') && name === 'program_id' && !form.department_id) || (section === 'board-exams' && name === 'program_id' && !form.request_id)} value={form[name] ?? ''} onChange={(event) => { if (section === 'board-exams' && name === 'request_id') { const request = (data.requests || []).find((item) => String(item.id) === event.target.value); const requestYear = String(request?.academic_year || '').match(/\b\d{4}\b/)?.[0] || ''; setForm({ ...form, request_id: event.target.value, program_id: request?.program_id ? String(request.program_id) : '', graduation_year: requestYear }); } else setForm((section === 'faculty' || section === 'assignments') && name === 'department_id' ? { ...form, department_id: event.target.value, program_id: '' } : { ...form, [name]: event.target.value }); }}><option value="">{((section === 'faculty' || section === 'assignments') && name === 'program_id' && !form.department_id) || (section === 'board-exams' && name === 'program_id' && !form.request_id) ? 'Choose request first' : 'Select…'}</option>{fieldOptions([name,label,type,required,source],data,section,form).map(([value,text]) => <option key={value} value={value}>{text}</option>)}</select> : type === 'textarea' ? <textarea rows="2" placeholder={name === 'additional_qualifications' ? 'One per line: degree level | degree name | field of study | institution | year completed' : undefined} value={form[name] ?? ''} onChange={(event) => setForm({ ...form, [name]: event.target.value })} /> : <input type={type} required={required} min={type === 'number' ? '0' : undefined} max={name === 'percentile' ? '100' : undefined} step={name === 'percentile' ? '0.01' : undefined} value={form[name] ?? ''} onChange={(event) => setForm({ ...form, [name]: event.target.value })} />}</label>)}
+    {section === 'assignments' && isCollege && <div className="board-request-action"><div><strong>Submit board exam outcomes</strong><p>Open the Board Exam Records page and select an open assignment.</p></div><button type="button" className="outline-button" onClick={() => onNavigate('board-exams')}>Open board exam entry</button></div>}
+    {section === 'board-exams' && isCollege && !loading && !loadError && !data.requests?.length && <div className="board-request-action"><div><strong>No open assignments for these filters</strong><p>Clear the year or program filter, or check your KPI assignments.</p></div><button type="button" className="outline-button" onClick={() => onNavigate('assignments')}>View KPI assignments</button></div>}
+    {config.fields && !loadError && (section !== 'board-exams' || !!data.requests?.length) && (section !== 'accreditation' || isIqa) && (section !== 'faculty' || isIqa) && (section !== 'board-exams' || isCollege) && (section !== 'assignments' || isVpaa) && <form className="workspace-form" onSubmit={section === 'faculty' ? saveFaculty : save}><div className="workspace-form-heading"><strong>{section === 'board-exams' ? 'Enter board exam outcomes' : section === 'assignments' ? 'Request board exam records' : editingFaculty ? 'Update faculty record' : 'Add a record'}</strong><span>Required fields are marked with *.</span></div><div className="workspace-fields">
+      {config.fields.map(([name,label,type='text',required=false,source]) => <label key={name}>{label}{required ? ' *' : ''}{type === 'select' ? <select required={required} disabled={((section === 'faculty' || section === 'assignments') && name === 'program_id' && !form.department_id) || (section === 'board-exams' && name === 'program_id' && !form.request_id)} value={form[name] ?? ''} onChange={(event) => { if (section === 'board-exams' && name === 'request_id') { const request = (data.requests || []).find((item) => String(item.id) === event.target.value); const requestYear = String(request?.academic_year || '').match(/\b\d{4}\b/)?.[0] || ''; setForm({ ...form, request_id: event.target.value, program_id: request?.program_id ? String(request.program_id) : '', graduation_year: requestYear }); } else setForm((section === 'faculty' || section === 'assignments') && name === 'department_id' ? { ...form, department_id: event.target.value, program_id: '' } : { ...form, [name]: event.target.value }); }}><option value="">{((section === 'faculty' || section === 'assignments') && name === 'program_id' && !form.department_id) || (section === 'board-exams' && name === 'program_id' && !form.request_id) ? section === 'board-exams' ? 'Choose assignment first' : 'Choose department first' : 'Select…'}</option>{fieldOptions([name,label,type,required,source],data,section,form).map(([value,text]) => <option key={value} value={value}>{text}</option>)}</select> : type === 'textarea' ? <textarea rows="2" placeholder={name === 'additional_qualifications' ? 'One per line: degree level | degree name | field of study | institution | year completed' : undefined} value={form[name] ?? ''} onChange={(event) => setForm({ ...form, [name]: event.target.value })} /> : <input type={type} required={required} min={type === 'number' ? '0' : undefined} max={name === 'percentile' ? '100' : undefined} step={name === 'percentile' ? '0.01' : undefined} value={form[name] ?? ''} onChange={(event) => setForm({ ...form, [name]: event.target.value })} />}</label>)}
       {section === 'faculty' && <fieldset className="faculty-study-fields">
         <legend>Graduate studies in progress</legend>
         {facultyStudyLevels.map(([key, label]) => <label key={key}>
@@ -272,7 +282,8 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
       <button className="submit-button workspace-submit" type="submit" disabled={saving || loading}>{saving ? 'Saving…' : section === 'assignments' ? 'Send record request' : editingFaculty ? 'Update record' : 'Save record'} <span aria-hidden="true">→</span></button>{editingFaculty && <button className="outline-button" type="button" onClick={() => { setEditingFaculty(false); setForm({}); }}>Cancel edit</button>}
     </div></form>}
     {message && <p className="scorecard-message" role="status">{message}</p>}
-    {section === 'ai-support' ? <section className="insight-list">{(data.drafts || []).map((draft) => <article className="insight-card" key={draft.title}><span className="panel-kicker">DRAFT OBSERVATION</span><h3>{draft.title}</h3><p><strong>Finding:</strong> {draft.finding}</p><p><strong>Suggested review:</strong> {draft.action}</p><label className="review-check"><input type="checkbox" /> I reviewed this observation against source records</label></article>)}{data.notice && <div className="review-notice">{data.notice}</div>}</section> : null}
+    {section === 'ai-support' && loading && <div className="managed-empty" role="status">Loading observations…</div>}
+    {section === 'ai-support' && !loading && !loadError ? <section className="insight-list">{(data.drafts || []).map((draft) => <article className="insight-card" key={draft.title}><span className="panel-kicker">DRAFT OBSERVATION</span><h3>{draft.title}</h3><p><strong>Finding:</strong> {draft.finding}</p><p><strong>Suggested review:</strong> {draft.action}</p><label className="review-check"><input type="checkbox" /> I reviewed this observation against source records</label></article>)}{data.notice && <div className="review-notice">{data.notice}</div>}</section> : null}
     {isAccreditationReview && <div className="faculty-tools accreditation-tools">
       <label className="faculty-search">
         <span>Search accreditation</span>
@@ -296,20 +307,20 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
         <label className="faculty-search"><span>Search faculty</span><input type="search" value={facultySearch} onChange={(event) => { setFacultySearch(event.target.value); setShownFaculty(10); }} placeholder="Name, university number, department, program…" /></label>
         <label><span>Department</span><select value={departmentFilter} onChange={(event) => { setDepartmentFilter(event.target.value); setProgramFilter(''); setShownFaculty(10); }}><option value="">All departments</option>{(data.lookups?.departments || []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         <label><span>Program</span><select value={programFilter} onChange={(event) => { setProgramFilter(event.target.value); setShownFaculty(10); }}><option value="">All programs</option>{facultyFilterPrograms.map((program) => <option key={program} value={program}>{program}</option>)}</select></label>
-        <YearSelect selectedYear={pageYear} onChange={setPageYearOverride} />
+        <YearSelect selectedYear={pageYear} onChange={(year) => { setShownFaculty(10); setPageYearOverride(year); }} />
       </div>
-      {loading ? <div className="managed-empty">Loading faculty directory…</div> : filteredFaculty.length === 0 ? <div className="managed-empty">No faculty match these search and filter settings.</div> : <>
-        <div className="faculty-directory-table-wrap"><table className="scorecard-table faculty-directory-table"><thead><tr><th>FACULTY MEMBER</th><th>DEPARTMENT</th><th>PROGRAM</th><th>CAMPUS</th><th>STATUS</th><th>RANK</th><th>EDUCATION</th></tr></thead><tbody>{filteredFaculty.slice(0, shownFaculty).map((faculty) => <tr key={faculty.id} className={selectedFaculty?.id === faculty.id ? 'selected' : ''} tabIndex={0} aria-label={`View ${faculty.full_name}'s faculty profile`} onClick={() => { setSelectedFaculty(faculty); setEditingFaculty(false); }} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedFaculty(faculty); setEditingFaculty(false); } }}>
+      {loading ? <div className="managed-empty">Loading faculty directory…</div> : loadError ? null : filteredFaculty.length === 0 ? <div className="managed-empty">No faculty match these search and filter settings.</div> : <>
+        <div className="faculty-directory-table-wrap"><table className="scorecard-table faculty-directory-table"><thead><tr><th>FACULTY MEMBER</th><th>DEPARTMENT</th><th>PROGRAM</th><th>CAMPUS</th><th>STATUS</th><th>RANK</th><th>EDUCATION</th></tr></thead><tbody>{filteredFaculty.slice(0, shownFaculty).map((faculty) => <tr key={faculty.id} className={selectedFaculty?.id === faculty.id ? 'selected' : ''} tabIndex={0} aria-label={`View ${faculty.full_name}'s faculty profile`} onClick={() => { openFacultyProfile(faculty); }} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openFacultyProfile(faculty); } }}>
           <td><strong>{faculty.full_name}</strong><small className="faculty-entry-number">University # {displayValue(faculty.employee_no)}</small></td><td>{displayValue(faculty.department)}</td><td>{displayValue(faculty.program)}</td><td>{displayValue(faculty.campus)}</td><td><span className="faculty-entry-status">{faculty.appointment_type === 'regular' ? 'Regular' : 'VL'}</span></td><td>{displayValue(faculty.academic_rank)}</td><td>{attainmentLabels(faculty.attainment_levels).join(' · ') || '—'}</td>
         </tr>)}</tbody></table></div>
-        {filteredFaculty.length > shownFaculty && <button type="button" className="outline-button faculty-see-more" onClick={() => setShownFaculty((count) => count + 10)}>See More ({filteredFaculty.length - shownFaculty} remaining)</button>}
+        {filteredFaculty.length > 10 && <button type="button" className="outline-button faculty-see-more" onClick={() => setShownFaculty((count) => count >= filteredFaculty.length ? 10 : Math.min(count + 10, filteredFaculty.length))}>{shownFaculty >= filteredFaculty.length ? 'Show less' : `See more (${filteredFaculty.length - shownFaculty} remaining)`}</button>}
       </>}
-      {selectedFaculty && <article className="faculty-detail"><div className="faculty-detail-heading"><div><span className="panel-kicker">FACULTY PROFILE</span><h3>{selectedFaculty.full_name}</h3></div>{isIqa && <button type="button" className="outline-button" onClick={() => startEdit(selectedFaculty)}>Edit record</button>}</div><dl>
+      {!loading && !loadError && selectedFaculty && filteredFaculty.some((record) => record.id === selectedFaculty.id) && <article id="faculty-profile" className="faculty-detail" tabIndex={-1}><div className="faculty-detail-heading"><div><span className="panel-kicker">FACULTY PROFILE</span><h3>{selectedFaculty.full_name}</h3></div>{isIqa && <button type="button" className="outline-button" onClick={() => startEdit(selectedFaculty)}>Edit record</button>}</div><dl>
         <div><dt>Name</dt><dd>{selectedFaculty.full_name}</dd></div><div><dt>University number</dt><dd>{displayValue(selectedFaculty.employee_no)}</dd></div><div><dt>Employment status</dt><dd>{selectedFaculty.appointment_type === 'regular' ? 'Regular' : 'Visiting Lecturer (VL)'}</dd></div><div><dt>Department</dt><dd>{displayValue(selectedFaculty.department)}</dd></div><div><dt>Program</dt><dd>{displayValue(selectedFaculty.program)}</dd></div><div><dt>Rank</dt><dd>{displayValue(selectedFaculty.academic_rank)}</dd></div><div><dt>Highest educational attainment</dt><dd>{attainmentLabels(selectedFaculty.attainment_levels).join(' · ') || 'Not recorded'}</dd></div><div><dt>Graduate studies in progress</dt><dd>{facultyStudyLevels.filter(([key]) => Number(selectedFaculty[key]) === 1).map(([, label]) => label).join(' · ') || 'None recorded'}</dd></div><div><dt>Qualifications</dt><dd>{displayValue(selectedFaculty.qualification_details || selectedFaculty.qualifications)}</dd></div><div><dt>Date of application</dt><dd>{displayValue(selectedFaculty.application_date)}</dd></div>
       </dl></article>}
     </section> : config.columns && <>
       {section === 'board-exams' && <div className="faculty-tools board-exam-tools"><label><span>Department</span><select value={boardDepartmentFilter} onChange={(event) => { setBoardDepartmentFilter(event.target.value); setBoardProgramFilter(''); setShowAllRecords(false); }}><option value="">All departments</option>{boardDepartments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label><label><span>Program</span><select value={boardProgramFilter} onChange={(event) => { setBoardProgramFilter(event.target.value); setShowAllRecords(false); }}><option value="">All programs</option>{boardPrograms.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label><YearSelect selectedYear={pageYear} onChange={(year) => { setShowAllRecords(false); setPageYearOverride(year); }} /></div>}
-      {section === 'board-exams' && <section className="passer-rankings">
+      {section === 'board-exams' && !loadError && <section className="passer-rankings">
         <header className="passer-rankings-heading"><span className="panel-kicker">BOARD EXAM PERFORMANCE</span><h2>Passer rankings · {pageYear || 'All years'}</h2><p>Ranked by the number of students who passed. Select a department or program to see how its pass rate was calculated.</p></header>
         <div className="passer-rankings-grid">
           <RankingTable title="By department" kind="department" rows={boardRankings.departments || []} selected={selectedRanking?.key} onSelect={setSelectedRanking} expanded={showAllDepartmentRankings} onExpand={() => setShowAllDepartmentRankings(true)} loading={loading} />
@@ -317,7 +328,10 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
         </div>
         {selectedRanking && <aside className="ranking-calculation" aria-live="polite"><strong>{selectedRanking.row.label} · pass-rate calculation</strong><p>{Number(selectedRanking.row.passers)} passed + {Number(selectedRanking.row.failures)} failed = {Number(selectedRanking.row.total_examinees)} outcomes recorded. {Number(selectedRanking.row.total_examinees) ? `${Number(selectedRanking.row.passers)} ÷ ${Number(selectedRanking.row.total_examinees)} × 100 = ${Number(selectedRanking.row.pass_rate).toFixed(2)}%.` : 'There are not enough recorded outcomes to calculate a pass rate.'}</p><small>Only outcomes recorded as passed or failed are included; candidates without a recorded result are excluded.</small></aside>}
       </section>}
-      <section className="managed-scorecards workspace-table"><div className="managed-heading"><strong>{section === 'audit' ? 'Recent activity' : section === 'reports' ? 'Program performance' : section === 'board-exams' ? 'Student outcomes' : 'Current records'}</strong>{isBoardExam && <div className="board-exam-batches" role="group" aria-label="Exam batch">{(hasUnassignedBatch ? [...BOARD_EXAM_BATCHES, ['', 'Unassigned']] : BOARD_EXAM_BATCHES).map(([batch, label]) => <button key={batch || 'unassigned'} type="button" className="outline-button" aria-pressed={activeBatch === batch} onClick={() => { setBoardExamBatch(batch); setShowAllRecords(false); }}>{label}</button>)}</div>}<span>{limitRecords ? `${visibleItems.length} of ${tableItems.length} shown` : `${tableItems.length} shown`}</span>{!loading && limitRecords && tableItems.length > visibleItems.length && <button type="button" className="outline-button" onClick={() => setShowAllRecords(true)}>See more ({tableItems.length - visibleItems.length} remaining)</button>}{section !== 'board-exams' && !isAccreditationReview && <YearSelect selectedYear={pageYear} onChange={setPageYearOverride} />}</div>{loading ? <div className="managed-empty">Loading records…</div> : tableItems.length === 0 ? <div className="managed-empty">{section === 'board-exams' ? `No student outcomes for ${activeBatch === '' ? 'unassigned records' : `Batch ${activeBatch}`} match the current filters.` : isAccreditationReview ? 'No accreditation records match these search and filter settings.' : 'No records found.'}</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr>{config.columns.map(([key,label]) => <th key={key}>{label.toUpperCase()}</th>)}</tr></thead><tbody>{visibleItems.map((item) => <tr key={item.id}>{config.columns.map(([key]) => <td key={key}>{displayValue(item[key],key)}</td>)}</tr>)}</tbody></table></div>}</section>
+      <section className="managed-scorecards workspace-table"><div className="managed-heading"><strong>{section === 'audit' ? 'Recent activity' : section === 'reports' ? 'Program performance' : section === 'board-exams' ? 'Student outcomes' : 'Current records'}</strong>{isBoardExam && <div className="board-exam-batches" role="group" aria-label="Exam batch">
+          {batchOptions.map(([batch, label]) => <button key={batch || 'unassigned'} type="button" className="outline-button" aria-pressed={activeBatch === batch} onClick={() => { setBoardExamBatch(batch); setShowAllRecords(false); }}>{label}</button>)}
+        </div>}<span>{loading ? 'Loading…' : loadError ? 'Unavailable' : limitRecords ? `${visibleItems.length} of ${tableItems.length} shown` : `${tableItems.length} shown`}</span>{!loading && !loadError && limitRecords && tableItems.length > 10 && <button type="button" className="outline-button" onClick={() => setShowAllRecords((showing) => !showing)}>{showAllRecords ? 'Show less' : `See more (${tableItems.length - visibleItems.length} remaining)`}</button>}{section !== 'board-exams' && !isAccreditationReview && <YearSelect selectedYear={pageYear} onChange={setPageYearOverride} />}</div>
+        {loading ? <div className="managed-empty">Loading records…</div> : loadError ? null : tableItems.length === 0 ? <div className="managed-empty">{section === 'board-exams' ? activeBatch === 'all' ? 'No student outcomes match the current filters.' : `No student outcomes for ${activeBatchLabel} match the current filters.` : isAccreditationReview ? 'No accreditation records match these search and filter settings.' : 'No records found.'}</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr>{config.columns.map(([key,label]) => <th key={key}>{label.toUpperCase()}</th>)}</tr></thead><tbody>{visibleItems.map((item) => <tr key={item.id ?? JSON.stringify([item.program, item.campus])}>{config.columns.map(([key]) => <td key={key}>{displayValue(item[key],key)}</td>)}</tr>)}</tbody></table></div>}</section>
     </>}
   </div>;
 }
