@@ -270,9 +270,17 @@ function SubmissionStatus({ status }) {
 function RankingTable({ title, kind, rows, selected, onSelect, expanded, onExpand, loading }) {
   const visibleRows = expanded ? rows : rows.slice(0, 10);
   return <section className="passer-ranking-card">
-    <h3>{title}</h3>
+    <div className="ranking-table-heading">
+      <h3>{title}</h3>
+      {!loading && rows.length > visibleRows.length && <button
+        type="button"
+        className="outline-button"
+        aria-controls={`passer-ranking-${kind}`}
+        onClick={onExpand}
+      >See more ({rows.length - visibleRows.length} remaining)</button>}
+    </div>
     {loading ? <p className="ranking-empty">Loading rankings…</p> : rows.length === 0 ? <p className="ranking-empty">No recorded outcomes for this year.</p> : <>
-      <div className="ranking-table-wrap"><table className="passer-ranking-table"><thead><tr><th>Rank</th><th>{kind === 'department' ? 'Department' : 'Program'}</th><th>Passers</th><th>Pass rate</th></tr></thead><tbody>
+      <div className="ranking-table-wrap"><table id={`passer-ranking-${kind}`} className="passer-ranking-table"><thead><tr><th>Rank</th><th>{kind === 'department' ? 'Department' : 'Program'}</th><th>Passers</th><th>Pass rate</th></tr></thead><tbody>
         {visibleRows.map((row, index) => {
           const key = `${kind}:${row.id}`;
           const chosen = selected === key;
@@ -284,7 +292,6 @@ function RankingTable({ title, kind, rows, selected, onSelect, expanded, onExpan
           </tr>;
         })}
       </tbody></table></div>
-      {rows.length > visibleRows.length && <button type="button" className="outline-button ranking-see-more" onClick={onExpand}>See more ({rows.length - visibleRows.length} remaining)</button>}
     </>}
   </section>;
 }
@@ -539,12 +546,20 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
         <label><span>Program</span><select value={programFilter} onChange={(event) => { setProgramFilter(event.target.value); setShownFaculty(10); }}><option value="">All programs</option>{facultyFilterPrograms.map((program) => <option key={program} value={program}>{program}</option>)}</select></label>
         <YearSelect selectedYear={pageYear} onChange={(year) => { setShownFaculty(10); setPageYearOverride(year); }} />
       </div>
-      {loading ? <div className="managed-empty">Loading faculty directory…</div> : loadError ? null : filteredFaculty.length === 0 ? <div className="managed-empty">No faculty match these search and filter settings.</div> : <>
-        <div className="faculty-directory-table-wrap"><table className="scorecard-table faculty-directory-table"><thead><tr><th>FACULTY MEMBER</th><th>DEPARTMENT</th><th>PROGRAM</th><th>CAMPUS</th><th>STATUS</th><th>RANK</th><th>EDUCATION</th></tr></thead><tbody>{filteredFaculty.slice(0, shownFaculty).map((faculty) => <tr key={faculty.id} className={selectedFaculty?.id === faculty.id ? 'selected' : ''} tabIndex={0} aria-label={`View ${faculty.full_name}'s faculty profile`} onClick={() => { openFacultyProfile(faculty); }} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openFacultyProfile(faculty); } }}>
+      {loading ? <div className="managed-empty">Loading faculty directory…</div> : loadError ? null : filteredFaculty.length === 0 ? <div className="managed-empty">No faculty match these search and filter settings.</div> : <div className="managed-scorecards faculty-table-panel">
+        {filteredFaculty.length > 10 && <div className="managed-heading">
+          <span>{Math.min(shownFaculty, filteredFaculty.length)} of {filteredFaculty.length} shown</span>
+          <button
+            type="button"
+            className="outline-button"
+            aria-controls="faculty-directory-table"
+            onClick={() => setShownFaculty((count) => count >= filteredFaculty.length ? 10 : Math.min(count + 10, filteredFaculty.length))}
+          >{shownFaculty >= filteredFaculty.length ? 'Show less' : `See more (${filteredFaculty.length - shownFaculty} remaining)`}</button>
+        </div>}
+        <div className="scorecard-table-wrap"><table id="faculty-directory-table" className="scorecard-table faculty-directory-table"><thead><tr><th>FACULTY MEMBER</th><th>DEPARTMENT</th><th>PROGRAM</th><th>CAMPUS</th><th>STATUS</th><th>RANK</th><th>EDUCATION</th></tr></thead><tbody>{filteredFaculty.slice(0, shownFaculty).map((faculty) => <tr key={faculty.id} className={selectedFaculty?.id === faculty.id ? 'selected' : ''} tabIndex={0} aria-label={`View ${faculty.full_name}'s faculty profile`} onClick={() => { openFacultyProfile(faculty); }} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openFacultyProfile(faculty); } }}>
           <td><strong>{faculty.full_name}</strong><small className="faculty-entry-number">University # {displayValue(faculty.employee_no)}</small></td><td>{displayValue(faculty.department)}</td><td>{displayValue(faculty.program)}</td><td>{displayValue(faculty.campus)}</td><td><span className="faculty-entry-status">{faculty.appointment_type === 'regular' ? 'Regular' : 'VL'}</span></td><td>{displayValue(faculty.academic_rank)}</td><td>{attainmentLabels(faculty.attainment_levels).join(' · ') || '—'}</td>
         </tr>)}</tbody></table></div>
-        {filteredFaculty.length > 10 && <button type="button" className="outline-button faculty-see-more" onClick={() => setShownFaculty((count) => count >= filteredFaculty.length ? 10 : Math.min(count + 10, filteredFaculty.length))}>{shownFaculty >= filteredFaculty.length ? 'Show less' : `See more (${filteredFaculty.length - shownFaculty} remaining)`}</button>}
-      </>}
+      </div>}
       {!loading && !loadError && selectedFaculty && filteredFaculty.some((record) => record.id === selectedFaculty.id) && <article id="faculty-profile" className="faculty-detail" tabIndex={-1}><div className="faculty-detail-heading"><div><span className="panel-kicker">FACULTY PROFILE</span><h3>{selectedFaculty.full_name}</h3></div>{isIqa && <button type="button" className="outline-button" onClick={() => startEdit(selectedFaculty)}>Edit record</button>}</div><dl>
         <div><dt>Name</dt><dd>{selectedFaculty.full_name}</dd></div><div><dt>University number</dt><dd>{displayValue(selectedFaculty.employee_no)}</dd></div><div><dt>Employment status</dt><dd>{selectedFaculty.appointment_type === 'regular' ? 'Regular' : 'Visiting Lecturer (VL)'}</dd></div><div><dt>Department</dt><dd>{displayValue(selectedFaculty.department)}</dd></div><div><dt>Program</dt><dd>{displayValue(selectedFaculty.program)}</dd></div><div><dt>Rank</dt><dd>{displayValue(selectedFaculty.academic_rank)}</dd></div><div><dt>Highest educational attainment</dt><dd>{attainmentLabels(selectedFaculty.attainment_levels).join(' · ') || 'Not recorded'}</dd></div><div><dt>Graduate studies in progress</dt><dd>{facultyStudyLevels.filter(([key]) => Number(selectedFaculty[key]) === 1).map(([, label]) => label).join(' · ') || 'None recorded'}</dd></div><div><dt>Qualifications</dt><dd>{displayValue(selectedFaculty.qualification_details || selectedFaculty.qualifications)}</dd></div><div><dt>Date of application</dt><dd>{displayValue(selectedFaculty.application_date)}</dd></div>
       </dl></article>}

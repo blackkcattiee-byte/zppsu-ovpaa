@@ -63,20 +63,26 @@ function AccreditationAttention({ rows, visibleRows, loading, error, showAll, on
   return <section className="scorecard-panel performance-panel" aria-labelledby="accreditation-attention-title">
     <div className="panel-heading">
       <h2 id="accreditation-attention-title">Programs requiring accreditation attention</h2>
-      <button className="panel-link" type="button" onClick={onOpen}>Open IQA accreditation →</button>
+      <div className="panel-heading-actions table-panel-actions">
+        <button className="panel-link" type="button" onClick={onOpen}>Open IQA accreditation <span aria-hidden="true">→</span></button>
+        {!loading && !error && rows?.length > 10 && <button
+          className="outline-button"
+          type="button"
+          aria-expanded={showAll}
+          aria-controls="accreditation-attention-table"
+          onClick={onToggle}
+        >{showAll ? 'Show less' : `See more (${rows.length - visibleRows.length} remaining)`}</button>}
+      </div>
     </div>
     {loading || error || !rows?.length ? <div className="managed-empty" role="status">
       {loading ? 'Loading accreditation portfolio…' : error || !rows ? 'Accreditation portfolio is unavailable.' : 'No program offerings require accreditation attention for these filters.'}
-    </div> : <>
-      <div className="scorecard-table-wrap">
-        <table className="scorecard-table"><thead><tr><th scope="col">Program</th><th scope="col">Academic unit or campus</th><th scope="col">Status</th></tr></thead>
+    </div> : <div className="scorecard-table-wrap">
+        <table id="accreditation-attention-table" className="scorecard-table"><thead><tr><th scope="col">Program</th><th scope="col">Academic unit or campus</th><th scope="col">Status</th></tr></thead>
           <tbody>{visibleRows.map((row) => <tr key={`${row.program_id}-${row.campus_id}`}>
             <td><strong>{row.program}</strong></td><td>{row.academic_unit}</td><td><span className="kpi-status attention">{row.status}</span></td>
           </tr>)}</tbody>
         </table>
-      </div>
-      {rows.length > 10 && <button className="outline-button faculty-see-more" type="button" onClick={onToggle}>{showAll ? 'Show less' : `See more (${rows.length - visibleRows.length} remaining)`}</button>}
-    </>}
+    </div>}
   </section>;
 }
 
@@ -481,10 +487,23 @@ export default function App() {
             onToggle={() => setShowAllAccreditation((showing) => !showing)} onOpen={() => navigate('accreditation')} />
           <div className="performance-grid">
           <section className="scorecard-panel performance-panel">
-            <div className="panel-heading"><div><h2 id="institutional-performance-title">Target vs. actual performance</h2><p>University-wide institutional scorecard</p></div><div className="panel-heading-actions">{user.role === 'vpaa' && !editingMeasure && <button type="button" className="outline-button" onClick={() => openMeasureEditor()}>Add KPI measure</button>}{!overviewLoading && !overviewError && scorecards.length > 10 && <button type="button" className="outline-button" onClick={() => setShowAllDashboardScorecards((showing) => !showing)}>{showAllDashboardScorecards ? 'Show less' : `See more (${scorecards.length - dashboardScorecards.length} remaining)`}</button>}<button type="button" className="panel-link" onClick={openScorecards}>View full scorecard <span>→</span></button></div></div>
+            <div className="panel-heading">
+              <div><h2 id="institutional-performance-title">Target vs. actual performance</h2><p>University-wide institutional scorecard</p></div>
+              <div className="panel-heading-actions table-panel-actions">
+                {user.role === 'vpaa' && !editingMeasure && <button type="button" className="outline-button" onClick={() => openMeasureEditor()}>Add KPI measure</button>}
+                <button type="button" className="panel-link" onClick={openScorecards}>View full scorecard <span aria-hidden="true">→</span></button>
+                {!overviewLoading && !overviewError && scorecards.length > 10 && <button
+                  type="button"
+                  className="outline-button"
+                  aria-expanded={showAllDashboardScorecards}
+                  aria-controls="dashboard-scorecard-table"
+                  onClick={() => setShowAllDashboardScorecards((showing) => !showing)}
+                >{showAllDashboardScorecards ? 'Show less' : `See more (${scorecards.length - dashboardScorecards.length} remaining)`}</button>}
+              </div>
+            </div>
             {scorecardEditor}
             {measureNotice}
-            {overviewLoading ? <div className="empty-scorecard">Loading institutional scorecard…</div> : overviewError ? <div className="managed-empty">The scorecard is unavailable.</div> : scorecards.length === 0 ? <div className="empty-scorecard"><span className="empty-mark">◎</span><strong>No scorecard measures yet</strong><p>Institutional targets and actual results will appear here once KPI scorecard data is entered.</p><button type="button" className="outline-button" onClick={openScorecards}>Open KPI scorecards</button></div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>TARGET</th><th>ACTUAL</th><th>PROGRESS TO TARGET</th></tr></thead><tbody>{dashboardScorecards.map((item) => {
+            {overviewLoading ? <div className="empty-scorecard">Loading institutional scorecard…</div> : overviewError ? <div className="managed-empty">The scorecard is unavailable.</div> : scorecards.length === 0 ? <div className="empty-scorecard"><span className="empty-mark">◎</span><strong>No scorecard measures yet</strong><p>Institutional targets and actual results will appear here once KPI scorecard data is entered.</p><button type="button" className="outline-button" onClick={openScorecards}>Open KPI scorecards</button></div> : <div className="scorecard-table-wrap"><table id="dashboard-scorecard-table" className="scorecard-table"><thead><tr><th>INDICATOR</th><th>TARGET</th><th>ACTUAL</th><th>PROGRESS TO TARGET</th></tr></thead><tbody>{dashboardScorecards.map((item) => {
               const target = Number(item.target_value);
               const actual = item.actual_value === null ? null : Number(item.actual_value);
               const met = actual !== null && actual >= target;
