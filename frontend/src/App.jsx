@@ -41,6 +41,45 @@ function Mark({ children }) {
   return <span className="field-icon" aria-hidden="true">{children}</span>;
 }
 
+const passingViews = {
+  all: ['All', 'Campus'],
+  department: ['By department', 'Department'],
+  program: ['By program', 'Program'],
+};
+
+function BoardExamPassingChart({ breakdown, loading }) {
+  const [view, setView] = useState('all');
+  const groups = breakdown?.[view] ?? [];
+  const total = groups.reduce((sum, group) => sum + group.passed, 0);
+  let end = 0;
+  const slices = groups.map((group, index) => {
+    const start = end;
+    end += group.passed / total * 100;
+    return { ...group, start, end, color: `hsl(${index * 137.508 % 360} 54% ${index % 2 === 0 ? 38 : 52}%)` };
+  });
+  const stops = slices.map(({ color, start, end }) => `${color} ${start}% ${end}%`).join(', ');
+
+  return <div className="board-passing-chart">
+    <div className="board-passing-heading">
+      <h3>Passing records by {passingViews[view][1].toLowerCase()}</h3>
+      <label>View <select value={view} onChange={(event) => setView(event.target.value)}>
+        {Object.entries(passingViews).map(([key, [label]]) => <option value={key} key={key}>{label}</option>)}
+      </select></label>
+    </div>
+    {loading || !breakdown || !total ? <p role="status">{loading ? 'Loading passing records…' : !breakdown ? 'Passing record breakdown is unavailable.' : 'No passing records for the selected year.'}</p> : <div className="board-passing-content">
+      <div className="board-passing-pie" aria-hidden="true" style={{ background: `conic-gradient(${stops})` }} />
+      <table className="board-passing-legend">
+        <thead><tr><th scope="col">{passingViews[view][1]}</th><th scope="col">Passed</th><th scope="col">Share</th></tr></thead>
+        <tbody>{slices.map(({ label, passed, color }, index) => <tr key={`${label}-${index}`}>
+          <th scope="row"><span className="board-passing-swatch" aria-hidden="true" style={{ background: color }} />{label}</th>
+          <td>{formatValue(passed)}</td><td>{formatValue(100 * passed / total)}%</td>
+        </tr>)}</tbody>
+        <tfoot><tr><th scope="row">Total</th><td>{formatValue(total)}</td><td>100%</td></tr></tfoot>
+      </table>
+    </div>}
+  </div>;
+}
+
 export default function App() {
   const [view, setView] = useState('login');
   const [showPassword, setShowPassword] = useState(false);
@@ -189,6 +228,8 @@ export default function App() {
     const currentSection = (collegeAccount || iqaAccount) && !visibleNavigation.some((item) => item.id === activeSection) ? 'dashboard' : activeSection;
     const activeItem = visibleNavigation.find((item) => item.id === currentSection) || visibleNavigation[0];
     const counts = overview?.counts || {};
+    const boardExam = overviewLoading || overviewError ? null : overview?.board_exam_overview;
+    const gradedExams = boardExam ? boardExam.passed + boardExam.failed : 0;
     const scorecards = overview?.scorecards || [];
     const dashboardScorecards = showAllDashboardScorecards ? scorecards : scorecards.slice(0, 10);
     const formatValue = (value) => Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 });
@@ -234,6 +275,26 @@ export default function App() {
             <article className="summary-card"><div className="summary-top"><span>Current accreditations</span><span className="summary-icon lavender">✿</span></div><strong>{overviewLoading ? '—' : formatValue(counts.accredited_programs || 0)}</strong><small>Program and campus combinations</small></article>
             <article className="summary-card"><div className="summary-top"><span>Open KPI assignments</span><span className="summary-icon green">◯</span></div><strong>{overviewLoading ? '—' : formatValue(counts.open_kpi_requests || 0)}</strong><small>Requests awaiting submissions</small></article>
           </div>
+          <section className="scorecard-panel board-exam-overview" aria-labelledby="board-exam-overview-title">
+            <div className="panel-heading">
+              <div>
+                <h2 id="board-exam-overview-title">Student board exam overview</h2>
+                <p>{dashboardYear ? `Records for ${dashboardYear}` : 'Records across all years'} · Passing rate is based on passed and failed results.</p>
+              </div>
+              <button type="button" className="panel-link" onClick={() => setActiveSection('board-exams')}>View board exam records <span aria-hidden="true">→</span></button>
+            </div>
+            {boardExam ? <dl className="board-exam-metrics">
+              {[
+                ['Total records', formatValue(boardExam.total)],
+                ['Passed', formatValue(boardExam.passed)],
+                ['Failed', formatValue(boardExam.failed)],
+                ['Pending', formatValue(boardExam.pending)],
+                ['Absent', formatValue(boardExam.absent)],
+                ['Passing rate', gradedExams > 0 ? `${formatValue(boardExam.passed / gradedExams * 100)}%` : 'No graded results'],
+              ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+            </dl> : <div className="managed-empty" role="status">{overviewLoading ? 'Loading board exam results…' : 'Board exam totals are unavailable.'}</div>}
+            <BoardExamPassingChart breakdown={boardExam?.passing_breakdown} loading={overviewLoading} />
+          </section>
           <section className="faculty-overview" aria-labelledby="faculty-overview-title">
             <h2 id="faculty-overview-title">Faculty overview</h2>
             <p>Current university-wide counts across all campuses.</p>

@@ -5,9 +5,10 @@ function board_exam_directory_scope(
     ?int $year,
     ?string $department = null,
     int $departmentId = 0,
-    int $programId = 0
+    int $programId = 0,
+    bool $passingOnly = true
 ): array {
-    $conditions = ["b.result = 'passed'"];
+    $conditions = $passingOnly ? ["b.result = 'passed'"] : [];
     $params = [];
     if ($department !== null) {
         $conditions[] = 'd.name = ?';
@@ -30,8 +31,8 @@ function board_exam_directory_scope(
           JOIN programs p ON p.id = b.program_id
           JOIN departments d ON d.id = p.department_id
           JOIN campuses c ON c.id = b.campus_id
-          JOIN kpi_requests r ON r.id = b.request_id
-          WHERE ' . implode(' AND ', $conditions),
+          JOIN kpi_requests r ON r.id = b.request_id'
+            . ($conditions ? ' WHERE ' . implode(' AND ', $conditions) : ''),
         $params,
     ];
 }

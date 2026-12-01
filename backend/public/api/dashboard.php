@@ -106,9 +106,39 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
     $facultyYearCondition = $selectedYear === null ? '' : ' AND q.year_completed=' . $selectedYear;
     $accreditationYearCondition = $selectedYear === null ? '' : ' AND (valid_from IS NULL OR valid_from<=make_date(' . $selectedYear . ',12,31)) AND (valid_until IS NULL OR valid_until>=make_date(' . $selectedYear . ',1,1))';
     $requestYearCondition = $selectedYear === null ? '' : " AND academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
+    [$boardScope, $boardParams] = board_exam_directory_scope($selectedYear, passingOnly: false);
+    $boardStatement = $pdo->prepare(
+        "SELECT CASE WHEN GROUPING(c.id) = 0 THEN 'all'
+                     WHEN GROUPING(d.id) = 0 THEN 'department'
+                     WHEN GROUPING(p.id) = 0 THEN 'program'
+                     ELSE 'summary' END AS breakdown_view,
+                COALESCE(c.name, d.name, p.name) AS label,
+                COUNT(*) AS total,
+                COUNT(*) FILTER (WHERE b.result = 'passed') AS passed,
+                COUNT(*) FILTER (WHERE b.result = 'failed') AS failed,
+                COUNT(*) FILTER (WHERE b.result = 'pending') AS pending,
+                COUNT(*) FILTER (WHERE b.result = 'absent') AS absent"
+        . $boardScope
+        . " GROUP BY GROUPING SETS ((), (c.id, c.name), (d.id, d.name), (p.id, p.name))
+            HAVING GROUPING(c.id, d.id, p.id) = 7 OR COUNT(*) FILTER (WHERE b.result = 'passed') > 0
+            ORDER BY passed DESC, label"
+    );
+    $boardStatement->execute($boardParams);
+    $passingBreakdown = ['all' => [], 'department' => [], 'program' => []];
+    foreach ($boardStatement as $group) {
+        if ($group['breakdown_view'] === 'summary') {
+            $boardOverview = array_map('intval', array_intersect_key($group, array_flip(['total', 'passed', 'failed', 'pending', 'absent'])));
+            continue;
+        }
+        $passingBreakdown[$group['breakdown_view']][] = [
+            'label' => $group['label'],
+            'passed' => (int) $group['passed'],
+        ];
+    }
+    $boardOverview['passing_breakdown'] = $passingBreakdown;
     $counts = [
         'faculty' => (int) $pdo->query('SELECT COUNT(DISTINCT f.id) FROM faculty f LEFT JOIN faculty_qualifications q ON q.faculty_id=f.id WHERE TRUE' . $facultyYearCondition)->fetchColumn(),
-        'board_exam_records' => count_board_exam_directory_records($pdo, $selectedYear),
+        'board_exam_records' => $boardOverview['passed'],
         'accredited_programs' => (int) $pdo->query("SELECT COUNT(DISTINCT (program_id, campus_id)) FROM program_accreditations WHERE status = 'current'" . $accreditationYearCondition)->fetchColumn(),
         'open_kpi_requests' => (int) $pdo->query("SELECT COUNT(*) FROM kpi_requests WHERE status = 'open'{$requestYearCondition}")->fetchColumn(),
         'programs' => (int) $pdo->query('SELECT COUNT(*) FROM programs')->fetchColumn(),
@@ -129,5 +159,5 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
          FROM faculty"
     )->fetch();
 
-    return ['counts' => $counts, 'scorecards' => $scorecards, 'faculty_overview' => array_map('intval', $facultyOverview)];
+    return ['counts' => $counts, 'scorecards' => $scorecards, 'faculty_overview' => array_map('intval', $facultyOverview), 'board_exam_overview' => $boardOverview];
 });

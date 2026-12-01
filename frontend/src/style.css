@@ -25,6 +25,25 @@
 @media(max-width:700px){.workspace-record-tools{flex-wrap:wrap}.panel-heading-actions{align-items:flex-end;flex-direction:column;gap:8px}}
 
 .faculty-overview { margin-top: 24px; }
+.board-exam-overview { min-height: 0; }
+.board-exam-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 16px; margin: 0; padding: 16px 21px; }
+.board-exam-metrics dt { color: #71696b; font-size: 12px; }
+.board-exam-metrics dd { margin: 4px 0 0; color: #453b3e; font-size: 18px; font-weight: 700; }
+.board-passing-chart { padding: 16px 21px; border-top: 1px solid #f0edec; }
+.board-passing-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
+.board-passing-heading h3 { margin: 0; font-size: 15px; }
+.board-passing-heading label { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.board-passing-heading select { padding: 6px 10px; border: 1px solid #e4d5d8; border-radius: 5px; background: #fff; color: inherit; }
+.board-passing-chart > p { margin: 0; font-size: 12px; }
+.board-passing-content { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); align-items: start; gap: 24px; }
+.board-passing-pie { width: 100%; max-width: 220px; aspect-ratio: 1; border-radius: 50%; justify-self: center; }
+.board-passing-legend { width: 100%; border-collapse: collapse; font-size: 12px; }
+.board-passing-legend th, .board-passing-legend td { padding: 6px; border-bottom: 1px solid #f0edec; text-align: right; }
+.board-passing-legend th:first-child { text-align: left; }
+.board-passing-legend tbody th { font-weight: 500; }
+.board-passing-legend tfoot { font-weight: 700; }
+.board-passing-swatch { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; }
+@media (max-width: 700px) { .board-passing-content { grid-template-columns: 1fr; } }
 .faculty-overview h2 { margin: 0; font-size: 19px; }
 .faculty-overview > p { margin: 5px 0 0; color: #71696b; font-size: 12px; }
 .faculty-overview h3 { margin: 0; padding: 14px 18px; font-size: 14px; }
