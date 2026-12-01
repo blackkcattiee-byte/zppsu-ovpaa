@@ -134,7 +134,12 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
         $programs = $pdo->prepare('SELECT COUNT(*) FROM programs p JOIN departments d ON d.id=p.department_id WHERE d.name=? AND p.board_exam=TRUE');
         $programs->execute([$department]);
         $requestYearCondition = $selectedYear === null ? '' : " AND academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
-        $openRequests = (int) $pdo->query("SELECT COUNT(*) FROM kpi_requests WHERE status='open'{$requestYearCondition}")->fetchColumn();
+        $openRequestCount = $pdo->prepare(
+            "SELECT COUNT(*) FROM kpi_requests r LEFT JOIN departments d ON d.id = r.department_id
+             WHERE r.status = 'open' AND (r.department_id IS NULL OR d.name = ?){$requestYearCondition}"
+        );
+        $openRequestCount->execute([$department]);
+        $openRequests = (int) $openRequestCount->fetchColumn();
         return ['counts' => [
             'board_exam_records' => $records,
             'passed' => count_board_exam_directory_records($pdo, $selectedYear, $department),

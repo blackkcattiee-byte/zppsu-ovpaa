@@ -29,7 +29,7 @@ const MODULES = {
   },
   'board-exams': {
     title: 'Board Exam Records', description: 'Review exam scores for students who passed and request records from the responsible department.',
-    fields: [['request_id','KPI assignment','select',true,'requests'],['program_id','Board exam program','select',true,'programs'],['campus_id','Campus','select',true,'campuses'],['student_name','Student name','text',true],['student_number','Student number','text'],['graduation_year','Year','select',true,'years'],['exam_date','Exam date','date'],['exam_batch','Exam batch','select',true,BOARD_EXAM_BATCHES],['first_time','First-time examinee','select',true,[['true','Yes'],['false','No']]],['percentile','Score (%)','number',true]],
+    fields: [['request_id','Board exam request','select',true,'requests'],['program_id','Board exam program','select',true,'programs'],['campus_id','Campus','select',true,'campuses'],['student_name','Student name','text',true],['student_number','Student number','text'],['graduation_year','Year','select',true,'years'],['exam_date','Exam date','date'],['exam_batch','Exam batch','select',true,BOARD_EXAM_BATCHES],['first_time','First-time examinee','select',true,[['true','Yes'],['false','No']]],['percentile','Score (%)','number',true]],
     columns: [['student_name','Student'],['department','Department'],['program','Program'],['campus','Campus'],['request_title','Request'],['graduation_year','Year'],['exam_batch','Batch'],['percentile','Score (%)']],
   },
   accreditation: {
@@ -38,7 +38,7 @@ const MODULES = {
     columns: [['program','Program'],['campus','Campus'],['accreditation_level','Level'],['status','Status'],['accrediting_body','Accrediting body'],['valid_until','Valid until']],
   },
   assignments: {
-    title: 'KPI Assignments', description: 'Request board exam records from CET or CTE by department, program, and year.',
+    title: 'Board Exam Requests', description: 'Request board exam records from CET or CTE by department, program, and year.',
     fields: [['department_id','Department','select',true,'boardDepartments'],['program_id','Program','select',true,'boardPrograms'],['academic_year','Year','select',true,'years'],['title','Request title','text',true],['exam_name','Board exam','text',true],['due_date','Due date','date'],['instructions','Instructions','textarea']],
     columns: [['title','Request'],['department','Department'],['program','Program'],['exam_name','Board exam'],['academic_year','Year'],['due_date','Due date'],['status','Status'],['records_entered','Records entered'],['instructions','Instructions']],
   },
@@ -131,7 +131,7 @@ function WorkspaceFields({ fields, data, section, form, setForm, fixedRequest = 
         value={value}
         onChange={onChange}
       >
-        <option value="">{waitingForDepartment ? 'Choose department first' : waitingForRequest ? 'Choose assignment first' : 'Select…'}</option>
+        <option value="">{waitingForDepartment ? 'Choose department first' : waitingForRequest ? 'Choose request first' : 'Select…'}</option>
         {fieldOptions(field, data, section, form).map(([optionValue, optionLabel]) => <option key={optionValue} value={optionValue}>{optionLabel}</option>)}
       </select> : type === 'textarea' ? <textarea
         name={name}
@@ -171,7 +171,7 @@ function SubmissionReviewDialog({ record, data, isCollege, onClose, onSave }) {
     if (!element.open) element.showModal();
   }, []);
 
-  const assignmentData = {
+  const requestData = {
     ...data,
     requests: [{ id: record.request_id, title: record.request_title, academic_year: record.request_year, program_id: record.request_program_id }],
   };
@@ -183,7 +183,7 @@ function SubmissionReviewDialog({ record, data, isCollege, onClose, onSave }) {
     ['Department', record.department],
     ['Program', record.program],
     ['Campus', record.campus],
-    ['Assignment', record.request_title],
+    ['Board exam request', record.request_title],
     ['Year', record.graduation_year],
     ['Exam date', record.exam_date],
     ['Exam batch', displayValue(record.exam_batch, 'exam_batch')],
@@ -251,7 +251,7 @@ function SubmissionReviewDialog({ record, data, isCollege, onClose, onSave }) {
     </div>)}
     {canCorrect && (correcting ? <form onSubmit={(event) => { event.preventDefault(); save('resubmit'); }}>
       <div className="workspace-fields">
-        <WorkspaceFields fields={MODULES['board-exams'].fields} data={assignmentData} section="board-exams" form={form} setForm={setForm} fixedRequest />
+        <WorkspaceFields fields={MODULES['board-exams'].fields} data={requestData} section="board-exams" form={form} setForm={setForm} fixedRequest />
       </div>
       <div className="submission-actions">
         <button type="submit" className="submit-button" disabled={saving}>{saving ? 'Submitting…' : 'Resubmit for review'}</button>
@@ -483,14 +483,23 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
     : 'Review student outcomes and request records from the responsible department.';
   const workspaceDescription = isBoardExam
     ? boardDescription + (reviewEnabled ? ' Reports and rankings count approved submissions and historical outcomes.' : '')
-    : config.description;
+    : section === 'assignments' && isCollege
+      ? 'Review the board exam requests assigned to your college.'
+      : config.description;
   return <div className="module-placeholder workspace-page">
+    {(isBoardExam || section === 'assignments') && <nav className="board-exam-section-nav" aria-label="Board exam workspace">
+      {['board-exams', 'assignments'].map((item) => <button
+        key={item}
+        type="button"
+        className="outline-button"
+        aria-current={section === item ? 'page' : undefined}
+        onClick={() => onNavigate(item)}
+      >{MODULES[item].title}</button>)}
+    </nav>}
     <div className="workspace-intro"><span className="panel-kicker">{section === 'board-exams' ? isCollege ? `${collegeCode} DATA ENTRY` : 'BOARD EXAM RECORDS' : isIqa ? 'IQA WORKSPACE' : isCollege ? `${collegeCode} WORKSPACE` : 'VPAA WORKSPACE'}</span><h2>{config.title}</h2><p>{workspaceDescription}</p><div className="workspace-record-tools"><span className="record-count">{loading ? 'Loading…' : loadError ? 'Unavailable' : `${recordCount} record${recordCount === 1 ? '' : 's'}${pageYear ? ` for ${pageYear}` : ''}`}</span>{section === 'ai-support' && <YearSelect selectedYear={pageYear} onChange={setPageYearOverride} />}</div></div>
     {loadError && <div className="dashboard-error load-error" role="alert"><span>{loadError}</span><button type="button" className="outline-button" onClick={() => setRefresh((value) => value + 1)}>Try again</button></div>}
     {error && <div className="dashboard-error" role="alert">{error}</div>}
-    {section === 'board-exams' && isVpaa && <div className="board-request-action"><div><strong>Need records from a department?</strong><p>Send a scoped request to CET or CTE for a program and year.</p></div><button type="button" className="submit-button" onClick={() => onNavigate('assignments')}>Request Record <span aria-hidden="true">→</span></button></div>}
-    {section === 'assignments' && isCollege && <div className="board-request-action"><div><strong>Submit board exam outcomes</strong><p>Open the Board Exam Records page and select an open assignment.</p></div><button type="button" className="outline-button" onClick={() => onNavigate('board-exams')}>Open board exam entry</button></div>}
-    {section === 'board-exams' && isCollege && !loading && !loadError && !data.requests?.length && <div className="board-request-action"><div><strong>No open assignments for these filters</strong><p>Clear the year or program filter, or check your KPI assignments.</p></div><button type="button" className="outline-button" onClick={() => onNavigate('assignments')}>View KPI assignments</button></div>}
+    {isBoardExam && isCollege && !loading && !loadError && !data.requests?.length && <div className="board-request-action"><div><strong>No open board exam requests for these filters</strong><p>Clear the year or program filter, or review your college's requests.</p></div><button type="button" className="outline-button" onClick={() => onNavigate('assignments')}>View board exam requests</button></div>}
     {config.fields && !loadError && (section !== 'board-exams' || !!data.requests?.length) && (section !== 'accreditation' || isIqa) && (section !== 'faculty' || isIqa) && (section !== 'board-exams' || isCollege) && (section !== 'assignments' || isVpaa) && <form className="workspace-form" onSubmit={section === 'faculty' ? saveFaculty : save}><div className="workspace-form-heading"><strong>{section === 'board-exams' ? 'Enter board exam outcomes' : section === 'assignments' ? 'Request board exam records' : editingFaculty ? 'Update faculty record' : 'Add a record'}</strong><span>Required fields are marked with *.</span></div><div className="workspace-fields">
       <WorkspaceFields fields={config.fields} data={data} section={section} form={form} setForm={setForm} />
       {section === 'faculty' && <fieldset className="faculty-study-fields">
@@ -551,7 +560,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
       </div>}
       <section className="managed-scorecards workspace-table">
         <div className="managed-heading">
-          <strong>{section === 'audit' ? 'Recent activity' : section === 'reports' ? 'Program performance' : isBoardExam ? 'Student outcomes' : 'Current records'}</strong>
+          <strong>{section === 'audit' ? 'Recent activity' : section === 'reports' ? 'Program performance' : isBoardExam ? 'Student outcomes' : section === 'assignments' ? 'Requests' : 'Current records'}</strong>
           {isBoardExam && <div className="board-exam-batches" role="group" aria-label="Exam batch">
             {batchOptions.map(([batch, label]) => <button key={batch || 'unassigned'} type="button" className="outline-button" aria-pressed={activeBatch === batch} onClick={() => { setBoardExamBatch(batch); setShowAllRecords(false); }}>{label}</button>)}
           </div>}
@@ -560,7 +569,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
           {!isBoardExam && !isAccreditationReview && <YearSelect selectedYear={pageYear} onChange={setPageYearOverride} />}
         </div>
         {loading ? <div className="managed-empty">Loading records…</div> : loadError ? null : tableItems.length === 0 ? <div className="managed-empty">
-          {isBoardExam ? 'No student outcomes match the current filters.' : isAccreditationReview ? 'No accreditation records match these search and filter settings.' : 'No records found.'}
+          {isBoardExam ? 'No student outcomes match the current filters.' : isAccreditationReview ? 'No accreditation records match these search and filter settings.' : section === 'assignments' ? 'No board exam requests for these filters.' : 'No records found.'}
         </div> : <div className="scorecard-table-wrap"><table className="scorecard-table">
           <thead><tr>
             {tableColumns.map(([key, label]) => <th key={key}>{label.toUpperCase()}</th>)}

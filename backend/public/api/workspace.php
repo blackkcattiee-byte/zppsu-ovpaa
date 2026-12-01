@@ -181,7 +181,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 $missingAccreditation = (int) $pdo->query($missingAccreditationSql)->fetchColumn();
                 return ['drafts' => [
                     ['title' => 'Faculty qualification coverage', 'finding' => $facultyCount === 0 ? 'No faculty profiles are recorded yet.' : ($selectedYear === null ? "{$unqualified} of {$facultyCount} faculty profiles have no qualification record." : "{$unqualified} of {$facultyCount} faculty profiles have no qualification completed in {$selectedYear}."), 'action' => 'Review faculty qualification records before using this measure in planning.'],
-                    ['title' => 'KPI submission follow-up', 'finding' => "{$openRequests} KPI requests are currently open.", 'action' => 'Review requests and contact units with missing board exam submissions.'],
+                    ['title' => 'Board exam submission follow-up', 'finding' => "{$openRequests} board exam requests are currently open.", 'action' => 'Review requests and contact units with missing board exam submissions.'],
                     ['title' => 'Accreditation coverage', 'finding' => "{$missingAccreditation} offered program and campus combinations have no current accreditation record.", 'action' => 'Confirm the IQA record and evidence for each listed program before reporting.'],
                 ], 'notice' => 'These draft observations come from predefined checks on current records. Verify the source records before acting.' ];
             default:

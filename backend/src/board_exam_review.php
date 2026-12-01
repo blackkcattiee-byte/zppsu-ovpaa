@@ -100,7 +100,7 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
             throw new BoardExamReviewConflict('This returned submission is no longer available for correction. Reload the records.');
         }
         if ((int) $savedRequest !== $requestId) {
-            throw new InvalidArgumentException('Use the original KPI assignment when correcting a submission.');
+            throw new InvalidArgumentException('Use the original board exam request when correcting a submission.');
         }
     }
 

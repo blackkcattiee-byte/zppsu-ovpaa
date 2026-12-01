@@ -1,3 +1,21 @@
+.board-exam-section-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.board-exam-section-nav .outline-button {
+  min-height: 38px;
+  padding: 7px 13px;
+}
+
+.board-exam-section-nav [aria-current="page"] {
+  border-color: var(--maroon);
+  background: var(--maroon);
+  color: #fff;
+}
+
 .board-exam-tools.with-review-status {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
