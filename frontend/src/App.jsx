@@ -499,7 +499,6 @@ export default function App() {
             <div className="overview-bottom">
               {[
                 ['Faculty appointments', [['regular', 'Regular faculty'], ['visiting', 'Visiting lecturers']]],
-                ['Graduate studies in progress', [['masters', 'Master’s'], ['doctorate', 'Doctoral'], ['post_doctorate', 'Postdoctoral']]],
                 ['Qualifications completed', [['masters', 'Master’s'], ['doctorate', 'Doctoral'], ['post_doctorate', 'Postdoctoral']]],
               ].map(([title, metrics]) => <section className="system-pulse" key={title}>
                 <h3>{title}</h3>
