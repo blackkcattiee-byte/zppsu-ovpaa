@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PROGRAM_CATALOG } from './programCatalog';
+import PortalIcon from './PortalIcon.jsx';
 import './submission-review.css';
 
 const WORKSPACE_API_BASE = import.meta.env.PROD ? '' : (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
@@ -47,7 +48,7 @@ const MODULES = {
     fields: [['display_name','Name','text',true],['email','Email','email',true],['password','Temporary password','password',true],['role','Role','select',true,'roles']],
     columns: [['display_name','Name'],['email','Email'],['role','Role'],['active','Active'],['created_at','Created']],
   },
-  reports: { title: 'Reports', description: 'Passing rates by program and campus for approved submissions and historical results.', columns: [['program','Program'],['campus','Campus'],['total_examinees','Examinees'],['passed','Passed'],['failed','Failed'],['passing_rate','Passing rate']] },
+  reports: { title: 'Board Exam Performance', description: 'Passing rates by program and campus for approved submissions and historical results.', columns: [['program','Program'],['campus','Campus'],['total_examinees','Examinees'],['passed','Passed'],['failed','Failed'],['passing_rate','Passing rate']] },
   audit: { title: 'Audit Logs', description: 'Recent account and records activity. The latest 200 events are shown.', columns: [['created_at','Time'],['display_name','Account'],['action','Action'],['entity','Record type'],['entity_id','Record ID'],['details','Details']] },
   'ai-support': { title: 'Rule-based Decision Support', description: 'Predefined checks flag issues in the current records for staff to verify.' },
 };
@@ -101,6 +102,24 @@ const facultyStudyLevels = [
 function attainmentLabels(levels = '') {
   const labels = { masters: 'Master’s', doctorate: 'Doctoral', post_doctorate: 'Postdoctoral', bachelors: 'Bachelor’s', other: 'Other' };
   return String(levels).split(',').filter(Boolean).map((level) => labels[level] || level);
+}
+
+function PassingRateChart({ items }) {
+  const graded = items.filter(({ passing_rate }) => passing_rate != null);
+
+  return <section className="passing-rate-chart" aria-labelledby="passing-rate-title">
+    <div className="passing-rate-heading">
+      <h3 id="passing-rate-title">Board exam passing rates</h3>
+      <p>Passing rates are based on examinees with a passed or failed result.</p>
+    </div>
+    {graded.length ? <ul className="passing-rate-grid">
+      {graded.map(({ id, program, campus, passing_rate: rate }) => <li key={id ?? JSON.stringify([program, campus])}>
+        <div className="passing-rate-label"><strong>{program}</strong><span>{campus}</span></div>
+        <span className="passing-rate-value">{Number(rate).toLocaleString(undefined, { maximumFractionDigits: 1 })}%</span>
+        <div className="passing-rate-track" aria-hidden="true"><span style={{ width: `${rate}%` }} /></div>
+      </li>)}
+    </ul> : <p className="passing-rate-empty" role="status">No graded results for this reporting period.</p>}
+  </section>;
 }
 
 function WorkspaceFields({ fields, data, section, form, setForm, fixedRequest = false }) {
@@ -461,7 +480,6 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
       && (!programFilter || faculty.program === programFilter)
       && (!campusFilter || String(faculty.campus_id) === campusFilter);
   }) : [];
-  const recordCount = section === 'faculty' ? filteredFaculty.length : items.length;
   const formConfig = editingFaculty ? { ...form, id: selectedFaculty?.id } : form;
   const saveFaculty = async (event) => {
     event.preventDefault(); setSaving(true); setError(''); setMessage('');
@@ -503,7 +521,15 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
         onClick={() => onNavigate(item)}
       >{MODULES[item].title}</button>)}
     </nav>}
-    <div className="workspace-intro"><span className="panel-kicker">{section === 'board-exams' ? isCollege ? `${collegeCode} DATA ENTRY` : 'BOARD EXAM RECORDS' : isIqa ? 'IQA WORKSPACE' : isCollege ? `${collegeCode} WORKSPACE` : 'VPAA WORKSPACE'}</span><h2>{config.title}</h2><p>{workspaceDescription}</p><div className="workspace-record-tools"><span className="record-count">{loading ? 'Loading…' : loadError ? 'Unavailable' : `${recordCount} record${recordCount === 1 ? '' : 's'}${pageYear ? ` for ${pageYear}` : ''}`}</span>{section === 'ai-support' && <YearSelect selectedYear={pageYear} onChange={setPageYearOverride} />}</div></div>
+    <header className="workspace-intro">
+      <span className="workspace-intro-icon"><PortalIcon name={section} /></span>
+      <div>
+        <h2>{config.title}</h2>
+        <p>{workspaceDescription}</p>
+        {section === 'ai-support' && <div className="workspace-record-tools"><YearSelect selectedYear={pageYear} onChange={setPageYearOverride} /></div>}
+        {section === 'faculty' && <div className="workspace-record-tools"><span className="record-count">{loading ? 'Loading…' : loadError ? 'Unavailable' : `${filteredFaculty.length} record${filteredFaculty.length === 1 ? '' : 's'}${pageYear ? ` for ${pageYear}` : ''}`}</span></div>}
+      </div>
+    </header>
     {loadError && <div className="dashboard-error load-error" role="alert"><span>{loadError}</span><button type="button" className="outline-button" onClick={() => setRefresh((value) => value + 1)}>Try again</button></div>}
     {error && <div className="dashboard-error" role="alert">{error}</div>}
     {isBoardExam && isCollege && !loading && !loadError && !data.requests?.length && <div className="board-request-action"><div><strong>No open board exam requests for these filters</strong><p>Clear the year or program filter, or review your college's requests.</p></div><button type="button" className="outline-button" onClick={() => onNavigate('assignments')}>View board exam requests</button></div>}
@@ -583,11 +609,12 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
           {!loading && !loadError && limitRecords && tableItems.length > 10 && <button type="button" className="outline-button" onClick={() => setShowAllRecords((showing) => !showing)}>{showAllRecords ? 'Show less' : `See more (${tableItems.length - visibleItems.length} remaining)`}</button>}
           {!isBoardExam && !isAccreditationReview && <YearSelect selectedYear={pageYear} onChange={setPageYearOverride} />}
         </div>
-        {loading ? <div className="managed-empty">Loading records…</div> : loadError ? null : tableItems.length === 0 ? <div className="managed-empty">
+        {section === 'reports' && !isIqa && !loading && !loadError && <PassingRateChart items={tableItems} />}
+        {loading ? <div className="managed-empty" role="status">Loading records…</div> : loadError ? null : tableItems.length === 0 ? <div className="managed-empty">
           {isBoardExam ? 'No student outcomes match the current filters.' : isAccreditationReview ? 'No accreditation records match these search and filter settings.' : section === 'assignments' ? 'No board exam requests for these filters.' : 'No records found.'}
-        </div> : <div className="scorecard-table-wrap"><table className="scorecard-table">
+        </div> : <div className="scorecard-table-wrap" role="region" aria-label={config.title + " table"} tabIndex={0}><table className="scorecard-table">
           <thead><tr>
-            {tableColumns.map(([key, label]) => <th key={key}>{label.toUpperCase()}</th>)}
+            {tableColumns.map(([key, label]) => <th scope="col" key={key}>{label.toUpperCase()}</th>)}
           </tr></thead>
           <tbody>{visibleItems.map((item) => <tr key={item.id ?? JSON.stringify([item.program, item.campus])}>
             {tableColumns.map(([key]) => key === 'review_status' ? <td key={key} className="submission-review-cell">
