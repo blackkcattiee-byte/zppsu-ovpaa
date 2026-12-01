@@ -22,6 +22,7 @@ $isIqaAccount = ($user['role'] ?? '') === 'iqa';
 $departmentName = in_array(($user['role'] ?? ''), ['cte_dean', 'cte_chair'], true) ? 'College of Teacher Education' : 'College of Engineering and Technology';
 $yearValue = trim((string) ($_GET['year'] ?? ''));
 $selectedYear = $yearValue !== '' && ctype_digit($yearValue) && (int) $yearValue >= 1900 && (int) $yearValue <= 2200 ? (int) $yearValue : null;
+$departmentId = filter_input(INPUT_GET, 'department_id', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if ($isDepartmentAccount || $isIqaAccount) {
@@ -75,7 +76,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
     exit;
 }
 
-respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $selectedYear): array {
+respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $selectedYear, $departmentId): array {
     $pdo = db();
     if ($isDepartmentAccount) {
         $department = $departmentName;
@@ -94,6 +95,13 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
             'programs' => (int) $programs->fetchColumn(),
         ], 'scorecards' => []];
     }
+    $facultyEducation = $pdo->query(
+        "SELECT COUNT(DISTINCT f.id) FILTER (WHERE q.degree_level = 'masters') AS masters,
+                COUNT(DISTINCT f.id) FILTER (WHERE q.degree_level = 'doctorate') AS doctorate,
+                COUNT(DISTINCT f.id) FILTER (WHERE q.degree_level = 'post_doctorate') AS post_doctorate
+         FROM faculty f LEFT JOIN faculty_qualifications q ON q.faculty_id = f.id"
+    )->fetch();
+    $facultyEducation = array_map('intval', $facultyEducation ?: []);
     if ($isIqaAccount) {
         $facultyYearCondition = $selectedYear === null ? '' : ' AND q.year_completed=' . $selectedYear;
         $accreditationYearCondition = $selectedYear === null ? '' : ' AND (valid_from IS NULL OR valid_from<=make_date(' . $selectedYear . ',12,31)) AND (valid_until IS NULL OR valid_until>=make_date(' . $selectedYear . ',1,1))';
@@ -101,12 +109,11 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
             'faculty' => (int) $pdo->query('SELECT COUNT(DISTINCT f.id) FROM faculty f LEFT JOIN faculty_qualifications q ON q.faculty_id=f.id WHERE TRUE' . $facultyYearCondition)->fetchColumn(),
             'accredited_programs' => (int) $pdo->query("SELECT COUNT(DISTINCT (program_id, campus_id)) FROM program_accreditations WHERE status = 'current'" . $accreditationYearCondition)->fetchColumn(),
             'programs' => (int) $pdo->query('SELECT COUNT(*) FROM programs')->fetchColumn(),
-        ], 'scorecards' => []];
+        ], 'faculty_education' => $facultyEducation, 'scorecards' => []];
     }
     $facultyYearCondition = $selectedYear === null ? '' : ' AND q.year_completed=' . $selectedYear;
-    $accreditationYearCondition = $selectedYear === null ? '' : ' AND (valid_from IS NULL OR valid_from<=make_date(' . $selectedYear . ',12,31)) AND (valid_until IS NULL OR valid_until>=make_date(' . $selectedYear . ',1,1))';
     $requestYearCondition = $selectedYear === null ? '' : " AND academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
-    [$boardScope, $boardParams] = board_exam_directory_scope($selectedYear, passingOnly: false);
+    [$boardScope, $boardParams] = board_exam_directory_scope($selectedYear, departmentId: $departmentId, passingOnly: false);
     $boardStatement = $pdo->prepare(
         "SELECT CASE WHEN GROUPING(c.id) = 0 THEN 'all'
                      WHEN GROUPING(d.id) = 0 THEN 'department'
@@ -136,12 +143,51 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
         ];
     }
     $boardOverview['passing_breakdown'] = $passingBreakdown;
+    $departments = $pdo->query('SELECT id, name FROM departments ORDER BY name')->fetchAll();
+    $portfolioParams = $departmentId > 0 ? [$departmentId] : [];
+    $programScope = $departmentId > 0 ? ' WHERE p.department_id = ?' : '';
+    $programCount = $pdo->prepare('SELECT COUNT(*) FROM programs p' . $programScope);
+    $programCount->execute($portfolioParams);
+    $accreditationDate = $selectedYear === null ? 'CURRENT_DATE' : "make_date({$selectedYear}, 12, 31)";
+    $accreditationPortfolio = $pdo->prepare(
+        "SELECT p.id AS program_id, c.id AS campus_id, p.name AS program,
+                CASE WHEN c.campus_type = 'main' THEN d.name ELSE c.name END AS academic_unit,
+                CASE WHEN a.status IS NULL THEN 'No accreditation recorded'
+                     WHEN a.status = 'expired' OR a.valid_until < {$accreditationDate} THEN 'Expired'
+                     WHEN a.status = 'candidate' THEN 'Under review'
+                     WHEN a.status = 'planned' THEN 'Planned'
+                     ELSE 'Current' END AS status
+         FROM program_campuses pc
+         JOIN programs p ON p.id = pc.program_id
+         JOIN departments d ON d.id = p.department_id
+         JOIN campuses c ON c.id = pc.campus_id
+         LEFT JOIN LATERAL (
+             SELECT status, valid_until
+             FROM program_accreditations
+             WHERE program_id = p.id AND campus_id = c.id
+               AND (valid_from IS NULL OR valid_from <= {$accreditationDate})
+             ORDER BY (status = 'current' AND (valid_until IS NULL OR valid_until >= {$accreditationDate})) DESC,
+                      valid_from DESC NULLS LAST, updated_at DESC, id DESC
+             LIMIT 1
+         ) a ON TRUE"
+        . $programScope . ' ORDER BY p.name, academic_unit, c.id'
+    );
+    $accreditationPortfolio->execute($portfolioParams);
+    $accreditationAttention = [];
+    $currentAccreditations = 0;
+    foreach ($accreditationPortfolio as $offering) {
+        if ($offering['status'] === 'Current') {
+            $currentAccreditations++;
+        } else {
+            $accreditationAttention[] = $offering;
+        }
+    }
     $counts = [
         'faculty' => (int) $pdo->query('SELECT COUNT(DISTINCT f.id) FROM faculty f LEFT JOIN faculty_qualifications q ON q.faculty_id=f.id WHERE TRUE' . $facultyYearCondition)->fetchColumn(),
         'board_exam_records' => $boardOverview['passed'],
-        'accredited_programs' => (int) $pdo->query("SELECT COUNT(DISTINCT (program_id, campus_id)) FROM program_accreditations WHERE status = 'current'" . $accreditationYearCondition)->fetchColumn(),
+        'accredited_programs' => $currentAccreditations,
         'open_kpi_requests' => (int) $pdo->query("SELECT COUNT(*) FROM kpi_requests WHERE status = 'open'{$requestYearCondition}")->fetchColumn(),
-        'programs' => (int) $pdo->query('SELECT COUNT(*) FROM programs')->fetchColumn(),
+        'programs' => (int) $programCount->fetchColumn(),
     ];
     $scorecardYearCondition = $selectedYear === null ? '' : " AND academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
     $scorecards = $pdo->query(
@@ -159,5 +205,13 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
          FROM faculty"
     )->fetch();
 
-    return ['counts' => $counts, 'scorecards' => $scorecards, 'faculty_overview' => array_map('intval', $facultyOverview), 'board_exam_overview' => $boardOverview];
+    return [
+        'counts' => $counts,
+        'scorecards' => $scorecards,
+        'faculty_overview' => array_map('intval', $facultyOverview),
+        'faculty_education' => $facultyEducation,
+        'board_exam_overview' => $boardOverview,
+        'departments' => $departments,
+        'accreditation_attention' => $accreditationAttention,
+    ];
 });

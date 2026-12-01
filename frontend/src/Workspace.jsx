@@ -6,8 +6,8 @@ const WORKSPACE_API = `${WORKSPACE_API_BASE}/api/workspace.php`;
 const BOARD_EXAM_BATCHES = [['1', '1st Batch'], ['2', '2nd Batch']];
 const YEAR_OPTIONS = Array.from({ length: Math.max(1, new Date().getFullYear() - 1999) }, (_, index) => 2000 + index);
 
-export function YearSelect({ selectedYear, onChange }) {
-  return <label className="year-filter"><span>Year</span><select aria-label="Filter records by year" value={selectedYear} onChange={(event) => onChange(event.target.value)}><option value="">All years</option>{YEAR_OPTIONS.map((year) => <option key={year} value={year}>{year}</option>)}</select></label>;
+export function YearSelect({ selectedYear, onChange, label = 'Year' }) {
+  return <label className="year-filter"><span>{label}</span><select value={selectedYear} onChange={(event) => onChange(event.target.value)}><option value="">All years</option>{YEAR_OPTIONS.map((year) => <option key={year} value={year}>{year}</option>)}</select></label>;
 }
 
 const MODULES = {
@@ -118,7 +118,7 @@ function RankingTable({ title, kind, rows, selected, onSelect, expanded, onExpan
   </section>;
 }
 
-export default function Workspace({ section, isCollege = false, isIqa = false, collegeCode = 'CET', selectedYear = '', onYearChange = () => {}, onNavigate = () => {} }) {
+export default function Workspace({ section, isCollege = false, isIqa = false, collegeCode = 'CET', selectedYear = '', selectedDepartment = '', onYearChange = () => {}, onNavigate = () => {} }) {
   const config = isIqa && section === 'reports' ? {
     title: 'Program Accreditation Report',
     description: 'Review accreditation level, status, and validity for university programs at each campus.',
@@ -136,7 +136,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const [departmentFilter, setDepartmentFilter] = useState('');
   const [programFilter, setProgramFilter] = useState('');
   const [campusFilter, setCampusFilter] = useState('');
-  const [boardDepartmentFilter, setBoardDepartmentFilter] = useState('');
+  const [boardDepartmentFilter, setBoardDepartmentFilter] = useState(selectedDepartment);
   const [boardProgramFilter, setBoardProgramFilter] = useState('');
   const [boardExamBatch, setBoardExamBatch] = useState('1');
   const [showAllRecords, setShowAllRecords] = useState(false);
@@ -251,7 +251,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const ownDepartmentName = collegeCode === 'CTE' ? 'College of Teacher Education' : 'College of Engineering and Technology';
-  const boardDepartments = (data.lookups?.departments || []).filter((department) => ['College of Engineering and Technology', 'College of Teacher Education'].includes(department.name) && (!isCollege || department.name === ownDepartmentName));
+  const boardDepartments = (data.lookups?.departments || []).filter((department) => !isCollege || department.name === ownDepartmentName);
   const boardPrograms = (data.lookups?.programs || []).filter((program) => (program.board_exam === true || program.board_exam === 't' || program.board_exam === 1) && (!boardDepartmentFilter || String(program.department_id) === boardDepartmentFilter));
   const workspaceDescription = section === 'board-exams' && isCollege
     ? `Enter exam scores as percentages for students who passed in ${collegeCode} programs requested by VPAA. Students who failed are not included in the directory.`
