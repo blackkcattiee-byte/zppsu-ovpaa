@@ -6,6 +6,6 @@ respond(function () {
     db()->query('SELECT review_status, review_version FROM board_exam_records LIMIT 0');
     return [
         'status' => 'ok',
-        'features' => ['board_exam_review', 'kpi_scorecard_edit'],
+        'features' => ['board_exam_review', 'kpi_scorecard_edit', 'kpi_scorecard_choices'],
     ];
 });

@@ -188,6 +188,8 @@
 }
 .scorecard-management-intro h2 { margin: 0 0 5px; font-size: 25px; }
 .scorecard-management-intro p { margin: 0; color: #71696b; font-size: 12px; }
+.scorecard-choice { display: grid; align-content: start; gap: 6px; min-width: 0; }
+.scorecard-choice > label { color: #756b6e; font-size: .875rem; font-weight: 700; }
 .scorecard-editor h3 { margin: 0; font-size: 14px; }
 .scorecard-editor .dashboard-error { margin: 12px 0 0; }
 .performance-panel .scorecard-editor { margin: 14px; box-shadow: none; }

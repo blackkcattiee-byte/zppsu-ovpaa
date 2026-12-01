@@ -247,6 +247,12 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
          FROM institutional_scorecards WHERE active = TRUE{$scorecardYearCondition}
          ORDER BY strategic_area, indicator, academic_year DESC"
     )->fetchAll();
+    // Keep prior years' choices available when the scorecard list is filtered.
+    $scorecardOptions = $selectedYear === null ? null : $pdo->query(
+        'SELECT DISTINCT indicator, strategic_area, academic_year, unit
+         FROM institutional_scorecards WHERE active = TRUE
+         ORDER BY indicator, strategic_area, academic_year DESC, unit'
+    )->fetchAll();
 
     $facultyOverview = $pdo->query(
         "SELECT COUNT(*) FILTER (WHERE appointment_type = 'regular') AS regular,
@@ -260,6 +266,7 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
     return [
         'counts' => $counts,
         'scorecards' => $scorecards,
+        'scorecard_options' => $scorecardOptions,
         'faculty_overview' => array_map('intval', $facultyOverview),
         'faculty_education' => $facultyEducation,
         'board_exam_overview' => $boardOverview,

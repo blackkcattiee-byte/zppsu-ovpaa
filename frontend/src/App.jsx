@@ -384,6 +384,7 @@ export default function App() {
       key={editingMeasure.id ?? 'new'}
       api={DASHBOARD_API}
       measure={editingMeasure}
+      records={overview?.scorecard_options ?? scorecards}
       selectedYear={overviewYear}
       onCancel={() => setEditingMeasure(null)}
       onSaved={handleMeasureSaved}
