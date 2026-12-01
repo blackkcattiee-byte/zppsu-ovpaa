@@ -280,6 +280,7 @@ export default function App() {
     const departments = overview?.departments ?? [];
     const boardExam = overviewLoading || overviewError ? null : overview?.board_exam_overview;
     const gradedExams = boardExam ? boardExam.passed + boardExam.failed : 0;
+    const passingRate = gradedExams > 0 ? `${formatValue(boardExam.passed / gradedExams * 100)}%` : 'No graded results';
     const scorecards = overview?.scorecards || [];
     const dashboardScorecards = showAllDashboardScorecards ? scorecards : scorecards.slice(0, 10);
     const latestMeasures = new Map();
@@ -290,6 +291,30 @@ export default function App() {
     const priorities = [...latestMeasures.values()].filter((item) => item.actual_value !== null && Number(item.actual_value) < Number(item.target_value));
     const onTrack = [...latestMeasures.values()].filter((item) => item.actual_value !== null && Number(item.actual_value) >= Number(item.target_value)).length;
     const openScorecards = () => { setScorecardsYear(dashboardYear); setActiveSection('scorecards'); };
+    const overviewReady = !!overview && !overviewLoading && !overviewError;
+    const metricCount = (value) => overviewReady && value != null ? formatValue(value) : '—';
+    const facultyTotal = facultyOverview?.regular != null && facultyOverview.visiting != null
+      ? facultyOverview.regular + facultyOverview.visiting
+      : dashboardYear ? null : counts.faculty;
+    const summaryGroups = [
+      { title: 'Academic records', target: 'faculty-overview-title', metrics: [
+        ['Academic programs', metricCount(counts.programs)],
+        ['University-wide faculty records', metricCount(facultyTotal)],
+      ] },
+      { title: 'Board exams', target: 'board-exam-overview-title', metrics: [
+        ['Students who passed', metricCount(boardExam?.passed)],
+        ['Passing rate', boardExam ? passingRate : '—'],
+      ] },
+      { title: 'Accreditation', target: 'accreditation-attention-title', metrics: [
+        ['Current program accreditations', metricCount(counts.accredited_programs)],
+        ['Offerings requiring attention', metricCount(accreditationAttention?.length)],
+      ] },
+      { title: 'Institutional KPIs', target: 'institutional-performance-title', metrics: [
+        ['KPIs on track', overviewReady ? `${onTrack} / ${latestMeasures.size}` : '—'],
+        ['KPIs below target', metricCount(priorities.length)],
+        ['Open KPI assignments', metricCount(counts.open_kpi_requests)],
+      ] },
+    ];
     return <main className="portal-layout">
       <aside className="portal-sidebar">
         <div className="sidebar-brand"><img src="/zppsu-logo.png" alt="" /><div><strong>ZPPSU</strong><span>{iqaAccount ? 'IQA PORTAL' : collegeAccount ? `${collegeCode} PORTAL` : 'VPAA PORTAL'}</span></div></div>
@@ -325,7 +350,7 @@ export default function App() {
           </section>
         </div> : currentSection === 'dashboard' ? <div className="dashboard-content">
           <div className="overview-heading performance-heading">
-            <div><h2>Academic performance</h2><p>Program quality, student outcomes, and measures that need review.</p></div>
+            <div><h2>Institutional overview</h2><p>Academic records, board exam results, accreditation, and KPI performance.</p></div>
             <span className="reporting-year">Reporting year <strong>{dashboardYear || 'All years'}</strong></span>
           </div>
           <form className="dashboard-filters" onSubmit={(event) => {
@@ -341,51 +366,15 @@ export default function App() {
             <button type="submit" className="submit-button">Apply filters</button>
           </form>
           {overviewError && <div className="dashboard-error" role="alert">{overviewError}</div>}
-          <dl className="performance-summary">
-            <div><dt>Academic programs</dt><dd>{overviewLoading || overviewError ? '—' : formatValue(counts.programs ?? 0)}</dd><small>{departments.find((department) => String(department.id) === dashboardDepartment)?.name || 'All academic units'}</small></div>
-            <div><dt>KPIs on track</dt><dd>{overviewLoading || overviewError ? '—' : `${onTrack} / ${latestMeasures.size}`}</dd><small>Latest university-wide result per measure</small></div>
-            <div><dt>Requires attention</dt><dd>{overviewLoading || overviewError ? '—' : formatValue(priorities.length)}</dd><small>University-wide measures below target</small></div>
-          </dl>
-          <div className="summary-grid">
-            <article className="summary-card"><div className="summary-top"><span>Faculty records</span><span className="summary-icon gold">♟</span></div><strong>{overviewLoading ? '—' : formatValue(counts.faculty || 0)}</strong><small>University faculty profiles</small></article>
-            <article className="summary-card"><div className="summary-top"><span>Board exam records</span><span className="summary-icon blush">▣</span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.board_exam_records || 0)}</strong><small>Passing records in the Board Exam directory</small></article>
-            <article className="summary-card"><div className="summary-top"><span>Current accreditations</span><span className="summary-icon lavender">✿</span></div><strong>{overviewLoading ? '—' : formatValue(counts.accredited_programs || 0)}</strong><small>Program and campus combinations</small></article>
-            <article className="summary-card"><div className="summary-top"><span>Open KPI assignments</span><span className="summary-icon green">◯</span></div><strong>{overviewLoading ? '—' : formatValue(counts.open_kpi_requests || 0)}</strong><small>Requests awaiting submissions</small></article>
-          </div>
-          <div className="performance-grid">
-          <section className="scorecard-panel performance-panel">
-            <div className="panel-heading"><div><h2>Target vs. actual performance</h2><p>University-wide institutional scorecard</p></div><div className="panel-heading-actions">{!overviewLoading && !overviewError && dashboardScorecards.length < scorecards.length && <button type="button" className="outline-button" onClick={() => setShowAllDashboardScorecards(true)}>See more ({scorecards.length - dashboardScorecards.length} remaining)</button>}<button type="button" className="panel-link" onClick={openScorecards}>View full scorecard <span>→</span></button></div></div>
-            {overviewLoading ? <div className="empty-scorecard">Loading institutional scorecard…</div> : overviewError ? <div className="managed-empty">The scorecard is unavailable.</div> : scorecards.length === 0 ? <div className="empty-scorecard"><span className="empty-mark">◎</span><strong>No scorecard measures yet</strong><p>Institutional targets and actual results will appear here once KPI scorecard data is entered.</p><button type="button" className="outline-button" onClick={openScorecards}>Open KPI scorecards</button></div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>TARGET</th><th>ACTUAL</th><th>PROGRESS TO TARGET</th></tr></thead><tbody>{dashboardScorecards.map((item) => {
-              const target = Number(item.target_value);
-              const actual = item.actual_value === null ? null : Number(item.actual_value);
-              const met = actual !== null && actual >= target;
-              const progress = actual === null ? 0 : met ? 100 : (actual / target) * 100;
-              return <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area} · {item.academic_year}</small></td><td>{formatValue(target)} {item.unit}</td><td>{actual === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(actual)} ${item.unit}`}</td><td><div className="progress-cell"><div className="progress-track"><span style={{ width: `${progress}%` }} /></div><span className={`kpi-status ${actual === null ? 'pending' : met ? 'met' : 'attention'}`}>{actual === null ? 'Awaiting data' : met ? 'Target met' : 'Needs attention'}</span></div></td></tr>;
-            })}</tbody></table></div>}
-          </section>
-            <section className="scorecard-panel performance-panel" aria-labelledby="priority-review-title">
-              <div className="panel-heading"><div><h2 id="priority-review-title">Priority review</h2><p>Latest university-wide measures below target</p></div></div>
-              {overviewLoading || overviewError || !priorities.length ? <div className="managed-empty" role="status">{overviewLoading ? 'Loading priorities…' : overviewError ? 'Priorities are unavailable.' : 'No reported measures are below target.'}</div> :
-                <ul className="priority-list">{priorities.map((item) => <li key={item.id}><strong>{item.indicator}</strong><small>{formatMeasure(item.actual_value, item.unit)} actual · {formatMeasure(item.target_value, item.unit)} target · {item.academic_year}</small></li>)}</ul>}
-            </section>
-          </div>
-          <AccreditationAttention rows={accreditationAttention} visibleRows={visibleAccreditation} loading={overviewLoading} error={overviewError}
-            onExpand={() => setShowAllAccreditation(true)} onOpen={() => setActiveSection('accreditation')} />
-          <section className="scorecard-panel board-exam-overview" aria-labelledby="board-exam-overview-title">
-            <div className="panel-heading">
-              <div>
-                <h2 id="board-exam-overview-title">Student board exam overview</h2>
-                <p>{dashboardYear ? `Records for ${dashboardYear}` : 'Records across all years'} · Passing rate is based on passed and failed results.</p>
-              </div>
-              <button type="button" className="panel-link" onClick={() => setActiveSection('board-exams')}>View board exam records <span aria-hidden="true">→</span></button>
+          <section className="records-overview" aria-labelledby="records-overview-title" aria-busy={overviewLoading}>
+            <h2 id="records-overview-title">Records at a glance</h2>
+            {dashboardDepartment && <p>{departments.find((department) => String(department.id) === dashboardDepartment)?.name || 'Selected academic unit'} · Faculty and KPI totals are university-wide.</p>}
+            <div className="summary-grid">
+              {summaryGroups.map(({ title, target, metrics }) => <article className="summary-card" key={target}>
+                <h3><a href={`#${target}`}>{title} <span aria-hidden="true">↓</span></a></h3>
+                <dl>{metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+              </article>)}
             </div>
-            {boardExam ? <dl className="board-exam-metrics">
-              {[
-                ['Students who passed', formatValue(boardExam.passed)],
-                ['Passing rate', gradedExams > 0 ? `${formatValue(boardExam.passed / gradedExams * 100)}%` : 'No graded results'],
-              ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-            </dl> : <div className="managed-empty" role="status">{overviewLoading ? 'Loading board exam results…' : 'Board exam totals are unavailable.'}</div>}
-            <BoardExamPassingChart breakdown={boardExam?.passing_breakdown} loading={overviewLoading} />
           </section>
           <section className="faculty-overview" aria-labelledby="faculty-overview-title">
             <h2 id="faculty-overview-title">Faculty overview</h2>
@@ -406,8 +395,41 @@ export default function App() {
             {!overviewLoading && facultyOverview && Object.keys(facultyStudyFields).some((level) => facultyOverview[level] == null) &&
               <p>The Faculty Records service has yet to provide study statuses.</p>}
           </section>
-          <div className="overview-bottom"><section className="system-pulse"><div className="panel-heading compact"><div><span className="panel-kicker">SYSTEM COVERAGE</span><h2>Records at a glance</h2></div></div><div className="pulse-row"><span>Academic programs</span><strong>{overviewLoading ? '—' : formatValue(counts.programs || 0)}</strong></div><div className="pulse-row"><span>Programs with current accreditation</span><strong>{overviewLoading ? '—' : formatValue(counts.accredited_programs || 0)}</strong></div><div className="pulse-row"><span>Passing board exam records</span><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.board_exam_records || 0)}</strong></div></section>
-            <section className="welcome-panel"><span className="welcome-symbol">✦</span><span className="panel-kicker">VICE PRESIDENT FOR ACADEMIC AFFAIRS</span><h2>Welcome, {user.display_name?.split(' ')[0] || 'VPAA'}</h2><p>Use this workspace to monitor records and institutional performance across ZPPSU.</p></section></div>
+          <section className="scorecard-panel board-exam-overview" aria-labelledby="board-exam-overview-title">
+            <div className="panel-heading">
+              <div>
+                <h2 id="board-exam-overview-title">Student board exam overview</h2>
+                <p>{dashboardYear ? `Records for ${dashboardYear}` : 'Records across all years'} · Passing rate is based on passed and failed results.</p>
+              </div>
+              <button type="button" className="panel-link" onClick={() => setActiveSection('board-exams')}>View board exam records <span aria-hidden="true">→</span></button>
+            </div>
+            {boardExam ? <dl className="board-exam-metrics">
+              {[
+                ['Students who passed', formatValue(boardExam.passed)],
+                ['Passing rate', passingRate],
+              ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+            </dl> : <div className="managed-empty" role="status">{overviewLoading ? 'Loading board exam results…' : 'Board exam totals are unavailable.'}</div>}
+            <BoardExamPassingChart breakdown={boardExam?.passing_breakdown} loading={overviewLoading} />
+          </section>
+          <AccreditationAttention rows={accreditationAttention} visibleRows={visibleAccreditation} loading={overviewLoading} error={overviewError}
+            onExpand={() => setShowAllAccreditation(true)} onOpen={() => setActiveSection('accreditation')} />
+          <div className="performance-grid">
+          <section className="scorecard-panel performance-panel">
+            <div className="panel-heading"><div><h2 id="institutional-performance-title">Target vs. actual performance</h2><p>University-wide institutional scorecard</p></div><div className="panel-heading-actions">{!overviewLoading && !overviewError && dashboardScorecards.length < scorecards.length && <button type="button" className="outline-button" onClick={() => setShowAllDashboardScorecards(true)}>See more ({scorecards.length - dashboardScorecards.length} remaining)</button>}<button type="button" className="panel-link" onClick={openScorecards}>View full scorecard <span>→</span></button></div></div>
+            {overviewLoading ? <div className="empty-scorecard">Loading institutional scorecard…</div> : overviewError ? <div className="managed-empty">The scorecard is unavailable.</div> : scorecards.length === 0 ? <div className="empty-scorecard"><span className="empty-mark">◎</span><strong>No scorecard measures yet</strong><p>Institutional targets and actual results will appear here once KPI scorecard data is entered.</p><button type="button" className="outline-button" onClick={openScorecards}>Open KPI scorecards</button></div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>TARGET</th><th>ACTUAL</th><th>PROGRESS TO TARGET</th></tr></thead><tbody>{dashboardScorecards.map((item) => {
+              const target = Number(item.target_value);
+              const actual = item.actual_value === null ? null : Number(item.actual_value);
+              const met = actual !== null && actual >= target;
+              const progress = actual === null ? 0 : met ? 100 : (actual / target) * 100;
+              return <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area} · {item.academic_year}</small></td><td>{formatValue(target)} {item.unit}</td><td>{actual === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(actual)} ${item.unit}`}</td><td><div className="progress-cell"><div className="progress-track"><span style={{ width: `${progress}%` }} /></div><span className={`kpi-status ${actual === null ? 'pending' : met ? 'met' : 'attention'}`}>{actual === null ? 'Awaiting data' : met ? 'Target met' : 'Needs attention'}</span></div></td></tr>;
+            })}</tbody></table></div>}
+          </section>
+            <section className="scorecard-panel performance-panel" aria-labelledby="priority-review-title">
+              <div className="panel-heading"><div><h2 id="priority-review-title">Priority review</h2><p>Latest university-wide measures below target</p></div></div>
+              {overviewLoading || overviewError || !priorities.length ? <div className="managed-empty" role="status">{overviewLoading ? 'Loading priorities…' : overviewError ? 'Priorities are unavailable.' : 'No reported measures are below target.'}</div> :
+                <ul className="priority-list">{priorities.map((item) => <li key={item.id}><strong>{item.indicator}</strong><small>{formatMeasure(item.actual_value, item.unit)} actual · {formatMeasure(item.target_value, item.unit)} target · {item.academic_year}</small></li>)}</ul>}
+            </section>
+          </div>
         </div> : currentSection === 'scorecards' ? <div className="module-placeholder scorecard-management">
           <span className="module-icon">{activeItem.icon}</span><span className="panel-kicker">PERFORMANCE MONITORING</span><h2>Institutional KPI scorecards</h2><p>Compare institutional targets with actual performance.</p>
           <div className="managed-scorecards"><div className="managed-heading"><strong>{scorecardsYear ? `Measures for ${scorecardsYear}` : 'Current measures'}</strong><span>{scorecards.length} shown</span><YearSelect selectedYear={scorecardsYear} onChange={setScorecardsYear} /></div>

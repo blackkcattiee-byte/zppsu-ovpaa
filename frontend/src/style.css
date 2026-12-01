@@ -33,11 +33,18 @@
 .dashboard-filters label:first-child { width: min(100%, 335px); }
 .dashboard-filters select { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid #e7e1e1; border-radius: 5px; background: #fff; color: #30282b; font: inherit; }
 .dashboard-filters .submit-button { width: auto; margin: 0; padding: 8px 14px; }
-.performance-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 16px; border: 1px solid #ebe7e5; border-radius: 9px; background: #fff; }
-.performance-summary > div { padding: 14px 16px; }
-.performance-summary > div + div { border-left: 1px solid #f0edec; }
-.performance-summary dt, .performance-summary small { color: #71696b; font-size: 11px; }
-.performance-summary dd { margin: 4px 0; color: #431727; font-size: 24px; font-weight: 700; }
+.records-overview h2 { margin: 0 0 10px; font-size: 17px; }
+.records-overview > p { margin: -2px 0 10px; color: #71696b; font-size: 12px; }
+.records-overview .summary-card { padding: 12px 14px; }
+.records-overview h3 { margin: 0 0 6px; font-size: 13px; }
+.records-overview h3 a { display: flex; justify-content: space-between; gap: 6px; color: #7b1a30; text-decoration: none; }
+.records-overview h3 a:hover { text-decoration: underline; }
+.records-overview dl { margin: 0; }
+.records-overview dl > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; padding-top: 5px; }
+.records-overview dl > div + div { margin-top: 4px; border-top: 1px solid #f0edec; }
+.records-overview dt { color: #5e5558; font-size: 11px; }
+.records-overview dd { margin: 0; color: #431727; font-size: 15px; font-weight: 700; }
+.dashboard-content h2[id] { scroll-margin-top: 24px; }
 .performance-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .performance-panel { min-height: 0; }
 .performance-panel .panel-heading { flex-wrap: wrap; gap: 8px 16px; }
@@ -55,8 +62,7 @@
 .priority-list small { display: block; margin-top: 4px; color: #71696b; }
 @media (max-width: 1000px) { .performance-grid { grid-template-columns: minmax(0, 1fr); gap: 0; } }
 @media (max-width: 480px) {
-  .performance-summary { grid-template-columns: 1fr; }
-  .performance-summary > div + div { border-top: 1px solid #f0edec; border-left: 0; }
+  .records-overview .summary-grid { grid-template-columns: 1fr; }
 }
 .board-exam-overview { min-height: 0; }
 .board-exam-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 16px; margin: 0; padding: 16px 21px; }
