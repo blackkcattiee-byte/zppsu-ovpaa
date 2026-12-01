@@ -136,6 +136,11 @@ CREATE TABLE IF NOT EXISTS board_exam_records (
     result VARCHAR(20) NOT NULL CHECK (result IN ('passed','failed','pending','absent')),
     percentile NUMERIC(5,2) CHECK (percentile IS NULL OR (percentile >= 0 AND percentile <= 100)),
     entered_by BIGINT NOT NULL REFERENCES accounts(id),
+    review_status VARCHAR(12) NOT NULL DEFAULT 'legacy' CHECK (review_status IN ('legacy', 'pending', 'approved', 'returned')),
+    review_version INTEGER NOT NULL DEFAULT 1 CHECK (review_version > 0),
+    review_note TEXT,
+    reviewed_by BIGINT REFERENCES accounts(id),
+    reviewed_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

@@ -3,6 +3,9 @@ $bootstrap = dirname(__DIR__, 2) . '/app/src/bootstrap.php';
 if (!is_file($bootstrap)) $bootstrap = dirname(__DIR__, 2) . '/src/bootstrap.php';
 require_once $bootstrap;
 respond(function () {
-    db()->query('SELECT 1');
-    return ['status' => 'ok'];
+    db()->query('SELECT review_status, review_version FROM board_exam_records LIMIT 0');
+    return [
+        'status' => 'ok',
+        'features' => ['board_exam_review', 'kpi_scorecard_edit'],
+    ];
 });

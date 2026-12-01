@@ -6,9 +6,11 @@ function board_exam_directory_scope(
     ?string $department = null,
     int $departmentId = 0,
     int $programId = 0,
-    bool $passingOnly = true
+    bool $passingOnly = true,
+    bool $publishedOnly = true
 ): array {
     $conditions = $passingOnly ? ["b.result = 'passed'"] : [];
+    if ($publishedOnly) $conditions[] = "b.review_status IN ('legacy', 'approved')";
     $params = [];
     if ($department !== null) {
         $conditions[] = 'd.name = ?';

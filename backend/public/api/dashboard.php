@@ -24,36 +24,42 @@ $yearValue = trim((string) ($_GET['year'] ?? ''));
 $selectedYear = $yearValue !== '' && ctype_digit($yearValue) && (int) $yearValue >= 1900 && (int) $yearValue <= 2200 ? (int) $yearValue : null;
 $departmentId = filter_input(INPUT_GET, 'department_id', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
 
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+$method = $_SERVER['REQUEST_METHOD'] ?? '';
+if ($method === 'POST' || $method === 'PATCH') {
     if ($isDepartmentAccount || $isIqaAccount) {
         http_response_code(403);
         echo json_encode(['error' => 'This account cannot edit institutional scorecards.']);
         exit;
     }
+
     $input = json_input();
-    $indicator = trim((string) ($input['indicator'] ?? ''));
-    $area = trim((string) ($input['strategic_area'] ?? '')) ?: 'Institutional Performance';
-    $year = trim((string) ($input['academic_year'] ?? ''));
-    $unit = trim((string) ($input['unit'] ?? '')) ?: '%';
+    $editing = $method === 'PATCH';
+    $id = filter_var($input['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $expectedUpdatedAt = $input['expected_updated_at'] ?? '';
+    $field = static fn(string $name): string => is_scalar($input[$name] ?? null) ? trim((string) $input[$name]) : '';
+    $indicator = $field('indicator');
+    $area = $field('strategic_area') ?: 'Institutional Performance';
+    $year = $field('academic_year');
+    $unit = $field('unit') ?: '%';
     $target = $input['target_value'] ?? null;
     $actual = ($input['actual_value'] ?? '') === '' ? null : $input['actual_value'];
+    $validValue = static fn(mixed $value): bool => is_numeric($value) && (float) $value >= 0 && (float) $value <= 999999999999.99;
+    if ($editing && (!$id || !is_string($expectedUpdatedAt) || $expectedUpdatedAt === '' || strlen($expectedUpdatedAt) > 64)) {
+        http_response_code(422);
+        echo json_encode(['error' => 'Reload the scorecard before editing this measure.']);
+        exit;
+    }
     if ($indicator === '' || mb_strlen($indicator) > 200 || $year === '' || mb_strlen($year) > 20
-        || !is_numeric($target) || (float) $target < 0 || !is_numeric($actual) && $actual !== null
-        || ($actual !== null && (float) $actual < 0) || mb_strlen($unit) > 40 || mb_strlen($area) > 120) {
+        || !$validValue($target) || ($actual !== null && !$validValue($actual))
+        || mb_strlen($unit) > 40 || mb_strlen($area) > 120) {
         http_response_code(422);
         echo json_encode(['error' => 'Enter a measure, academic year, valid target, and optional nonnegative actual value.']);
         exit;
     }
 
-    respond(function () use ($indicator, $area, $year, $unit, $target, $actual, $user): array {
+    respond(function () use ($editing, $id, $expectedUpdatedAt, $indicator, $area, $year, $unit, $target, $actual, $user): array {
         $pdo = db();
-        $insert = $pdo->prepare(
-            'INSERT INTO institutional_scorecards
-                (indicator, strategic_area, academic_year, target_value, actual_value, unit, updated_by)
-             VALUES (:indicator, :area, :year, :target, :actual, :unit, :account_id)
-             RETURNING id, indicator, strategic_area, academic_year, target_value, actual_value, unit, updated_at'
-        );
-        $insert->execute([
+        $params = [
             'indicator' => $indicator,
             'area' => $area,
             'year' => $year,
@@ -61,16 +67,57 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             'actual' => $actual,
             'unit' => $unit,
             'account_id' => $user['id'],
-        ]);
-        $created = $insert->fetch();
-        $audit = $pdo->prepare('INSERT INTO audit_logs (account_id,action,entity,entity_id,details) VALUES (?,\'created\',\'institutional_scorecard\',?,?::jsonb)');
-        $audit->execute([$user['id'], (int) $created['id'], json_encode(['indicator' => $indicator, 'academic_year' => $year], JSON_THROW_ON_ERROR)]);
-        http_response_code(201);
-        return ['scorecard' => $created];
+        ];
+        $returning = ' RETURNING id, indicator, strategic_area, academic_year, target_value, actual_value, unit, updated_at';
+        if ($editing) {
+            $statement = $pdo->prepare(
+                'UPDATE institutional_scorecards
+                 SET indicator = :indicator, strategic_area = :area, academic_year = :year, target_value = :target,
+                     actual_value = :actual, unit = :unit, updated_by = :account_id, updated_at = clock_timestamp()
+                 WHERE id = :id AND active = TRUE AND updated_at::text = :expected_updated_at' . $returning
+            );
+            $params['id'] = $id;
+            $params['expected_updated_at'] = $expectedUpdatedAt;
+        } else {
+            $statement = $pdo->prepare(
+                'INSERT INTO institutional_scorecards
+                    (indicator, strategic_area, academic_year, target_value, actual_value, unit, updated_by)
+                 VALUES (:indicator, :area, :year, :target, :actual, :unit, :account_id)' . $returning
+            );
+        }
+
+        $pdo->beginTransaction();
+        try {
+            $statement->execute($params);
+            $scorecard = $statement->fetch();
+            if (!$scorecard) {
+                $pdo->rollBack();
+                http_response_code(409);
+                return ['error' => 'This measure changed or is no longer available. Cancel and reload the scorecards before editing it again.'];
+            }
+            $audit = $pdo->prepare('INSERT INTO audit_logs (account_id,action,entity,entity_id,details) VALUES (?,?,\'institutional_scorecard\',?,?::jsonb)');
+            $audit->execute([
+                $user['id'],
+                $editing ? 'updated' : 'created',
+                (int) $scorecard['id'],
+                json_encode([
+                    'indicator' => $indicator,
+                    'academic_year' => $year,
+                    'target_value' => $scorecard['target_value'],
+                    'actual_value' => $scorecard['actual_value'],
+                ], JSON_THROW_ON_ERROR),
+            ]);
+            $pdo->commit();
+        } catch (Throwable $error) {
+            $pdo->rollBack();
+            throw $error;
+        }
+        http_response_code($editing ? 200 : 201);
+        return ['scorecard' => $scorecard];
     });
 }
-if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
-    header('Allow: GET, POST');
+if ($method !== 'GET') {
+    header('Allow: GET, POST, PATCH');
     http_response_code(405);
     echo json_encode(['error' => 'Method not allowed.']);
     exit;
@@ -81,7 +128,7 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
     if ($isDepartmentAccount) {
         $department = $departmentName;
         $boardYearCondition = $selectedYear === null ? '' : ' AND (b.graduation_year=' . $selectedYear . ' OR EXTRACT(YEAR FROM b.exam_date)=' . $selectedYear . ')';
-        $count = $pdo->prepare('SELECT COUNT(*) FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id WHERE d.name=?' . $boardYearCondition);
+        $count = $pdo->prepare("SELECT COUNT(*) FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id WHERE d.name=? AND b.review_status IN ('legacy','approved')" . $boardYearCondition);
         $count->execute([$department]);
         $records = (int) $count->fetchColumn();
         $programs = $pdo->prepare('SELECT COUNT(*) FROM programs p JOIN departments d ON d.id=p.department_id WHERE d.name=? AND p.board_exam=TRUE');

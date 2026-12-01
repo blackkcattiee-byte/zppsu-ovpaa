@@ -4,6 +4,7 @@ $bootstrap = dirname(__DIR__, 2) . '/app/src/bootstrap.php';
 if (!is_file($bootstrap)) $bootstrap = dirname(__DIR__, 2) . '/src/bootstrap.php';
 require_once $bootstrap;
 require_once dirname($bootstrap) . '/board_exam_directory.php';
+require_once dirname($bootstrap) . '/board_exam_review.php';
 
 session_start();
 $user = $_SESSION['user'] ?? null;
@@ -67,15 +68,19 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 return ['items' => $items, 'lookups' => $lookups];
             case 'board-exams':
                 [$scope, $params] = board_exam_directory_scope(
-                    $selectedYear, $isDepartmentAccount ? $departmentName : null, $departmentFilterId, $programFilterId
+                    $selectedYear, $isDepartmentAccount ? $departmentName : null, $departmentFilterId, $programFilterId, publishedOnly: false
                 );
                 $statement = $pdo->prepare(
-                    'SELECT b.id,b.student_name,b.student_number,b.graduation_year,b.exam_date,b.exam_batch,b.first_time,b.percentile,p.name AS program,d.name AS department,c.name AS campus,r.title AS request_title'
+                    'SELECT b.id,b.student_name,b.student_number,b.graduation_year,b.exam_date,b.exam_batch,b.first_time,b.percentile,
+                            b.request_id,b.program_id,b.campus_id,b.review_status,b.review_version,b.review_note,b.reviewed_at,
+                            (SELECT display_name FROM accounts WHERE id=b.reviewed_by) AS reviewed_by_name,
+                            p.name AS program,d.name AS department,c.name AS campus,r.title AS request_title,
+                            r.academic_year AS request_year,r.program_id AS request_program_id'
                     . $scope . ' ORDER BY b.created_at DESC'
                 );
                 $statement->execute($params);
                 $items = $statement->fetchAll();
-                $rankingConditions = ["p.board_exam=TRUE", "b.result IN ('passed','failed')"];
+                $rankingConditions = ["p.board_exam=TRUE", "b.result IN ('passed','failed')", "b.review_status IN ('legacy', 'approved')"];
                 $rankingParams = [];
                 if ($selectedYear !== null) {
                     $rankingConditions[] = '(b.graduation_year = ? OR EXTRACT(YEAR FROM b.exam_date) = ?)';
@@ -108,7 +113,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 if ($isDepartmentAccount) $programSql .= ' AND d.name = ' . $pdo->quote($departmentName);
                 elseif ($departmentFilterId > 0) $programSql .= ' AND d.id = ' . $departmentFilterId;
                 $lookups['programs'] = $pdo->query($programSql . ' ORDER BY p.name')->fetchAll();
-                return ['items' => $items, 'lookups' => $lookups, 'requests' => $requests, 'rankings' => $rankings];
+                return ['items' => $items, 'lookups' => $lookups, 'requests' => $requests, 'rankings' => $rankings, 'review_enabled' => true];
             case 'accreditation':
                 $accreditationSql = 'SELECT a.id,a.program_id,a.campus_id,p.department_id,a.accreditation_level,a.accrediting_body,a.status,a.valid_from,a.valid_until,a.notes,p.name AS program,d.name AS department,c.name AS campus FROM program_accreditations a JOIN programs p ON p.id=a.program_id JOIN departments d ON d.id=p.department_id JOIN campuses c ON c.id=a.campus_id';
                 if ($selectedYear !== null) $accreditationSql .= ' WHERE (a.valid_from IS NULL OR a.valid_from <= make_date(' . $selectedYear . ',12,31)) AND (a.valid_until IS NULL OR a.valid_until >= make_date(' . $selectedYear . ',1,1))';
@@ -138,11 +143,26 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                     $items = $pdo->query('SELECT CONCAT(p.id,\':\',c.id,\':\',COALESCE(a.id,0)) AS id,p.name AS program,c.name AS campus,a.accreditation_level,a.status,a.accrediting_body,a.valid_until FROM program_campuses pc JOIN programs p ON p.id=pc.program_id JOIN campuses c ON c.id=pc.campus_id LEFT JOIN program_accreditations a ON a.program_id=pc.program_id AND a.campus_id=pc.campus_id' . $yearCondition . ' ORDER BY c.name,p.name')->fetchAll();
                     return ['items' => $items];
                 }
-                $reportSql = "SELECT CONCAT(p.id,':',c.id) AS id,p.name AS program,c.name AS campus,COUNT(b.id)::int AS total_examinees,COUNT(*) FILTER (WHERE b.result='passed')::int AS passed,COUNT(*) FILTER (WHERE b.result='failed')::int AS failed,CASE WHEN COUNT(*) FILTER (WHERE b.result IN ('passed','failed'))=0 THEN NULL ELSE ROUND(100.0*COUNT(*) FILTER (WHERE b.result='passed')/COUNT(*) FILTER (WHERE b.result IN ('passed','failed')),1) END AS passing_rate FROM programs p JOIN departments d ON d.id=p.department_id JOIN program_campuses pc ON pc.program_id=p.id JOIN campuses c ON c.id=pc.campus_id LEFT JOIN board_exam_records b ON b.program_id=p.id AND b.campus_id=c.id";
-                if ($selectedYear !== null) $reportSql .= ' AND b.graduation_year = ' . $selectedYear;
-                $reportSql .= ' WHERE p.board_exam=TRUE';
+                $reportYear = $selectedYear === null ? '' : ' AND b.graduation_year = ' . $selectedYear;
+                $reportSql = "WITH offerings AS (
+                    SELECT program_id, campus_id FROM program_campuses
+                    UNION
+                    SELECT b.program_id, b.campus_id FROM board_exam_records b
+                    WHERE b.review_status IN ('legacy', 'approved'){$reportYear}
+                )
+                SELECT CONCAT(p.id, ':', c.id) AS id, p.name AS program, c.name AS campus,
+                       COUNT(b.id)::int AS total_examinees,
+                       COUNT(*) FILTER (WHERE b.result = 'passed')::int AS passed,
+                       COUNT(*) FILTER (WHERE b.result = 'failed')::int AS failed,
+                       ROUND(100.0 * COUNT(*) FILTER (WHERE b.result = 'passed')
+                           / NULLIF(COUNT(*) FILTER (WHERE b.result IN ('passed', 'failed')), 0), 1) AS passing_rate
+                FROM programs p JOIN departments d ON d.id = p.department_id
+                JOIN offerings o ON o.program_id = p.id JOIN campuses c ON c.id = o.campus_id
+                LEFT JOIN board_exam_records b ON b.program_id = p.id AND b.campus_id = c.id
+                    AND b.review_status IN ('legacy', 'approved'){$reportYear}
+                WHERE p.board_exam = TRUE";
                 if ($isDepartmentAccount) $reportSql .= ' AND d.name = ' . $pdo->quote($departmentName);
-                $items = $pdo->query($reportSql . ' GROUP BY p.id,c.id ORDER BY p.name,c.name')->fetchAll();
+                $items = $pdo->query($reportSql . ' GROUP BY p.id, c.id ORDER BY p.name, c.name')->fetchAll();
                 return ['items' => $items];
             case 'ai-support':
                 $facultyCount = (int) $pdo->query('SELECT COUNT(*) FROM faculty')->fetchColumn();
@@ -163,7 +183,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                     ['title' => 'Faculty qualification coverage', 'finding' => $facultyCount === 0 ? 'No faculty profiles are recorded yet.' : ($selectedYear === null ? "{$unqualified} of {$facultyCount} faculty profiles have no qualification record." : "{$unqualified} of {$facultyCount} faculty profiles have no qualification completed in {$selectedYear}."), 'action' => 'Review faculty qualification records before using this measure in planning.'],
                     ['title' => 'KPI submission follow-up', 'finding' => "{$openRequests} KPI requests are currently open.", 'action' => 'Review requests and contact units with missing board exam submissions.'],
                     ['title' => 'Accreditation coverage', 'finding' => "{$missingAccreditation} offered program and campus combinations have no current accreditation record.", 'action' => 'Confirm the IQA record and evidence for each listed program before reporting.'],
-                ], 'notice' => 'These are rule-based draft observations from current records, not AI-generated recommendations. A VPAA reviewer must verify the source data and wording before acting.' ];
+                ], 'notice' => 'These draft observations come from predefined checks on current records. Verify the source records before acting.' ];
             default:
                 http_response_code(404);
                 return ['error' => 'Workspace section not found.'];
@@ -188,11 +208,6 @@ if ($section === 'faculty' && !$isIqaAccount) {
     echo json_encode(['error' => 'Only IQA accounts can add or update faculty records.']);
     exit;
 }
-if ($section === 'board-exams' && !$isDepartmentAccount) {
-    http_response_code(403);
-    echo json_encode(['error' => 'Only CET and CTE accounts can enter board exam outcomes. VPAA accounts must request records from the responsible department.']);
-    exit;
-}
 if ($section === 'assignments' && ($user['role'] ?? '') !== 'vpaa') {
     http_response_code(403);
     echo json_encode(['error' => 'Only VPAA accounts can send board exam record requests.']);
@@ -200,9 +215,21 @@ if ($section === 'assignments' && ($user['role'] ?? '') !== 'vpaa') {
 }
 
 $input = json_input();
+$boardAction = $input['action'] ?? 'create';
+$isBoardReview = in_array($boardAction, ['approve', 'return'], true);
+if ($section === 'board-exams' && ($isBoardReview ? $user['role'] !== 'vpaa' : !$isDepartmentAccount)) {
+    http_response_code(403);
+    echo json_encode(['error' => $isBoardReview
+        ? 'Only VPAA accounts can review board examination submissions.'
+        : 'Only CET and CTE accounts can enter or correct board examination submissions.']);
+    exit;
+}
+
 try {
     $pdo->beginTransaction();
     $id = 0;
+    $reviewResult = null;
+    $responseCode = 201;
     switch ($section) {
         case 'faculty':
             $name = trim((string) ($input['full_name'] ?? ''));
@@ -284,28 +311,14 @@ try {
             write_audit($pdo,$user,$action,'faculty',$id,['full_name'=>$name]);
             break;
         case 'board-exams':
-            $name = trim((string) ($input['student_name'] ?? ''));
-            $percentileInput = trim((string) ($input['percentile'] ?? ''));
-            if ($name === '' || empty($input['request_id']) || empty($input['program_id']) || empty($input['campus_id']) || $percentileInput === '' || !is_numeric($percentileInput) || (float)$percentileInput < 0 || (float)$percentileInput > 100) throw new InvalidArgumentException('Request, program, campus, student name, and a percentile from 0 to 100 are required.');
-            $batch = $input['exam_batch'] ?? null;
-            if (!in_array($batch, [1, 2, '1', '2'], true)) throw new InvalidArgumentException('Choose Batch 1 or Batch 2.');
-            $recordYear = trim((string)($input['graduation_year'] ?? ''));
-            if (!ctype_digit($recordYear) || (int)$recordYear < 2000 || (int)$recordYear > (int)date('Y')) throw new InvalidArgumentException('Choose the year specified by the record request.');
-            $requestCheck = $pdo->prepare('SELECT r.status,r.department_id,r.program_id,r.academic_year,p.department_id AS record_department_id FROM kpi_requests r JOIN programs p ON p.id=? WHERE r.id=? AND p.board_exam=TRUE');
-            $requestCheck->execute([(int) $input['program_id'], (int) $input['request_id']]);
-            $request = $requestCheck->fetch();
-            $departmentIdCheck = $pdo->prepare('SELECT id FROM departments WHERE name=?');
-            $departmentIdCheck->execute([$departmentName]);
-            $departmentId = (int) $departmentIdCheck->fetchColumn();
-            if (!$request || $request['status'] !== 'open') throw new InvalidArgumentException('Choose an open board exam record request.');
-            if ((int) $request['record_department_id'] !== $departmentId) throw new InvalidArgumentException('Choose a board exam program under your college.');
-            if ($request['department_id'] !== null && (int) $request['department_id'] !== $departmentId) throw new InvalidArgumentException('This record request belongs to another department.');
-            if ($request['program_id'] !== null && (int) $request['program_id'] !== (int) $input['program_id']) throw new InvalidArgumentException('Choose the program specified by this record request.');
-            if (preg_match('/\b\d{4}\b/', (string)$request['academic_year'], $requestedYear) && $recordYear !== $requestedYear[0]) throw new InvalidArgumentException('Enter student outcomes for the year specified by this record request.');
-            $stmt = $pdo->prepare('INSERT INTO board_exam_records (request_id,program_id,campus_id,student_number,student_name,graduation_year,exam_date,exam_batch,first_time,result,percentile,entered_by) VALUES (?,?,?,?,?,NULLIF(?,\'\')::smallint,NULLIF(?,\'\')::date,?, ?,\'passed\',?,?) RETURNING id');
-            $stmt->execute([(int)$input['request_id'],(int)$input['program_id'],(int)$input['campus_id'],trim((string)($input['student_number']??''))?:null,$name,(string)($input['graduation_year']??''),(string)($input['exam_date']??''),(int)$batch,filter_var($input['first_time']??true,FILTER_VALIDATE_BOOL),(float)$percentileInput,(int)$user['id']]);
-            $id=(int)$stmt->fetchColumn();
-            write_audit($pdo,$user,'created','board_exam_record',$id,['student_name'=>$name]);
+            if (!in_array($boardAction, ['create', 'approve', 'return', 'resubmit'], true)) {
+                throw new InvalidArgumentException('Choose a valid board examination action.');
+            }
+            $reviewResult = $isBoardReview
+                ? review_board_exam_submission($pdo, $user, $boardAction, $input)
+                : save_board_exam_submission($pdo, $user, $departmentName, $boardAction, $input);
+            $id = (int) $reviewResult['id'];
+            $responseCode = $boardAction === 'create' ? 201 : 200;
             break;
         case 'accreditation':
             if (empty($input['program_id']) || empty($input['campus_id']) || trim((string)($input['accreditation_level']??''))==='') throw new InvalidArgumentException('Program, campus, and accreditation level are required.');
@@ -340,8 +353,17 @@ try {
             throw new InvalidArgumentException('This section does not accept new records.');
     }
     $pdo->commit();
-    http_response_code(201);
-    echo json_encode(['ok'=>true,'id'=>$id]);
+    http_response_code($responseCode);
+    $response = ['ok' => true, 'id' => $id];
+    if ($reviewResult !== null) {
+        $response['review_status'] = $reviewResult['review_status'];
+        $response['review_version'] = (int) $reviewResult['review_version'];
+    }
+    echo json_encode($response);
+} catch (BoardExamReviewConflict $error) {
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    http_response_code(409);
+    echo json_encode(['error' => $error->getMessage()]);
 } catch (InvalidArgumentException $error) {
     if ($pdo->inTransaction()) $pdo->rollBack();
     http_response_code(422);
