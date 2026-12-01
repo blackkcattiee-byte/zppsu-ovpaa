@@ -47,6 +47,10 @@ const passingViews = {
   program: ['By program', 'Program'],
 };
 
+function formatValue(value) {
+  return Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 });
+}
+
 function BoardExamPassingChart({ breakdown, loading }) {
   const [view, setView] = useState('all');
   const groups = breakdown?.[view] ?? [];
@@ -232,7 +236,6 @@ export default function App() {
     const gradedExams = boardExam ? boardExam.passed + boardExam.failed : 0;
     const scorecards = overview?.scorecards || [];
     const dashboardScorecards = showAllDashboardScorecards ? scorecards : scorecards.slice(0, 10);
-    const formatValue = (value) => Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 });
     return <main className="portal-layout">
       <aside className="portal-sidebar">
         <div className="sidebar-brand"><img src="/zppsu-logo.png" alt="" /><div><strong>ZPPSU</strong><span>{iqaAccount ? 'IQA PORTAL' : collegeAccount ? `${collegeCode} PORTAL` : 'VPAA PORTAL'}</span></div></div>
