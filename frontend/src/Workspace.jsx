@@ -20,9 +20,9 @@ const MODULES = {
     ], columns: [['full_name','Faculty member'],['department','Department'],['campus','Campus'],['appointment_type','Appointment'],['academic_rank','Rank'],['qualification_years','Qualification year(s)'],['qualifications','Qualifications']],
   },
   'board-exams': {
-    title: 'Board Exam Records', description: 'Review percentile results for students who passed and request records from the responsible department.',
-    fields: [['request_id','KPI assignment','select',true,'requests'],['program_id','Board exam program','select',true,'programs'],['campus_id','Campus','select',true,'campuses'],['student_name','Student name','text',true],['student_number','Student number','text'],['graduation_year','Year','select',true,'years'],['exam_date','Exam date','date'],['first_time','First-time examinee','select',true,[['true','Yes'],['false','No']]],['percentile','Percentile rank (0–100)','number',true]],
-    columns: [['student_name','Student'],['department','Department'],['program','Program'],['campus','Campus'],['request_title','Request'],['graduation_year','Year'],['percentile','Percentile']],
+    title: 'Board Exam Records', description: 'Review exam scores for students who passed and request records from the responsible department.',
+    fields: [['request_id','KPI assignment','select',true,'requests'],['program_id','Board exam program','select',true,'programs'],['campus_id','Campus','select',true,'campuses'],['student_name','Student name','text',true],['student_number','Student number','text'],['graduation_year','Year','select',true,'years'],['exam_date','Exam date','date'],['first_time','First-time examinee','select',true,[['true','Yes'],['false','No']]],['percentile','Score (%)','number',true]],
+    columns: [['student_name','Student'],['department','Department'],['program','Program'],['campus','Campus'],['request_title','Request'],['graduation_year','Year'],['percentile','Score (%)']],
   },
   accreditation: {
     title: 'IQA Accreditation', description: 'Track accreditation level, status, validity, and evidence by campus and program.',
@@ -79,11 +79,7 @@ function displayValue(value, key) {
   if (key === 'role') return ({ cet_dean: 'CET Dean', cet_chair: 'CET Chair', cte_dean: 'CTE Dean', cte_chair: 'CTE Chair' })[value] || String(value).replaceAll('_',' ');
   if (key === 'active') return value ? 'Active' : 'Inactive';
   if (key === 'passing_rate') return `${value}%`;
-  if (key === 'percentile') {
-    const whole = Math.floor(Number(value));
-    const suffix = whole % 100 >= 11 && whole % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[whole % 10] || 'th';
-    return `${value}${suffix} percentile`;
-  }
+  if (key === 'percentile') return `${Number(value)}%`;
   return String(value);
 }
 
@@ -222,7 +218,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const boardDepartments = (data.lookups?.departments || []).filter((department) => ['College of Engineering and Technology', 'College of Teacher Education'].includes(department.name) && (!isCollege || department.name === ownDepartmentName));
   const boardPrograms = (data.lookups?.programs || []).filter((program) => (program.board_exam === true || program.board_exam === 't' || program.board_exam === 1) && (!boardDepartmentFilter || String(program.department_id) === boardDepartmentFilter));
   const workspaceDescription = section === 'board-exams' && isCollege
-    ? `Enter percentile results for students who passed in ${collegeCode} programs requested by VPAA. Students who failed are not included in the directory.`
+    ? `Enter exam scores as percentages for students who passed in ${collegeCode} programs requested by VPAA. Students who failed are not included in the directory.`
     : config.description;
   return <div className="module-placeholder workspace-page">
     <div className="workspace-intro"><span className="panel-kicker">{section === 'board-exams' ? isCollege ? `${collegeCode} DATA ENTRY` : 'BOARD EXAM RECORDS' : isIqa ? 'IQA WORKSPACE' : isCollege ? `${collegeCode} WORKSPACE` : 'VPAA WORKSPACE'}</span><h2>{config.title}</h2><p>{workspaceDescription}</p><div className="workspace-record-tools"><span className="record-count">{loading ? 'Loading…' : `${items.length} record${items.length === 1 ? '' : 's'}${pageYear ? ` for ${pageYear}` : ''}`}</span>{section !== 'faculty' && section !== 'board-exams' && !isAccreditationReview && <YearSelect selectedYear={pageYear} onChange={setPageYearOverride} />}</div></div>
