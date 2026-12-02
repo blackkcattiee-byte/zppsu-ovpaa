@@ -139,7 +139,28 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                     $items = $pdo->query("SELECT r.id,r.title,r.instructions,r.academic_year,r.exam_name,r.due_date,r.status,a.display_name AS created_by,rd.name AS department,rp.name AS program,COUNT(b.id) FILTER (WHERE d.name={$departmentLiteral})::int AS records_entered FROM kpi_requests r JOIN accounts a ON a.id=r.created_by LEFT JOIN departments rd ON rd.id=r.department_id LEFT JOIN programs rp ON rp.id=r.program_id LEFT JOIN board_exam_records b ON b.request_id=r.id LEFT JOIN programs p ON p.id=b.program_id LEFT JOIN departments d ON d.id=p.department_id WHERE (r.department_id IS NULL OR rd.name={$departmentLiteral}){$yearCondition} GROUP BY r.id,a.display_name,rd.name,rp.name ORDER BY r.created_at DESC")->fetchAll();
                 } else {
                     $yearCondition = $selectedYear === null ? '' : " WHERE r.academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
-                    $items = $pdo->query('SELECT r.id,r.title,r.instructions,r.academic_year,r.exam_name,r.due_date,r.status,a.display_name AS created_by,rd.name AS department,rp.name AS program,COUNT(b.id)::int AS records_entered FROM kpi_requests r JOIN accounts a ON a.id=r.created_by LEFT JOIN departments rd ON rd.id=r.department_id LEFT JOIN programs rp ON rp.id=r.program_id LEFT JOIN board_exam_records b ON b.request_id=r.id' . $yearCondition . ' GROUP BY r.id,a.display_name,rd.name,rp.name ORDER BY r.created_at DESC')->fetchAll();
+                    $items = $pdo->query("SELECT r.id, r.title, r.instructions, r.academic_year, r.exam_name, r.due_date, r.status,
+                            a.display_name AS created_by,
+                            COALESCE(rd.name, pd.name, scope.departments, 'No eligible departments') AS department,
+                            COALESCE(rp.name, scope.programs, 'No eligible board exam programs') AS program,
+                            (SELECT COUNT(*)::int FROM board_exam_records b WHERE b.request_id = r.id) AS records_entered
+                        FROM kpi_requests r
+                        JOIN accounts a ON a.id = r.created_by
+                        LEFT JOIN departments rd ON rd.id = r.department_id
+                        LEFT JOIN programs rp ON rp.id = r.program_id
+                        LEFT JOIN departments pd ON pd.id = rp.department_id
+                        LEFT JOIN LATERAL (
+                            SELECT STRING_AGG(DISTINCT d.name, ' · ' ORDER BY d.name) AS departments,
+                                   STRING_AGG(DISTINCT p.name, ' · ' ORDER BY p.name) AS programs
+                            FROM programs p
+                            JOIN departments d ON d.id = p.department_id
+                            WHERE p.board_exam = TRUE
+                              AND (d.id = r.department_id OR (r.department_id IS NULL AND d.name IN (
+                                  'College of Engineering and Technology', 'College of Teacher Education'
+                              )))
+                        ) scope ON r.program_id IS NULL
+                        {$yearCondition}
+                        ORDER BY r.created_at DESC")->fetchAll();
                 }
                 return ['items' => $items, 'lookups' => $lookups];
             case 'users':
