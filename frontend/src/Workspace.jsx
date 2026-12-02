@@ -382,12 +382,25 @@ async function saveBoardExamOutcome(fields) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(fields),
   });
-  const result = await response.json();
-  if (!response.ok) {
-    const error = new Error(result.error || 'Could not save this student outcome.');
+  const result = await response.json().catch(() => null);
+  if (!response.ok || result?.ok !== true) {
+    const error = new Error(result?.error || 'Could not confirm the save. Check the student list before trying again.');
     error.status = response.status;
     throw error;
   }
+  return result;
+}
+
+async function loadBoardExamRequest(requestId, signal) {
+  const response = await fetch(`${WORKSPACE_API}?section=assignments&request_id=${encodeURIComponent(requestId)}`, {
+    credentials: 'include',
+    signal,
+  });
+  const result = await response.json();
+  if (!response.ok || !result.request || !Array.isArray(result.students)) {
+    throw new Error(result.error || 'Could not open this board exam request.');
+  }
+  return result;
 }
 
 const boardExamEntryFields = MODULES['board-exams'].fields.filter(([key]) => key !== 'request_id');
@@ -425,11 +438,7 @@ function BoardExamRequestDetail({ requestId, onBack }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`${WORKSPACE_API}?section=assignments&request_id=${encodeURIComponent(requestId)}`, {
-      credentials: 'include', signal: controller.signal,
-    }).then(async (response) => {
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not open this board exam request.');
+    loadBoardExamRequest(requestId, controller.signal).then((result) => {
       if (!controller.signal.aborted) setData(result);
     }).catch((reason) => {
       if (!controller.signal.aborted) setLoadError(reason.message || 'Could not open this board exam request.');
@@ -447,15 +456,26 @@ function BoardExamRequestDetail({ requestId, onBack }) {
 
   async function submitStudent(event) {
     event.preventDefault();
-    if (saving || loading) return;
+    if (saving || loading || loadError) return;
+    const fields = { ...form, ...Object.fromEntries(new FormData(event.currentTarget)) };
+    setEnteredFields(fields);
     setSaving(true);
     setError('');
+    setMessage('');
     try {
-      await saveBoardExamOutcome({ ...form, action: 'create' });
-      setEnteredFields({});
+      const result = await saveBoardExamOutcome({ ...fields, action: 'create' });
+      // An older API may return only the saved ID during a rolling deployment.
+      const refreshed = !result.record && result.id ? await loadBoardExamRequest(requestId) : null;
+      const record = result.record ?? refreshed?.students.find((student) => String(student.id) === String(result.id));
+      if (!result.id || !record || String(record.id) !== String(result.id) || String(record.request_id) !== String(requestId)) {
+        throw new Error('Could not confirm the save. Check the student list before trying again.');
+      }
+      setData((current) => refreshed ?? {
+        ...current,
+        students: [record, ...current.students.filter((student) => String(student.id) !== String(record.id))],
+      });
       setEntering(false);
-      setMessage('Student submitted to VPAA for review.');
-      reload();
+      setMessage('Student added to the list below and sent to VPAA for review.');
       requestAnimationFrame(() => addButton.current?.focus());
     } catch (reason) {
       setError(reason.message);
@@ -465,6 +485,7 @@ function BoardExamRequestDetail({ requestId, onBack }) {
   }
 
   function addAnotherStudent() {
+    setEnteredFields({});
     setEntering(true);
     setMessage('');
     requestAnimationFrame(() => entryForm.current?.querySelector('[name="student_name"]')?.focus());
@@ -511,7 +532,7 @@ function BoardExamRequestDetail({ requestId, onBack }) {
           {error && <div className="dashboard-error board-request-error" role="alert">{error}</div>}
           <fieldset className="workspace-fields" disabled={saving || loading || Boolean(loadError)}>
             <WorkspaceFields fields={boardExamEntryFields} data={{ ...data, requests: [request] }} section="board-exams" form={form} setForm={setEnteredFields} />
-            <button type="submit" className="submit-button workspace-submit">{saving ? 'Submitting…' : 'Submit for review'}</button>
+            <button type="submit" className="submit-button workspace-submit">{saving ? 'Saving…' : 'Add student to list'}</button>
           </fieldset>
         </form>
         : <div className="board-request-actions"><button type="button" className="outline-button" ref={addButton} onClick={addAnotherStudent}>Add another student</button></div>
@@ -519,6 +540,7 @@ function BoardExamRequestDetail({ requestId, onBack }) {
       <section className="managed-scorecards workspace-table" aria-labelledby="request-students-title" aria-busy={loading}>
         <div className="managed-heading"><strong id="request-students-title" role="heading" aria-level={3}>Students submitted for this request</strong>
           <span>{students.length} {students.length === 1 ? 'student' : 'students'}</span>
+          <button type="button" className="outline-button" onClick={reload} disabled={saving || loading}>Refresh list</button>
         </div>
         {students.length > 0 ? <div className="scorecard-table-wrap" role="region" aria-label="Submitted students" tabIndex={0}>
           <table className="scorecard-table">

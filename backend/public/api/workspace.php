@@ -406,6 +406,7 @@ try {
     $pdo->beginTransaction();
     $id = 0;
     $reviewResult = null;
+    $savedOutcome = null;
     $responseCode = 201;
     switch ($section) {
         case 'faculty':
@@ -523,6 +524,11 @@ try {
                     : save_board_exam_submission($pdo, $user, $departmentName, $boardAction, $input);
                 $id = (int) $reviewResult['id'];
                 $responseCode = $boardAction === 'create' ? 201 : 200;
+                if ($boardAction === 'create') {
+                    [$scope, $params] = board_exam_directory_scope(null, $departmentName, passingOnly: false, publishedOnly: false);
+                    $records = board_exam_workspace_records($pdo, $scope . ' AND b.id = ?', [...$params, $id]);
+                    $savedOutcome = $records[0] ?? throw new RuntimeException('Could not read the saved board exam outcome.');
+                }
             }
             break;
         case 'accreditation':
@@ -557,14 +563,16 @@ try {
         default:
             throw new InvalidArgumentException('This section does not accept new records.');
     }
-    $pdo->commit();
-    http_response_code($responseCode);
     $response = ['ok' => true, 'id' => $id];
     if ($reviewResult !== null) {
         $response['review_status'] = $reviewResult['review_status'];
         $response['review_version'] = (int) $reviewResult['review_version'];
     }
-    echo json_encode($response);
+    if ($savedOutcome !== null) $response['record'] = $savedOutcome;
+    $json = json_encode($response, JSON_THROW_ON_ERROR);
+    $pdo->commit();
+    http_response_code($responseCode);
+    echo $json;
 } catch (BoardExamReviewConflict $error) {
     if ($pdo->inTransaction()) $pdo->rollBack();
     http_response_code(409);
