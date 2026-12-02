@@ -1003,6 +1003,6 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
       </section>}
     </>}
     {openSubmission && <SubmissionReviewDialog record={openSubmission} data={data} isCollege={isCollege} onClose={closeSubmission} onSave={updateSubmission} />}
-    {selectedStudent && <StudentOutcomeDialog record={selectedStudent} isCollege={isCollege} canUpload={isCollege || isVpaa} onClose={closeStudentDetails} onSaved={() => setRefresh((value) => value + 1)} />}
+    {selectedStudent && <StudentOutcomeDialog record={selectedStudent} isCollege={isCollege} canUpload={isCollege} onClose={closeStudentDetails} onSaved={() => setRefresh((value) => value + 1)} />}
   </div>;
 }

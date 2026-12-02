@@ -365,12 +365,7 @@ if ($section === 'assignments' && ($user['role'] ?? '') !== 'vpaa') {
 $input = json_input();
 $boardAction = $input['action'] ?? 'create';
 $isBoardReview = in_array($boardAction, ['approve', 'return'], true);
-$isBoardEvidenceUpload = in_array($boardAction, ['upload-student-photo', 'add-student-evidence'], true);
-$canPerformBoardAction = $isBoardReview
-    ? $user['role'] === 'vpaa'
-    : ($isBoardEvidenceUpload
-        ? ($user['role'] === 'vpaa' || $isDepartmentAccount)
-        : $isDepartmentAccount);
+$canPerformBoardAction = $isBoardReview ? $user['role'] === 'vpaa' : $isDepartmentAccount;
 if ($section === 'board-exams' && !$canPerformBoardAction) {
     http_response_code(403);
     echo json_encode(['error' => $isBoardReview
@@ -485,9 +480,9 @@ try {
                 if ($boardAction === 'update-student-details') {
                     board_exam_student_profile_update($pdo, $user, $recordId, $departmentName, $input);
                 } elseif ($boardAction === 'upload-student-photo') {
-                    board_exam_student_photo_upload($pdo, $user, $recordId, $isDepartmentAccount ? $departmentName : null, $input);
+                    board_exam_student_photo_upload($pdo, $user, $recordId, $departmentName, $input);
                 } else {
-                    board_exam_student_evidence_add($pdo, $user, $recordId, $isDepartmentAccount ? $departmentName : null, $input);
+                    board_exam_student_evidence_add($pdo, $user, $recordId, $departmentName, $input);
                 }
                 $id = $recordId;
                 $responseCode = 200;
