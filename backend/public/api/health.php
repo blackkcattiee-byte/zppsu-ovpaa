@@ -8,6 +8,6 @@ respond(function () {
     $pdo->query('SELECT status, version FROM vp_student_submissions LIMIT 0');
     return [
         'status' => 'ok',
-        'features' => ['board_exam_review', 'board_exam_reporting', 'board_exam_request_groups', 'kpi_scorecard_edit', 'kpi_scorecard_choices', 'vp_student_requests'],
+        'features' => ['board_exam_review', 'board_exam_reporting', 'board_exam_request_groups', 'board_exam_request_entry', 'kpi_scorecard_edit', 'kpi_scorecard_choices', 'vp_student_requests'],
     ];
 });

@@ -48,6 +48,21 @@ function count_board_exam_directory_records(PDO $pdo, ?int $year, ?string $depar
     return (int) $statement->fetchColumn();
 }
 
+function board_exam_workspace_records(PDO $pdo, string $scope, array $params): array
+{
+    $statement = $pdo->prepare(
+        'SELECT b.id,b.student_name,b.student_number,b.student_email,b.enrollment_year,b.graduation_year,b.exam_date,
+                b.exam_batch,b.first_time,b.attempt_count,b.percentile,b.result,b.request_id,b.program_id,b.campus_id,
+                b.review_status,b.review_version,b.review_note,b.reviewed_at,
+                (SELECT display_name FROM accounts WHERE id=b.reviewed_by) AS reviewed_by_name,
+                p.name AS program,d.name AS department,c.name AS campus,r.title AS request_title,
+                r.academic_year AS request_year,r.program_id AS request_program_id'
+        . $scope . ' ORDER BY b.created_at DESC,b.id DESC'
+    );
+    $statement->execute($params);
+    return $statement->fetchAll();
+}
+
 function board_exam_outcome_scope(): string
 {
     return getenv('APP_DEMO_DATA') === '1' ? 'TRUE' : "NOT (

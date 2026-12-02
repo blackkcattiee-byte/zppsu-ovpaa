@@ -16,6 +16,20 @@
   color: #fff;
 }
 
+.board-request-link { text-align: left; overflow-wrap: anywhere; }
+.board-request-detail { display: grid; gap: 16px; }
+.board-request-detail > .panel-link { justify-self: start; }
+.board-request-detail > :is(.workspace-form, .managed-scorecards, .scorecard-message, .load-error) { margin: 0; }
+.board-request-detail .workspace-intro h2 { overflow-wrap: anywhere; }
+.board-request-detail .board-request-instructions { margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.board-request-actions { display: flex; }
+.board-request-error { margin: 12px 0 0; }
+.board-request-closed { margin: 0; color: var(--portal-muted); }
+
+@media (max-width: 520px) {
+  .board-request-detail .workspace-fields { grid-template-columns: minmax(0, 1fr); }
+}
+
 .board-exam-tools.with-review-status {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }

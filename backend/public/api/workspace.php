@@ -133,18 +133,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                     return ['record' => $detail, 'evidence' => $evidenceStatement->fetchAll()];
                 }
                 [$scope, $params] = board_exam_directory_scope(
-                    $selectedYear, $isDepartmentAccount ? $departmentName : null, $departmentFilterId, $programFilterId, publishedOnly: false
+                    $selectedYear, $isDepartmentAccount ? $departmentName : null, $departmentFilterId, $programFilterId,
+                    passingOnly: false, publishedOnly: false
                 );
-                $statement = $pdo->prepare(
-                    'SELECT b.id,b.student_name,b.student_number,b.student_email,b.enrollment_year,b.graduation_year,b.exam_date,b.exam_batch,b.first_time,b.attempt_count,b.percentile,b.result,
-                            b.request_id,b.program_id,b.campus_id,b.review_status,b.review_version,b.review_note,b.reviewed_at,
-                            (SELECT display_name FROM accounts WHERE id=b.reviewed_by) AS reviewed_by_name,
-                            p.name AS program,d.name AS department,c.name AS campus,r.title AS request_title,
-                            r.academic_year AS request_year,r.program_id AS request_program_id'
-                    . $scope . " AND (b.result = 'passed' OR b.review_status IN ('pending', 'returned')) ORDER BY b.created_at DESC"
+                $items = board_exam_workspace_records(
+                    $pdo, $scope . " AND (b.result = 'passed' OR b.review_status IN ('pending', 'returned'))", $params
                 );
-                $statement->execute($params);
-                $items = $statement->fetchAll();
                 $rankingConditions = ["d.name IN ('College of Engineering and Technology', 'College of Teacher Education')", "p.board_exam=TRUE", "b.result IN ('passed','failed')", "b.review_status IN ('legacy', 'approved')"];
                 $rankingParams = [];
                 if ($selectedYear !== null) {
@@ -190,6 +184,18 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 $items = $pdo->query($accreditationSql . ' ORDER BY a.updated_at DESC')->fetchAll();
                 return ['items' => $items, 'lookups' => $lookups];
             case 'assignments':
+                $requestId = null;
+                if (isset($_GET['request_id'])) {
+                    if (!$isDepartmentAccount) {
+                        http_response_code(403);
+                        return ['error' => 'Only college accounts can open board exam request entry.'];
+                    }
+                    $requestId = board_exam_positive_integer($_GET['request_id']);
+                    if (!$requestId) {
+                        http_response_code(400);
+                        return ['error' => 'Choose a valid board exam request.'];
+                    }
+                }
                 $conditions = [];
                 $params = [];
                 $submissionScope = '';
@@ -210,15 +216,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                     $program = 'rp.name';
                     $programScope = '';
                     $submissionScope = ' AND d.name = ?';
-                    $conditions[] = '(COALESCE(r.department_id, rp.department_id) IS NULL OR COALESCE(rd.name, pd.name) = ?)';
-                    array_push($params, $departmentName, $departmentName);
+                    $conditions[] = '(r.department_id IS NULL OR rd.name = ?) AND (r.program_id IS NULL OR pd.name = ?)';
+                    array_push($params, $departmentName, $departmentName, $departmentName);
                 }
                 if ($selectedYear !== null) {
                     $conditions[] = 'r.academic_year ~ ?';
                     $params[] = "(^|[^0-9]){$selectedYear}([^0-9]|$)";
                 }
+                if ($requestId !== null) {
+                    $conditions[] = 'r.id = ?';
+                    $params[] = $requestId;
+                }
                 $where = $conditions ? 'WHERE ' . implode(' AND ', $conditions) : '';
                 $statement = $pdo->prepare("SELECT r.id, r.title, r.instructions, r.academic_year, r.exam_name, r.due_date, r.status,
+                        r.program_id,
                         a.display_name AS created_by, {$department} AS department, {$program} AS program,
                         submissions.records_entered,
                         CASE
@@ -245,6 +256,23 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                     {$where}
                     ORDER BY r.created_at DESC, r.id DESC");
                 $statement->execute($params);
+                if ($requestId !== null) {
+                    $request = $statement->fetch();
+                    if (!$request) {
+                        http_response_code(404);
+                        return ['error' => 'Board exam request not found for your college.'];
+                    }
+                    [$scope, $recordParams] = board_exam_directory_scope(null, $departmentName, passingOnly: false, publishedOnly: false);
+                    $students = board_exam_workspace_records($pdo, $scope . ' AND b.request_id = ?', [...$recordParams, $requestId]);
+                    $lookups['programs'] = array_values(array_filter(
+                        $lookups['programs'], static fn (array $program) => $program['department'] === $departmentName
+                    ));
+                    $programCampuses = $pdo->prepare('SELECT pc.program_id, pc.campus_id FROM program_campuses pc
+                        JOIN programs p ON p.id = pc.program_id JOIN departments d ON d.id = p.department_id WHERE d.name = ?');
+                    $programCampuses->execute([$departmentName]);
+                    $lookups['program_campuses'] = $programCampuses->fetchAll();
+                    return ['request' => $request, 'students' => $students, 'lookups' => $lookups];
+                }
                 return ['items' => $statement->fetchAll(), 'lookups' => $lookups];
             case 'users':
                 $yearCondition = $selectedYear === null ? '' : ' WHERE EXTRACT(YEAR FROM created_at) = ' . $selectedYear;
