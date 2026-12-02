@@ -44,7 +44,7 @@ const MODULES = {
   assignments: {
     title: 'Board Exam Requests', description: 'Request board exam records from CET or CTE by department, program, and year.',
     fields: [['department_id','Department','select',true,'boardDepartments'],['program_id','Program','select',true,'boardPrograms'],['academic_year','Year','select',true,'years'],['title','Request title','text',true],['exam_name','Board exam','text',true],['due_date','Due date','date'],['instructions','Instructions','textarea']],
-    columns: [['title','Request'],['department','Department'],['program','Program'],['exam_name','Board exam'],['academic_year','Year'],['due_date','Due date'],['status','Status'],['records_entered','Records entered'],['instructions','Instructions']],
+    columns: [['title','Request'],['department','Department'],['program','Program'],['exam_name','Board exam'],['academic_year','Year'],['due_date','Due date'],['status','Request status'],['records_entered','Records entered'],['instructions','Instructions']],
   },
   users: {
     title: 'User Management', description: 'Create accounts for VPAA, IQA, and college dean and chair roles.',
@@ -107,6 +107,51 @@ function displayValue(value, key) {
   if (key === 'percentile') return `${Number(value)}%`;
   if (key === 'result') return ({ passed: 'Passed', failed: 'Failed', pending: 'Pending', absent: 'Absent' })[value] || value;
   return String(value);
+}
+
+function BoardExamRequestTable({ title, items, emptyMessage, loading, loadError, year, children }) {
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => { setExpanded(false); }, [year]);
+  const visibleItems = expanded ? items : items.slice(0, LIST_PREVIEW_LIMIT);
+  const columns = MODULES.assignments.columns;
+
+  return <section className="managed-scorecards workspace-table" aria-label={title}>
+    <div className="managed-heading">
+      <strong role="heading" aria-level={3}>{title}</strong>
+      <span>{loading ? 'Loading…' : loadError ? 'Unavailable' : `${visibleItems.length} of ${items.length} shown`}</span>
+      {!loading && !loadError && items.length > LIST_PREVIEW_LIMIT && <button
+        type="button"
+        className="outline-button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((showing) => !showing)}
+      >{expanded ? 'Show less' : `See more (${items.length - visibleItems.length} remaining)`}</button>}
+      {children}
+    </div>
+    {loading ? <div className="managed-empty" role="status">Loading requests…</div> : loadError ? null : items.length === 0
+      ? <div className="managed-empty">{emptyMessage}</div>
+      : <div className="scorecard-table-wrap" role="region" aria-label={`${title} table`} tabIndex={0}>
+        <table className="scorecard-table">
+          <thead><tr>{columns.map(([key, label]) => <th key={key} scope="col">{label.toUpperCase()}</th>)}</tr></thead>
+          <tbody>{visibleItems.map((item) => <tr key={item.id}>
+            {columns.map(([key]) => <td key={key}>{key === 'status' ? (item.status === 'open' ? 'Open' : 'Closed') : displayValue(item[key], key)}</td>)}
+          </tr>)}</tbody>
+        </table>
+      </div>}
+  </section>;
+}
+
+function BoardExamRequestTables({ items, year, onYearChange, loading, loadError }) {
+  const current = items.filter((item) => item.request_group === 'current');
+  const approved = items.filter((item) => item.request_group === 'approved');
+  const closed = items.filter((item) => item.request_group === 'closed');
+
+  return <>
+    <BoardExamRequestTable title="Current VPAA requests" items={current} emptyMessage="No current VPAA requests for the selected year." loading={loading} loadError={loadError} year={year}>
+      <YearSelect selectedYear={year} onChange={onYearChange} />
+    </BoardExamRequestTable>
+    <BoardExamRequestTable title="Approved requests" items={approved} emptyMessage="No approved requests for the selected year." loading={loading} loadError={loadError} year={year} />
+    {!loading && !loadError && closed.length > 0 && <BoardExamRequestTable title="Closed request history" items={closed} year={year} />}
+  </>;
 }
 
 const facultyStudyLevels = [
@@ -897,7 +942,13 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
       {!loading && !loadError && selectedFaculty && filteredFaculty.some((record) => record.id === selectedFaculty.id) && <article id="faculty-profile" className="faculty-detail" tabIndex={-1}><div className="faculty-detail-heading"><div><span className="panel-kicker">FACULTY PROFILE</span><h3>{selectedFaculty.full_name}</h3></div>{isIqa && <button type="button" className="outline-button" onClick={() => startEdit(selectedFaculty)}>Edit record</button>}</div><dl>
         <div><dt>Name</dt><dd>{selectedFaculty.full_name}</dd></div><div><dt>University number</dt><dd>{displayValue(selectedFaculty.employee_no)}</dd></div><div><dt>Employment status</dt><dd>{selectedFaculty.appointment_type === 'regular' ? 'Regular' : 'Visiting Lecturer (VL)'}</dd></div><div><dt>Department</dt><dd>{displayValue(selectedFaculty.department)}</dd></div><div><dt>Program</dt><dd>{displayValue(selectedFaculty.program)}</dd></div><div><dt>Rank</dt><dd>{displayValue(selectedFaculty.academic_rank)}</dd></div><div><dt>Highest educational attainment</dt><dd>{highestEducationSummary(selectedFaculty.highest_education_detail) || attainmentLabels(selectedFaculty.attainment_levels).join(' · ') || 'Not recorded'}</dd></div><div><dt>Graduate studies in progress</dt><dd>{facultyStudyLevels.filter(([key]) => Number(selectedFaculty[key]) === 1).map(([, label]) => label).join(' · ') || 'None recorded'}</dd></div><div><dt>Qualifications</dt><dd>{displayValue(selectedFaculty.qualification_details || selectedFaculty.qualifications)}</dd></div><div><dt>Date of application</dt><dd>{displayValue(selectedFaculty.application_date)}</dd></div>
       </dl></article>}
-    </section> : config.columns && <>
+    </section> : section === 'assignments' ? <BoardExamRequestTables
+      items={records}
+      year={pageYear}
+      onYearChange={setPageYearOverride}
+      loading={loading}
+      loadError={loadError}
+    /> : config.columns && <>
       {isBoardExam && <div className="faculty-tools board-exam-tools">
         <label className="board-exam-search"><span>Search student outcomes</span><input type="search" value={boardExamSearch} onChange={(event) => setBoardExamSearch(event.target.value)} placeholder="Student name, number, program, campus, year…" /></label>
         <label><span>Department</span><select value={boardDepartmentFilter} onChange={(event) => { setBoardDepartmentFilter(event.target.value); setBoardProgramFilter(''); setShowAllRecords(false); }}><option value="">{isCollege ? ownDepartmentName : 'All departments'}</option>{!isCollege && boardDepartments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label>
@@ -906,7 +957,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
       </div>}
       <section className="managed-scorecards workspace-table">
         <div className="managed-heading">
-          <strong>{section === 'audit' ? 'Recent activity' : section === 'reports' ? 'Program performance' : isBoardExam ? 'Student outcomes' : section === 'assignments' ? 'Requests' : 'Current records'}</strong>
+          <strong>{section === 'audit' ? 'Recent activity' : section === 'reports' ? 'Program performance' : isBoardExam ? 'Student outcomes' : 'Current records'}</strong>
           {isBoardExam && <div className="board-exam-batches" role="group" aria-label="Exam batch">
             {batchOptions.map(([batch, label]) => <button key={batch || 'unassigned'} type="button" className="outline-button" aria-pressed={activeBatch === batch} onClick={() => { setBoardExamBatch(batch); setShowAllRecords(false); }}>{label}</button>)}
           </div>}
@@ -916,7 +967,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
         </div>
         {isBoardReport && !loading && !loadError && <PassingRateChart items={tableItems} demoData={data.demo_data} />}
         {loading ? <div className="managed-empty" role="status">Loading records…</div> : loadError ? null : tableItems.length === 0 ? <div className="managed-empty">
-          {isBoardExam ? 'No student outcomes match the current filters.' : isAccreditationReview ? 'No accreditation records match these search and filter settings.' : section === 'assignments' ? 'No board exam requests for these filters.' : 'No records found.'}
+          {isBoardExam ? 'No student outcomes match the current filters.' : isAccreditationReview ? 'No accreditation records match these search and filter settings.' : 'No records found.'}
         </div> : <div className="scorecard-table-wrap" role="region" aria-label={config.title + " table"} tabIndex={0}><table className="scorecard-table">
           <thead><tr>
             {tableColumns.map(([key, label]) => <th scope="col" key={key}>{label.toUpperCase()}</th>)}
