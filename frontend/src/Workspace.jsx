@@ -769,7 +769,7 @@ function RankingTable({ title, kind, rows, selected, onSelect, expanded, onExpan
   </section>;
 }
 
-function DecisionBriefing({ year, available, recommendations, onNavigate }) {
+function DecisionBriefing({ year, available, recommendations, hasRecords, onNavigate }) {
   const [briefing, setBriefing] = useState(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -805,9 +805,9 @@ function DecisionBriefing({ year, available, recommendations, onNavigate }) {
       <div className="decision-briefing-heading">
         <div>
           <h3 id="decision-briefing-title">VPAA action plan</h3>
-          <p>{available
+          <p>{available && recommendations.length > 0
             ? 'Generate a briefing from aggregate counts and findings using Google Gemini.'
-            : 'Rule-based suggestions are ready to review. AI generation requires a backend Gemini configuration.'}</p>
+            : `The action plan uses ${year ? `records for ${year}` : 'records across all years'}.`}</p>
         </div>
         {available && recommendations.length > 0 && (
           <button className="outline-button" type="button" disabled={pending} onClick={generateBriefing}>
@@ -830,7 +830,9 @@ function DecisionBriefing({ year, available, recommendations, onNavigate }) {
             </li>
           ))}
         </ol>
-      ) : <p>No follow-up actions were flagged. The review queue shows which checks had source records.</p>}
+      ) : <p>{hasRecords
+        ? 'The available records did not flag any follow-up actions. See the review queue for individual results.'
+        : `No source records are available for ${year || 'the selected period'}.`}</p>}
     </article>
   );
 }
@@ -1091,7 +1093,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
     {section === 'ai-support' && !decisionReady && !loadError && <div className="managed-empty" role="status">Running record checks…</div>}
     {decisionReady && (
       <DecisionSupport key={pageYear} drafts={data.drafts || []} notice={data.notice} year={pageYear} reviewerId={reviewerId} onNavigate={onNavigate}>
-        <DecisionBriefing year={pageYear} available={data.ai_available} recommendations={data.recommendations || []} onNavigate={onNavigate} />
+        <DecisionBriefing year={pageYear} available={data.ai_available} recommendations={data.recommendations || []} hasRecords={data.drafts?.some((rule) => rule.total_count > 0)} onNavigate={onNavigate} />
       </DecisionSupport>
     )}
     {isAccreditationReview && <div className="faculty-tools accreditation-tools">

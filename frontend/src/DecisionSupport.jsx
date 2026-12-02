@@ -11,14 +11,15 @@ const chartLabels = {
   'student-submissions': ['Student requests', 'pending review', 'college requests'],
   'faculty-qualifications': ['Faculty qualifications', 'without a documented qualification', 'faculty profiles'],
   'kpi-requests': ['Board exam requests', 'open', 'requests'],
-  accreditation: ['Accreditation', 'without accreditation coverage', 'program and campus offerings'],
+  accreditation: ['Accreditation', 'without recorded accreditation', 'campus offerings'],
 };
 
 const ruleStates = {
-  attention: { label: 'Needs follow-up', order: 0 },
-  'no-data': { label: 'No source records', order: 1 },
-  clear: { label: 'No issues flagged', order: 2 },
+  attention: 'Needs follow-up',
+  'no-data': 'No source records',
+  clear: 'No issues flagged',
 };
+const reviewOrder = { pending: 0, reviewed: 1, clear: 2, 'no-data': 3 };
 
 const reviewSignature = (rule) => JSON.stringify([
   rule.state, rule.affected_count, rule.total_count, rule.finding,
@@ -35,10 +36,11 @@ function readReviews(storageKey) {
 
 function DecisionChart({ rules, year }) {
   const headingId = useId();
+  const scopes = rules.map((rule) => rule.scope).filter(Boolean);
   return (
     <section className="insight-card decision-chart" aria-labelledby={headingId}>
       <h3 id={headingId}>Records that need attention</h3>
-      <p>{year ? `Reporting year ${year}` : 'All years'}. Each bar shows the share of records flagged by its check.</p>
+      <p>{year ? `Reporting year ${year}` : 'All years'}. Each bar uses the records in scope for its check.</p>
       <ul className="decision-chart-rows">
         {rules.filter((rule) => chartLabels[rule.id]).map((rule) => {
           const [label, flagged, unit] = chartLabels[rule.id];
@@ -57,11 +59,17 @@ function DecisionChart({ rules, year }) {
                   </div>
                   <span className="decision-chart-count">{affected.toLocaleString()} of {total.toLocaleString()} {unit} {flagLabel}{overdue > 0 && ` · ${overdue.toLocaleString()} overdue`}</span>
                 </>
-              ) : <span className="decision-chart-count">No source records</span>}
+              ) : <span className="decision-chart-count">{year ? `No records for ${year}` : 'No source records'}</span>}
             </li>
           );
         })}
       </ul>
+      {scopes.length > 0 && (
+        <details className="decision-records">
+          <summary>How records are selected</summary>
+          <ul>{scopes.map((scope) => <li key={scope}>{scope}</li>)}</ul>
+        </details>
+      )}
     </section>
   );
 }
@@ -75,7 +83,7 @@ function RuleCard({ rule, reviewed, onReview, onNavigate }) {
     <article className="insight-card decision-rule" aria-labelledby={headingId}>
       <div className="decision-rule-heading">
         <h4 id={headingId}>{rule.title}</h4>
-        {state && <span className="decision-state" data-state={rule.state}>{state.label}</span>}
+        {state && <span className="decision-state" data-state={rule.state}>{state}</span>}
       </div>
       <p>{rule.finding}</p>
       {rule.state === 'attention' && <p><strong>Next step</strong> {rule.action}</p>}
@@ -119,18 +127,14 @@ export default function DecisionSupport({ drafts, notice, year, reviewerId, onNa
   const [filter, setFilter] = useState('all');
   const rules = drafts.map((rule) => ({ ...rule, id: rule.id || rule.title }));
   const status = (rule) => {
-    if (rule.state === 'clear') return 'clear';
+    if (rule.state !== 'attention') return rule.state;
     return reviews[rule.id] === reviewSignature(rule) ? 'reviewed' : 'pending';
   };
-  const counts = { pending: 0, reviewed: 0, clear: 0 };
+  const counts = { pending: 0, reviewed: 0, clear: 0, 'no-data': 0 };
   for (const rule of rules) counts[status(rule)] += 1;
   const visibleRules = rules
     .filter((rule) => filter === 'all' || status(rule) === 'pending')
-    .sort((left, right) => {
-      const order = { pending: 0, reviewed: 1, clear: 2 };
-      return order[status(left)] - order[status(right)]
-        || (ruleStates[left.state]?.order ?? 0) - (ruleStates[right.state]?.order ?? 0);
-    });
+    .sort((left, right) => reviewOrder[status(left)] - reviewOrder[status(right)]);
 
   function markReviewed(rule, checked) {
     const next = { ...reviews };
@@ -173,7 +177,7 @@ export default function DecisionSupport({ drafts, notice, year, reviewerId, onNa
               key={rule.id}
               rule={rule}
               reviewed={status(rule) === 'reviewed'}
-              onReview={rule.state === 'clear' ? null : (checked) => markReviewed(rule, checked)}
+              onReview={rule.state === 'attention' ? (checked) => markReviewed(rule, checked) : null}
               onNavigate={onNavigate}
             />
           ))}

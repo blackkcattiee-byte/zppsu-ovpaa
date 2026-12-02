@@ -69,6 +69,8 @@ Do not commit real credentials. Set secrets in Render's environment settings. Th
 
 VPAA reviewers can select a reporting year to compare pending student submissions, open and overdue board exam requests, and faculty and accreditation record coverage. The action plan links each suggestion to the supporting finding and source records. Click **Generate AI briefing** for tailored follow-up steps. The backend sends the reporting scope and aggregate observations to Google Gemini. The chart and rule-based action plan are also available without Gemini.
 
+Annual checks use the dates on their source records. Faculty checks use applications or qualification completions in the selected year. Accreditation checks use campus offerings documented by accreditation dates or board exam graduation records for that year. **All years** includes records across reporting periods, including historical accreditation. Request and submission review statuses reflect the current workflow.
+
 1. Create an API key in [Google AI Studio](https://aistudio.google.com/api-keys). Keep the key in the backend environment.
 2. With Docker Compose, set `GEMINI_API_KEY` in your local `.env` and run `docker compose up -d --build` from the project folder. On Render, set `GEMINI_API_KEY` in the backend service's Environment settings and redeploy. For XAMPP, set it in Apache's backend environment, enable PHP cURL, and restart Apache.
 3. Sign in as VPAA, open **Rule-based Decision Support**, and click **Generate AI briefing**.
