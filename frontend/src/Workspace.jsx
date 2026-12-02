@@ -397,6 +397,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const [campusFilter, setCampusFilter] = useState('');
   const [boardDepartmentFilter, setBoardDepartmentFilter] = useState(selectedDepartment);
   const [boardProgramFilter, setBoardProgramFilter] = useState('');
+  const [boardExamSearch, setBoardExamSearch] = useState('');
   const [boardExamBatch, setBoardExamBatch] = useState('all');
   const [reviewFilter, setReviewFilter] = useState('');
   const [openSubmission, setOpenSubmission] = useState(null);
@@ -442,7 +443,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
     setSelectedRanking(null);
     setShowAllDepartmentRankings(false);
     setShowAllProgramRankings(false);
-  }, [section, refresh, pageYear, boardDepartmentFilter, boardProgramFilter, accreditationSearch, departmentFilter, programFilter, campusFilter]);
+  }, [section, refresh, pageYear, boardDepartmentFilter, boardProgramFilter, boardExamSearch, accreditationSearch, departmentFilter, programFilter, campusFilter]);
 
   if (!config) return null;
 
@@ -515,10 +516,14 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const hasUnassignedBatch = isBoardExam && items.some((item) => item.exam_batch == null);
   const activeBatch = boardExamBatch === '' && !hasUnassignedBatch ? 'all' : boardExamBatch;
   const batchOptions = [['all', 'All batches'], ...BOARD_EXAM_BATCHES, ...(hasUnassignedBatch ? [['', 'Unassigned']] : [])];
-  const tableItems = isBoardExam ? items.filter((item) =>
-    (activeBatch === 'all' || String(item.exam_batch ?? '') === activeBatch)
-    && (!reviewEnabled || !reviewFilter || item.review_status === reviewFilter)
-  ) : items;
+  const boardExamQuery = boardExamSearch.trim().toLocaleLowerCase();
+  const tableItems = isBoardExam ? items.filter((item) => {
+    const searchable = [item.student_name, item.student_number, item.department, item.program, item.campus, item.request_title, item.graduation_year, item.exam_batch, item.percentile, item.review_status]
+      .map((value) => String(value ?? '')).join(' ').toLocaleLowerCase();
+    return (activeBatch === 'all' || String(item.exam_batch ?? '') === activeBatch)
+      && (!reviewEnabled || !reviewFilter || item.review_status === reviewFilter)
+      && (!boardExamQuery || searchable.includes(boardExamQuery));
+  }) : items;
   const tableColumns = reviewEnabled
     ? [config.columns[0], ['review_status', 'Review status'], ...config.columns.slice(1)]
     : config.columns;
@@ -665,6 +670,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
       </dl></article>}
     </section> : config.columns && <>
       {isBoardExam && <div className={`faculty-tools board-exam-tools${reviewEnabled ? ' with-review-status' : ''}`}>
+        <label className="board-exam-search"><span>Search student outcomes</span><input type="search" value={boardExamSearch} onChange={(event) => setBoardExamSearch(event.target.value)} placeholder="Student name, number, program, campus, year…" /></label>
         <label><span>Department</span><select value={boardDepartmentFilter} onChange={(event) => { setBoardDepartmentFilter(event.target.value); setBoardProgramFilter(''); setShowAllRecords(false); }}><option value="">{isCollege ? ownDepartmentName : 'All departments'}</option>{!isCollege && boardDepartments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label>
         <label><span>Program</span><select value={boardProgramFilter} onChange={(event) => { setBoardProgramFilter(event.target.value); setShowAllRecords(false); }}><option value="">All programs</option>{boardPrograms.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label>
         <YearSelect selectedYear={pageYear} onChange={(year) => { setShowAllRecords(false); setPageYearOverride(year); }} />

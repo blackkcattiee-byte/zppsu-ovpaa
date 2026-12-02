@@ -471,6 +471,19 @@ body { min-width: 0; }
 .faculty-tools :is(input, select) { min-width: 0; min-height: 42px; border-radius: 8px; font-size: .875rem; }
 .faculty-tools .year-filter { height: auto; justify-self: stretch; }
 .faculty-tools .year-filter select { height: 42px; }
+.board-exam-tools { grid-template-columns: minmax(260px, 2fr) repeat(3, minmax(145px, 1fr)); }
+.board-exam-tools > label { height: auto; font-size: .875rem; letter-spacing: normal; }
+.board-exam-tools :is(input, select) { min-width: 0; min-height: 42px; border-radius: 8px; font-size: .875rem; }
+.board-exam-tools .board-exam-search { grid-column: span 2; }
+.board-exam-tools :is(input, select):focus { outline: 0; border-color: #9c5063; box-shadow: 0 0 0 3px #7b1a3014; }
+@media (max-width: 1100px) {
+  .board-exam-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .board-exam-tools .board-exam-search { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .board-exam-tools { grid-template-columns: minmax(0, 1fr); }
+  .board-exam-tools .board-exam-search { grid-column: auto; }
+}
 .faculty-detail dt, .faculty-entry-status { font-size: .75rem; }
 .faculty-detail dd, .insight-card p, .review-check, .review-notice { font-size: .875rem; }
 .scorecard-table th {
