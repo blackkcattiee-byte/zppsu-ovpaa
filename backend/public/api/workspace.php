@@ -196,36 +196,62 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 $items = $pdo->query($accreditationSql . ' ORDER BY a.updated_at DESC')->fetchAll();
                 return ['items' => $items, 'lookups' => $lookups];
             case 'assignments':
+                $conditions = [];
+                $params = [];
+                $submissionScope = '';
+                $department = "COALESCE(rd.name, pd.name, scope.departments, 'No eligible departments')";
+                $program = "COALESCE(rp.name, scope.programs, 'No eligible board exam programs')";
+                $programScope = "LEFT JOIN LATERAL (
+                    SELECT STRING_AGG(DISTINCT d.name, ' · ' ORDER BY d.name) AS departments,
+                           STRING_AGG(DISTINCT p.name, ' · ' ORDER BY p.name) AS programs
+                    FROM programs p
+                    JOIN departments d ON d.id = p.department_id
+                    WHERE p.board_exam = TRUE
+                      AND (d.id = r.department_id OR (r.department_id IS NULL AND d.name IN (
+                          'College of Engineering and Technology', 'College of Teacher Education'
+                      )))
+                ) scope ON r.program_id IS NULL";
                 if ($isDepartmentAccount) {
-                    $departmentLiteral = $pdo->quote($departmentName);
-                    $yearCondition = $selectedYear === null ? '' : " AND r.academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
-                    $items = $pdo->query("SELECT r.id,r.title,r.instructions,r.academic_year,r.exam_name,r.due_date,r.status,a.display_name AS created_by,rd.name AS department,rp.name AS program,COUNT(b.id) FILTER (WHERE d.name={$departmentLiteral})::int AS records_entered FROM kpi_requests r JOIN accounts a ON a.id=r.created_by LEFT JOIN departments rd ON rd.id=r.department_id LEFT JOIN programs rp ON rp.id=r.program_id LEFT JOIN board_exam_records b ON b.request_id=r.id LEFT JOIN programs p ON p.id=b.program_id LEFT JOIN departments d ON d.id=p.department_id WHERE (r.department_id IS NULL OR rd.name={$departmentLiteral}){$yearCondition} GROUP BY r.id,a.display_name,rd.name,rp.name ORDER BY r.created_at DESC")->fetchAll();
-                } else {
-                    $yearCondition = $selectedYear === null ? '' : " WHERE r.academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
-                    $items = $pdo->query("SELECT r.id, r.title, r.instructions, r.academic_year, r.exam_name, r.due_date, r.status,
-                            a.display_name AS created_by,
-                            COALESCE(rd.name, pd.name, scope.departments, 'No eligible departments') AS department,
-                            COALESCE(rp.name, scope.programs, 'No eligible board exam programs') AS program,
-                            (SELECT COUNT(*)::int FROM board_exam_records b WHERE b.request_id = r.id) AS records_entered
-                        FROM kpi_requests r
-                        JOIN accounts a ON a.id = r.created_by
-                        LEFT JOIN departments rd ON rd.id = r.department_id
-                        LEFT JOIN programs rp ON rp.id = r.program_id
-                        LEFT JOIN departments pd ON pd.id = rp.department_id
-                        LEFT JOIN LATERAL (
-                            SELECT STRING_AGG(DISTINCT d.name, ' · ' ORDER BY d.name) AS departments,
-                                   STRING_AGG(DISTINCT p.name, ' · ' ORDER BY p.name) AS programs
-                            FROM programs p
-                            JOIN departments d ON d.id = p.department_id
-                            WHERE p.board_exam = TRUE
-                              AND (d.id = r.department_id OR (r.department_id IS NULL AND d.name IN (
-                                  'College of Engineering and Technology', 'College of Teacher Education'
-                              )))
-                        ) scope ON r.program_id IS NULL
-                        {$yearCondition}
-                        ORDER BY r.created_at DESC")->fetchAll();
+                    $department = 'COALESCE(rd.name, pd.name)';
+                    $program = 'rp.name';
+                    $programScope = '';
+                    $submissionScope = ' AND d.name = ?';
+                    $conditions[] = '(COALESCE(r.department_id, rp.department_id) IS NULL OR COALESCE(rd.name, pd.name) = ?)';
+                    array_push($params, $departmentName, $departmentName);
                 }
-                return ['items' => $items, 'lookups' => $lookups];
+                if ($selectedYear !== null) {
+                    $conditions[] = 'r.academic_year ~ ?';
+                    $params[] = "(^|[^0-9]){$selectedYear}([^0-9]|$)";
+                }
+                $where = $conditions ? 'WHERE ' . implode(' AND ', $conditions) : '';
+                $statement = $pdo->prepare("SELECT r.id, r.title, r.instructions, r.academic_year, r.exam_name, r.due_date, r.status,
+                        a.display_name AS created_by, {$department} AS department, {$program} AS program,
+                        submissions.records_entered,
+                        CASE
+                            WHEN submissions.needs_review THEN 'current'
+                            WHEN submissions.has_approval THEN 'approved'
+                            WHEN r.status = 'open' THEN 'current'
+                            ELSE 'closed'
+                        END AS request_group
+                    FROM kpi_requests r
+                    JOIN accounts a ON a.id = r.created_by
+                    LEFT JOIN departments rd ON rd.id = r.department_id
+                    LEFT JOIN programs rp ON rp.id = r.program_id
+                    LEFT JOIN departments pd ON pd.id = rp.department_id
+                    {$programScope}
+                    CROSS JOIN LATERAL (
+                        SELECT COUNT(*)::int AS records_entered,
+                               BOOL_OR(b.review_status IN ('pending', 'returned')) AS needs_review,
+                               BOOL_OR(b.review_status = 'approved') AS has_approval
+                        FROM board_exam_records b
+                        JOIN programs p ON p.id = b.program_id
+                        JOIN departments d ON d.id = p.department_id
+                        WHERE b.request_id = r.id{$submissionScope}
+                    ) submissions
+                    {$where}
+                    ORDER BY r.created_at DESC, r.id DESC");
+                $statement->execute($params);
+                return ['items' => $statement->fetchAll(), 'lookups' => $lookups];
             case 'users':
                 $yearCondition = $selectedYear === null ? '' : ' WHERE EXTRACT(YEAR FROM created_at) = ' . $selectedYear;
                 $items = $pdo->query('SELECT id,display_name,email,role,active,created_at FROM accounts' . $yearCondition . ' ORDER BY display_name')->fetchAll();
