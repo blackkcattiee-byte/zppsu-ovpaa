@@ -64,7 +64,8 @@ CREATE TABLE IF NOT EXISTS faculty_qualifications (
     degree_name VARCHAR(200) NOT NULL,
     field_of_study VARCHAR(200),
     institution VARCHAR(200),
-    year_completed SMALLINT CHECK (year_completed IS NULL OR year_completed BETWEEN 1900 AND 2200)
+    year_completed SMALLINT CHECK (year_completed IS NULL OR year_completed BETWEEN 1900 AND 2200),
+    graduation_date DATE
 );
 
 CREATE TABLE IF NOT EXISTS program_accreditations (

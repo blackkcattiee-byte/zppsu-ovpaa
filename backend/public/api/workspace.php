@@ -71,7 +71,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                     'accredited_programs' => (int) $pdo->query("SELECT COUNT(DISTINCT (program_id, campus_id)) FROM program_accreditations WHERE status = 'current'")->fetchColumn(),
                 ]];
             case 'faculty':
-                $facultySql = 'SELECT f.id, f.employee_no, f.full_name, f.department_id, f.program_id, f.campus_id, f.application_date, f.studying_masters::int AS studying_masters, f.studying_doctorate::int AS studying_doctorate, f.studying_post_doctorate::int AS studying_post_doctorate, d.name AS department, p.name AS program, c.name AS campus, f.appointment_type, f.academic_rank, COALESCE(string_agg(DISTINCT q.degree_name, \' · \' ORDER BY q.degree_name), \'\') AS qualifications, COALESCE(string_agg(DISTINCT q.degree_level || \' | \' || q.degree_name || \' | \' || COALESCE(q.field_of_study, \'\') || \' | \' || COALESCE(q.institution, \'\') || \' | \' || COALESCE(q.year_completed::text, \'\'), E\'\\n\' ORDER BY q.degree_level || \' | \' || q.degree_name || \' | \' || COALESCE(q.field_of_study, \'\') || \' | \' || COALESCE(q.institution, \'\') || \' | \' || COALESCE(q.year_completed::text, \'\')), \'\') AS qualification_details, COALESCE(string_agg(DISTINCT q.degree_level, \',\' ORDER BY q.degree_level), \'\') AS attainment_levels, string_agg(DISTINCT q.year_completed::text, \' · \' ORDER BY q.year_completed::text) AS qualification_years FROM faculty f JOIN departments d ON d.id=f.department_id LEFT JOIN programs p ON p.id=f.program_id LEFT JOIN campuses c ON c.id=f.campus_id LEFT JOIN faculty_qualifications q ON q.faculty_id=f.id';
+                $facultySql = 'SELECT f.id, f.employee_no, f.full_name, f.department_id, f.program_id, f.campus_id, f.application_date, f.studying_masters::int AS studying_masters, f.studying_doctorate::int AS studying_doctorate, f.studying_post_doctorate::int AS studying_post_doctorate, d.name AS department, p.name AS program, c.name AS campus, f.appointment_type, f.academic_rank, COALESCE(string_agg(DISTINCT q.degree_name, \' · \' ORDER BY q.degree_name), \'\') AS qualifications, COALESCE(string_agg(DISTINCT q.degree_level || \' | \' || q.degree_name || \' | \' || COALESCE(q.field_of_study, \'\') || \' | \' || COALESCE(q.institution, \'\') || \' | \' || COALESCE(q.graduation_date::text, q.year_completed::text, \'\'), E\'\\n\' ORDER BY q.degree_level || \' | \' || q.degree_name || \' | \' || COALESCE(q.field_of_study, \'\') || \' | \' || COALESCE(q.institution, \'\') || \' | \' || COALESCE(q.graduation_date::text, q.year_completed::text, \'\')), \'\') AS qualification_details, COALESCE(string_agg(DISTINCT q.degree_level, \',\' ORDER BY q.degree_level), \'\') AS attainment_levels, string_agg(DISTINCT q.year_completed::text, \' · \' ORDER BY q.year_completed::text) AS qualification_years, (SELECT qh.degree_level || \' | \' || qh.degree_name || \' | \' || COALESCE(qh.institution, \'\') || \' | \' || COALESCE(qh.graduation_date::text, qh.year_completed::text, \'\') FROM faculty_qualifications qh WHERE qh.faculty_id=f.id ORDER BY CASE qh.degree_level WHEN \'post_doctorate\' THEN 4 WHEN \'doctorate\' THEN 3 WHEN \'masters\' THEN 2 WHEN \'bachelors\' THEN 1 ELSE 0 END DESC, qh.graduation_date DESC NULLS LAST, qh.year_completed DESC NULLS LAST, qh.id DESC LIMIT 1) AS highest_education_detail FROM faculty f JOIN departments d ON d.id=f.department_id LEFT JOIN programs p ON p.id=f.program_id LEFT JOIN campuses c ON c.id=f.campus_id LEFT JOIN faculty_qualifications q ON q.faculty_id=f.id';
                 if ($selectedYear !== null) $facultySql .= ' WHERE EXTRACT(YEAR FROM f.application_date) = ' . $selectedYear;
                 $items = $pdo->query($facultySql . ' GROUP BY f.id, d.name, p.name, c.name ORDER BY lower(f.full_name), f.id')->fetchAll();
                 return ['items' => $items, 'lookups' => $lookups];
@@ -314,20 +314,34 @@ try {
             );
             $studyUpdate->execute([...$studyStatuses, $id]);
             if (trim((string) ($input['degree_name'] ?? '')) !== '') {
-                $q = $pdo->prepare('INSERT INTO faculty_qualifications (faculty_id,degree_level,degree_name,field_of_study,institution,year_completed) VALUES (?,?,?,?,?,NULLIF(?,\'\')::smallint)');
-                $q->execute([$id, $input['degree_level'] ?? 'masters', trim((string) $input['degree_name']), trim((string) ($input['field_of_study'] ?? '')) ?: null, trim((string) ($input['institution'] ?? '')) ?: null, (string) ($input['year_completed'] ?? '')]);
+                $graduationDate = trim((string) ($input['graduation_date'] ?? ''));
+                if ($graduationDate !== '' && !preg_match('/^(19|20|21|22)\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/', $graduationDate)) throw new InvalidArgumentException('Enter a valid graduation date.');
+                if ($graduationDate !== '' && !checkdate((int) substr($graduationDate, 5, 2), (int) substr($graduationDate, 8, 2), (int) substr($graduationDate, 0, 4))) throw new InvalidArgumentException('Enter a valid graduation date.');
+                $completedYear = $graduationDate !== '' ? substr($graduationDate, 0, 4) : trim((string) ($input['year_completed'] ?? ''));
+                if ($completedYear !== '' && (!ctype_digit($completedYear) || (int) $completedYear < 1900 || (int) $completedYear > 2200)) throw new InvalidArgumentException('Graduation year must be between 1900 and 2200.');
+                $q = $pdo->prepare('INSERT INTO faculty_qualifications (faculty_id,degree_level,degree_name,field_of_study,institution,year_completed,graduation_date) VALUES (?,?,?,?,?,NULLIF(?,\'\')::smallint,NULLIF(?,\'\')::date)');
+                $q->execute([$id, $input['degree_level'] ?? 'masters', trim((string) $input['degree_name']), trim((string) ($input['field_of_study'] ?? '')) ?: null, trim((string) ($input['institution'] ?? '')) ?: null, $completedYear, $graduationDate]);
             }
             $levelAliases = ['bachelors' => 'bachelors', 'bachelor' => 'bachelors', 'masters' => 'masters', 'masteral' => 'masters', 'doctorate' => 'doctorate', 'doctoral' => 'doctorate', 'post_doctorate' => 'post_doctorate', 'post doctorate' => 'post_doctorate', 'other' => 'other'];
-            $qualificationInsert = $pdo->prepare('INSERT INTO faculty_qualifications (faculty_id,degree_level,degree_name,field_of_study,institution,year_completed) VALUES (?,?,?,?,?,NULLIF(?,\'\')::smallint)');
+            $qualificationInsert = $pdo->prepare('INSERT INTO faculty_qualifications (faculty_id,degree_level,degree_name,field_of_study,institution,year_completed,graduation_date) VALUES (?,?,?,?,?,NULLIF(?,\'\')::smallint,NULLIF(?,\'\')::date)');
             foreach (preg_split('/\\r?\\n/', (string) ($input['additional_qualifications'] ?? '')) as $line) {
                 if (trim($line) === '') continue;
                 $parts = array_map('trim', explode('|', $line));
                 $levelKey = strtolower($parts[0] ?? '');
                 $degreeName = $parts[1] ?? '';
-                if (!isset($levelAliases[$levelKey]) || $degreeName === '') throw new InvalidArgumentException('Additional qualifications must use: degree level | degree name | field | institution | year.');
-                $year = $parts[4] ?? '';
-                if ($year !== '' && (!ctype_digit($year) || (int) $year < 1900 || (int) $year > 2200)) throw new InvalidArgumentException('Qualification year must be between 1900 and 2200.');
-                $qualificationInsert->execute([$id, $levelAliases[$levelKey], $degreeName, ($parts[2] ?? '') ?: null, ($parts[3] ?? '') ?: null, $year]);
+                if (!isset($levelAliases[$levelKey]) || $degreeName === '') throw new InvalidArgumentException('Additional qualifications must use: degree level | degree name | field | school | graduation date or year.');
+                $completion = $parts[4] ?? '';
+                $graduationDate = '';
+                $year = '';
+                if ($completion !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $completion)) {
+                    if (!checkdate((int) substr($completion, 5, 2), (int) substr($completion, 8, 2), (int) substr($completion, 0, 4))) throw new InvalidArgumentException('Enter a valid graduation date for each qualification.');
+                    $graduationDate = $completion;
+                    $year = substr($completion, 0, 4);
+                } else {
+                    $year = $completion;
+                    if ($year !== '' && (!ctype_digit($year) || (int) $year < 1900 || (int) $year > 2200)) throw new InvalidArgumentException('Graduation year must be between 1900 and 2200.');
+                }
+                $qualificationInsert->execute([$id, $levelAliases[$levelKey], $degreeName, ($parts[2] ?? '') ?: null, ($parts[3] ?? '') ?: null, $year, $graduationDate]);
             }
             write_audit($pdo,$user,$action,'faculty',$id,['full_name'=>$name]);
             break;

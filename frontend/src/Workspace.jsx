@@ -27,7 +27,7 @@ const MODULES = {
     fields: [
       ['full_name','Full name','text',true],['employee_no','University number','text'],['department_id','Department','select',true,'departments'],['program_id','Program','select',false,'programs'],['campus_id','Campus','select',false,'campuses'],
       ['appointment_type','Employment status','select',true,[['regular','Regular'],['visiting','VL']]],['academic_rank','Academic rank','text'],['application_date','Date of application','date'],
-      ['degree_name','Highest degree','text'],['degree_level','Degree level','select',false,[['masters','Master’s'],['doctorate','Doctorate'],['post_doctorate','Post doctorate'],['bachelors','Bachelor’s'],['other','Other']]],['field_of_study','Field of study','text'],['institution','Institution','text'],['year_completed','Year completed','number'],
+      ['degree_name','Highest degree','text'],['degree_level','Degree level','select',false,[['masters','Master’s'],['doctorate','Doctorate'],['post_doctorate','Post doctorate'],['bachelors','Bachelor’s'],['other','Other']]],['field_of_study','Field of study','text'],['institution','School / institution','text'],['graduation_date','Graduation date','date'],
       ['additional_qualifications','Additional qualifications','textarea'],
     ], columns: [['full_name','Faculty member'],['department','Department'],['campus','Campus'],['appointment_type','Appointment'],['academic_rank','Rank'],['qualification_years','Qualification year(s)'],['qualifications','Qualifications']],
   },
@@ -114,6 +114,11 @@ function attainmentLabels(levels = '') {
   return String(levels).split(',').filter(Boolean).map((level) => labels[level] || level);
 }
 
+function highestEducationSummary(detail = '') {
+  const [level = '', degree = '', school = '', graduated = ''] = String(detail).split('|').map((part) => part.trim());
+  return [attainmentLabels(level)[0] || level, degree, school, graduated ? `Graduated ${graduated}` : ''].filter(Boolean).join(' · ');
+}
+
 function PassingRateChart({ items }) {
   const [expanded, setExpanded] = useState(false);
   const graded = items.filter(({ passing_rate }) => passing_rate != null);
@@ -169,7 +174,7 @@ function WorkspaceFields({ fields, data, section, form, setForm, fixedRequest = 
         name={name}
         rows="2"
         required={required}
-        placeholder={name === 'additional_qualifications' ? 'One per line: degree level | degree name | field of study | institution | year completed' : undefined}
+        placeholder={name === 'additional_qualifications' ? 'One per line: degree level | degree name | field of study | school | graduation date (YYYY-MM-DD)' : undefined}
         value={value}
         onChange={onChange}
       /> : <input
@@ -676,7 +681,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
         </tr>)}</tbody></table></div>
       </div>}
       {!loading && !loadError && selectedFaculty && filteredFaculty.some((record) => record.id === selectedFaculty.id) && <article id="faculty-profile" className="faculty-detail" tabIndex={-1}><div className="faculty-detail-heading"><div><span className="panel-kicker">FACULTY PROFILE</span><h3>{selectedFaculty.full_name}</h3></div>{isIqa && <button type="button" className="outline-button" onClick={() => startEdit(selectedFaculty)}>Edit record</button>}</div><dl>
-        <div><dt>Name</dt><dd>{selectedFaculty.full_name}</dd></div><div><dt>University number</dt><dd>{displayValue(selectedFaculty.employee_no)}</dd></div><div><dt>Employment status</dt><dd>{selectedFaculty.appointment_type === 'regular' ? 'Regular' : 'Visiting Lecturer (VL)'}</dd></div><div><dt>Department</dt><dd>{displayValue(selectedFaculty.department)}</dd></div><div><dt>Program</dt><dd>{displayValue(selectedFaculty.program)}</dd></div><div><dt>Rank</dt><dd>{displayValue(selectedFaculty.academic_rank)}</dd></div><div><dt>Highest educational attainment</dt><dd>{attainmentLabels(selectedFaculty.attainment_levels).join(' · ') || 'Not recorded'}</dd></div><div><dt>Graduate studies in progress</dt><dd>{facultyStudyLevels.filter(([key]) => Number(selectedFaculty[key]) === 1).map(([, label]) => label).join(' · ') || 'None recorded'}</dd></div><div><dt>Qualifications</dt><dd>{displayValue(selectedFaculty.qualification_details || selectedFaculty.qualifications)}</dd></div><div><dt>Date of application</dt><dd>{displayValue(selectedFaculty.application_date)}</dd></div>
+        <div><dt>Name</dt><dd>{selectedFaculty.full_name}</dd></div><div><dt>University number</dt><dd>{displayValue(selectedFaculty.employee_no)}</dd></div><div><dt>Employment status</dt><dd>{selectedFaculty.appointment_type === 'regular' ? 'Regular' : 'Visiting Lecturer (VL)'}</dd></div><div><dt>Department</dt><dd>{displayValue(selectedFaculty.department)}</dd></div><div><dt>Program</dt><dd>{displayValue(selectedFaculty.program)}</dd></div><div><dt>Rank</dt><dd>{displayValue(selectedFaculty.academic_rank)}</dd></div><div><dt>Highest educational attainment</dt><dd>{highestEducationSummary(selectedFaculty.highest_education_detail) || attainmentLabels(selectedFaculty.attainment_levels).join(' · ') || 'Not recorded'}</dd></div><div><dt>Graduate studies in progress</dt><dd>{facultyStudyLevels.filter(([key]) => Number(selectedFaculty[key]) === 1).map(([, label]) => label).join(' · ') || 'None recorded'}</dd></div><div><dt>Qualifications</dt><dd>{displayValue(selectedFaculty.qualification_details || selectedFaculty.qualifications)}</dd></div><div><dt>Date of application</dt><dd>{displayValue(selectedFaculty.application_date)}</dd></div>
       </dl></article>}
     </section> : config.columns && <>
       {isBoardExam && <div className="faculty-tools board-exam-tools">

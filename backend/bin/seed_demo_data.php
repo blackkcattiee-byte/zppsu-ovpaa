@@ -61,9 +61,9 @@ try {
         JOIN (SELECT id,row_number() OVER (ORDER BY id)-1 AS n FROM departments) d ON d.n=(y-2000)%(SELECT COUNT(*) FROM departments)
         JOIN (SELECT id,row_number() OVER (ORDER BY id)-1 AS n FROM campuses) c ON c.n=(y-2000)%(SELECT COUNT(*) FROM campuses)
         ON CONFLICT (employee_no) DO NOTHING");
-    $pdo->exec("INSERT INTO faculty_qualifications (faculty_id,degree_level,degree_name,field_of_study,institution,year_completed)
+    $pdo->exec("INSERT INTO faculty_qualifications (faculty_id,degree_level,degree_name,field_of_study,institution,year_completed,graduation_date)
         SELECT f.id, CASE WHEN y<2009 THEN 'bachelors' WHEN y<2018 THEN 'masters' ELSE 'doctorate' END,
-        CASE WHEN y<2009 THEN 'Bachelor' WHEN y<2018 THEN 'Master' ELSE 'Doctorate' END||' degree (Demo)',d.name,'ZPPSU Demo Records',y
+        CASE WHEN y<2009 THEN 'Bachelor' WHEN y<2018 THEN 'Master' ELSE 'Doctorate' END||' degree (Demo)',d.name,'ZPPSU Demo Records',y,make_date(y,6,30)
         FROM faculty f JOIN generate_series(2000,2026) y ON f.employee_no='DEMO-F-'||y JOIN departments d ON d.id=f.department_id
         WHERE NOT EXISTS (SELECT 1 FROM faculty_qualifications q WHERE q.faculty_id=f.id AND q.degree_name=CASE WHEN y<2009 THEN 'Bachelor' WHEN y<2018 THEN 'Master' ELSE 'Doctorate' END||' degree (Demo)')");
     $pdo->exec("INSERT INTO kpi_requests (title,instructions,academic_year,exam_name,due_date,status,created_by)
