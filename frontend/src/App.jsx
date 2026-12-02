@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import PortalIcon from './PortalIcon.jsx';
-import Workspace, { YearSelect } from './Workspace.jsx';
+import Workspace, { LIST_PREVIEW_LIMIT, YearSelect } from './Workspace.jsx';
 import ScorecardEditor from './ScorecardEditor.jsx';
 
 // Production API calls stay on the Vercel origin so mobile browsers treat the
@@ -67,7 +67,7 @@ function AccreditationAttention({ rows, visibleRows, loading, error, showAll, on
       <h2 id="accreditation-attention-title">Programs requiring accreditation attention</h2>
       <div className="panel-heading-actions table-panel-actions">
         <button className="panel-link" type="button" onClick={onOpen}>Open IQA accreditation <span aria-hidden="true">→</span></button>
-        {!loading && !error && rows?.length > 10 && <button
+        {!loading && !error && rows?.length > LIST_PREVIEW_LIMIT && <button
           className="outline-button"
           type="button"
           aria-expanded={showAll}
@@ -90,6 +90,7 @@ function AccreditationAttention({ rows, visibleRows, loading, error, showAll, on
 
 function BoardExamPassingChart({ breakdown, loading }) {
   const [view, setView] = useState('all');
+  const [expanded, setExpanded] = useState(false);
   const groups = breakdown?.[view] ?? [];
   const total = groups.reduce((sum, group) => sum + group.passed, 0);
   let end = 0;
@@ -99,11 +100,12 @@ function BoardExamPassingChart({ breakdown, loading }) {
     return { ...group, start, end, color: `hsl(${index * 137.508 % 360} 54% ${index % 2 === 0 ? 38 : 52}%)` };
   });
   const stops = slices.map(({ color, start, end }) => `${color} ${start}% ${end}%`).join(', ');
+  const visibleSlices = expanded ? slices : slices.slice(0, LIST_PREVIEW_LIMIT);
 
   return <div className="board-passing-chart">
     <div className="board-passing-heading">
       <h3>Passing records by {passingViews[view][1].toLowerCase()}</h3>
-      <label>View <select value={view} onChange={(event) => setView(event.target.value)}>
+      <label>View <select value={view} onChange={(event) => { setView(event.target.value); setExpanded(false); }}>
         {Object.entries(passingViews).map(([key, [label]]) => <option value={key} key={key}>{label}</option>)}
       </select></label>
     </div>
@@ -113,12 +115,13 @@ function BoardExamPassingChart({ breakdown, loading }) {
       </div>
       <table className="board-passing-legend">
         <thead><tr><th scope="col">{passingViews[view][1]}</th><th scope="col">Passed</th><th scope="col">Share</th></tr></thead>
-        <tbody>{slices.map(({ label, passed, color }, index) => <tr key={`${label}-${index}`}>
+        <tbody>{visibleSlices.map(({ label, passed, color }, index) => <tr key={`${label}-${index}`}>
           <th scope="row"><span className="board-passing-swatch" aria-hidden="true" style={{ background: color }} />{label}</th>
           <td>{formatValue(passed)}</td><td>{formatValue(100 * passed / total)}%</td>
         </tr>)}</tbody>
         <tfoot><tr><th scope="row">Total</th><td>{formatValue(total)}</td><td>100%</td></tr></tfoot>
       </table>
+      {slices.length > LIST_PREVIEW_LIMIT && <button type="button" className="outline-button" aria-expanded={expanded} onClick={() => setExpanded((showing) => !showing)}>{expanded ? 'Show less' : `See more (${slices.length - visibleSlices.length} remaining)`}</button>}
     </div>}
   </div>;
 }
@@ -164,6 +167,8 @@ export default function App() {
   const [draftYear, setDraftYear] = useState('');
   const [showAllAccreditation, setShowAllAccreditation] = useState(false);
   const [showAllDashboardScorecards, setShowAllDashboardScorecards] = useState(false);
+  const [showAllPriorities, setShowAllPriorities] = useState(false);
+  const [showAllScorecards, setShowAllScorecards] = useState(false);
   const [scorecardsYear, setScorecardsYear] = useState('');
   const [editingMeasure, setEditingMeasure] = useState(null);
   const [scorecardNotice, setScorecardNotice] = useState('');
@@ -243,7 +248,9 @@ export default function App() {
   useEffect(() => {
     setShowAllDashboardScorecards(false);
     setShowAllAccreditation(false);
-  }, [activeSection, dashboardYear, dashboardDepartment]);
+    setShowAllPriorities(false);
+    setShowAllScorecards(false);
+  }, [activeSection, dashboardYear, dashboardDepartment, scorecardsYear]);
 
   useEffect(() => {
     setDraftDepartment(dashboardDepartment);
@@ -383,19 +390,21 @@ export default function App() {
     const activeItem = visibleNavigation.find((item) => item.id === sidebarSection) || visibleNavigation[0];
     const counts = overview?.counts || {};
     const accreditationAttention = overview?.accreditation_attention;
-    const visibleAccreditation = showAllAccreditation ? accreditationAttention : accreditationAttention?.slice(0, 10);
+    const visibleAccreditation = showAllAccreditation ? accreditationAttention : accreditationAttention?.slice(0, LIST_PREVIEW_LIMIT);
     const departments = overview?.departments ?? [];
     const boardExam = overviewLoading || overviewError ? null : overview?.board_exam_overview;
     const gradedExams = boardExam ? boardExam.passed + boardExam.failed : 0;
     const passingRate = gradedExams > 0 ? `${formatValue(boardExam.passed / gradedExams * 100)}%` : 'No graded results';
     const scorecards = overview?.scorecards || [];
-    const dashboardScorecards = showAllDashboardScorecards ? scorecards : scorecards.slice(0, 10);
+    const dashboardScorecards = showAllDashboardScorecards ? scorecards : scorecards.slice(0, LIST_PREVIEW_LIMIT);
+    const visibleScorecards = showAllScorecards ? scorecards : scorecards.slice(0, LIST_PREVIEW_LIMIT);
     const latestMeasures = new Map();
     for (const measure of scorecards) {
       const key = JSON.stringify([measure.strategic_area, measure.indicator]);
       if (!latestMeasures.has(key)) latestMeasures.set(key, measure);
     }
     const priorities = [...latestMeasures.values()].filter((item) => item.actual_value !== null && Number(item.actual_value) < Number(item.target_value));
+    const visiblePriorities = showAllPriorities ? priorities : priorities.slice(0, LIST_PREVIEW_LIMIT);
     const onTrack = [...latestMeasures.values()].filter((item) => item.actual_value !== null && Number(item.actual_value) >= Number(item.target_value)).length;
     const openScorecards = () => { setScorecardsYear(dashboardYear); navigate('scorecards'); };
     const scorecardEditor = user.role === 'vpaa' && editingMeasure && <ScorecardEditor
@@ -554,7 +563,7 @@ export default function App() {
               <div className="panel-heading-actions table-panel-actions">
                 {user.role === 'vpaa' && !editingMeasure && <button type="button" className="outline-button" onClick={() => openMeasureEditor()}>Add KPI measure</button>}
                 <button type="button" className="panel-link" onClick={openScorecards}>View full scorecard <span aria-hidden="true">→</span></button>
-                {!overviewLoading && !overviewError && scorecards.length > 10 && <button
+                {!overviewLoading && !overviewError && scorecards.length > LIST_PREVIEW_LIMIT && <button
                   type="button"
                   className="outline-button"
                   aria-expanded={showAllDashboardScorecards}
@@ -575,9 +584,9 @@ export default function App() {
             })}</tbody></table></div>}
           </section>
             <section className="scorecard-panel performance-panel" aria-labelledby="priority-review-title">
-              <div className="panel-heading"><div><h2 id="priority-review-title">Priority review</h2><p>Latest university-wide measures below target</p></div></div>
+              <div className="panel-heading"><div><h2 id="priority-review-title">Priority review</h2><p>Latest university-wide measures below target</p></div>{priorities.length > LIST_PREVIEW_LIMIT && <button type="button" className="outline-button" aria-expanded={showAllPriorities} onClick={() => setShowAllPriorities((showing) => !showing)}>{showAllPriorities ? 'Show less' : `See more (${priorities.length - visiblePriorities.length} remaining)`}</button>}</div>
               {overviewLoading || overviewError || !priorities.length ? <div className="managed-empty" role="status">{overviewLoading ? 'Loading priorities…' : overviewError ? 'Priorities are unavailable.' : 'No reported measures are below target.'}</div> :
-                <ul className="priority-list">{priorities.map((item) => <li key={item.id}><strong>{item.indicator}</strong><small>{formatMeasure(item.actual_value, item.unit)} actual · {formatMeasure(item.target_value, item.unit)} target · {item.academic_year}</small></li>)}</ul>}
+                <ul className="priority-list">{visiblePriorities.map((item) => <li key={item.id}><strong>{item.indicator}</strong><small>{formatMeasure(item.actual_value, item.unit)} actual · {formatMeasure(item.target_value, item.unit)} target · {item.academic_year}</small></li>)}</ul>}
             </section>
           </div>
         </div> : currentSection === 'scorecards' ? <div className="module-placeholder scorecard-management">
@@ -587,8 +596,8 @@ export default function App() {
           </div>
           {scorecardEditor}
           {measureNotice}
-          <div className="managed-scorecards"><div className="managed-heading"><strong>{scorecardsYear ? `Measures for ${scorecardsYear}` : 'Current measures'}</strong><span>{overviewLoading ? 'Loading…' : overviewError ? 'Unavailable' : `${scorecards.length} shown`}</span><YearSelect selectedYear={scorecardsYear} onChange={setScorecardsYear} /></div>
-            {overviewLoading ? <div className="managed-empty" role="status">Loading KPI scorecards…</div> : overviewError ? <div className="managed-empty" role="alert">{overviewError} <button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div> : scorecards.length === 0 ? <div className="managed-empty">{scorecardsYear ? `No institutional measures for ${scorecardsYear}.` : 'No institutional measures have been added yet.'}</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th>{user.role === 'vpaa' && <th>ACTIONS</th>}</tr></thead><tbody>{scorecards.map((item) => <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(item.target_value)} {item.unit}</td><td>{item.actual_value === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(item.actual_value)} ${item.unit}`}</td>{user.role === 'vpaa' && <td><button type="button" className="outline-button" aria-label={`Edit ${item.indicator}, ${item.academic_year}`} onClick={() => openMeasureEditor(item)}>Edit</button></td>}</tr>)}</tbody></table></div>}
+          <div className="managed-scorecards"><div className="managed-heading"><strong>{scorecardsYear ? `Measures for ${scorecardsYear}` : 'Current measures'}</strong><span>{overviewLoading ? 'Loading…' : overviewError ? 'Unavailable' : `${visibleScorecards.length} of ${scorecards.length} shown`}</span>{!overviewLoading && !overviewError && scorecards.length > LIST_PREVIEW_LIMIT && <button type="button" className="outline-button" aria-expanded={showAllScorecards} onClick={() => setShowAllScorecards((showing) => !showing)}>{showAllScorecards ? 'Show less' : `See more (${scorecards.length - visibleScorecards.length} remaining)`}</button>}<YearSelect selectedYear={scorecardsYear} onChange={(year) => { setShowAllScorecards(false); setScorecardsYear(year); }} /></div>
+            {overviewLoading ? <div className="managed-empty" role="status">Loading KPI scorecards…</div> : overviewError ? <div className="managed-empty" role="alert">{overviewError} <button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div> : scorecards.length === 0 ? <div className="managed-empty">{scorecardsYear ? `No institutional measures for ${scorecardsYear}.` : 'No institutional measures have been added yet.'}</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th>{user.role === 'vpaa' && <th>ACTIONS</th>}</tr></thead><tbody>{visibleScorecards.map((item) => <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(item.target_value)} {item.unit}</td><td>{item.actual_value === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(item.actual_value)} ${item.unit}`}</td>{user.role === 'vpaa' && <td><button type="button" className="outline-button" aria-label={`Edit ${item.indicator}, ${item.academic_year}`} onClick={() => openMeasureEditor(item)}>Edit</button></td>}</tr>)}</tbody></table></div>}
           </div>
         </div> : <Workspace
           key={currentSection}
