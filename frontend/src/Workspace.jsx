@@ -399,7 +399,6 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const [boardProgramFilter, setBoardProgramFilter] = useState('');
   const [boardExamSearch, setBoardExamSearch] = useState('');
   const [boardExamBatch, setBoardExamBatch] = useState('all');
-  const [reviewFilter, setReviewFilter] = useState('');
   const [openSubmission, setOpenSubmission] = useState(null);
   const submissionTrigger = useRef(null);
   const [showAllRecords, setShowAllRecords] = useState(false);
@@ -471,7 +470,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
     requestAnimationFrame(() => {
       const trigger = submissionTrigger.current;
       if (trigger?.isConnected) trigger.focus();
-      else document.getElementById('board-review-status')?.focus();
+      else document.querySelector('.board-exam-search input')?.focus();
     });
   }
 
@@ -521,7 +520,6 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
     const searchable = [item.student_name, item.student_number, item.department, item.program, item.campus, item.request_title, item.graduation_year, item.exam_batch, item.percentile, item.review_status]
       .map((value) => String(value ?? '')).join(' ').toLocaleLowerCase();
     return (activeBatch === 'all' || String(item.exam_batch ?? '') === activeBatch)
-      && (!reviewEnabled || !reviewFilter || item.review_status === reviewFilter)
       && (!boardExamQuery || searchable.includes(boardExamQuery));
   }) : items;
   const tableColumns = reviewEnabled
@@ -669,15 +667,11 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
         <div><dt>Name</dt><dd>{selectedFaculty.full_name}</dd></div><div><dt>University number</dt><dd>{displayValue(selectedFaculty.employee_no)}</dd></div><div><dt>Employment status</dt><dd>{selectedFaculty.appointment_type === 'regular' ? 'Regular' : 'Visiting Lecturer (VL)'}</dd></div><div><dt>Department</dt><dd>{displayValue(selectedFaculty.department)}</dd></div><div><dt>Program</dt><dd>{displayValue(selectedFaculty.program)}</dd></div><div><dt>Rank</dt><dd>{displayValue(selectedFaculty.academic_rank)}</dd></div><div><dt>Highest educational attainment</dt><dd>{attainmentLabels(selectedFaculty.attainment_levels).join(' · ') || 'Not recorded'}</dd></div><div><dt>Graduate studies in progress</dt><dd>{facultyStudyLevels.filter(([key]) => Number(selectedFaculty[key]) === 1).map(([, label]) => label).join(' · ') || 'None recorded'}</dd></div><div><dt>Qualifications</dt><dd>{displayValue(selectedFaculty.qualification_details || selectedFaculty.qualifications)}</dd></div><div><dt>Date of application</dt><dd>{displayValue(selectedFaculty.application_date)}</dd></div>
       </dl></article>}
     </section> : config.columns && <>
-      {isBoardExam && <div className={`faculty-tools board-exam-tools${reviewEnabled ? ' with-review-status' : ''}`}>
+      {isBoardExam && <div className="faculty-tools board-exam-tools">
         <label className="board-exam-search"><span>Search student outcomes</span><input type="search" value={boardExamSearch} onChange={(event) => setBoardExamSearch(event.target.value)} placeholder="Student name, number, program, campus, year…" /></label>
         <label><span>Department</span><select value={boardDepartmentFilter} onChange={(event) => { setBoardDepartmentFilter(event.target.value); setBoardProgramFilter(''); setShowAllRecords(false); }}><option value="">{isCollege ? ownDepartmentName : 'All departments'}</option>{!isCollege && boardDepartments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label>
         <label><span>Program</span><select value={boardProgramFilter} onChange={(event) => { setBoardProgramFilter(event.target.value); setShowAllRecords(false); }}><option value="">All programs</option>{boardPrograms.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label>
         <YearSelect selectedYear={pageYear} onChange={(year) => { setShowAllRecords(false); setPageYearOverride(year); }} />
-        {reviewEnabled && <label htmlFor="board-review-status"><span>Review status</span><select id="board-review-status" value={reviewFilter} onChange={(event) => { setReviewFilter(event.target.value); setShowAllRecords(false); }}>
-          <option value="">All statuses</option>
-          {Object.entries(REVIEW_STATUSES).map(([status, label]) => <option key={status} value={status}>{label}</option>)}
-        </select></label>}
       </div>}
       <section className="managed-scorecards workspace-table">
         <div className="managed-heading">
