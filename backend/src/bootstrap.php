@@ -3,6 +3,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/session_handler.php';
 
+const PORTAL_MIN_PASSWORD_LENGTH = 8;
+
 ini_set('session.use_strict_mode', '1');
 session_set_save_handler(new NeonSessionHandler(), true);
 

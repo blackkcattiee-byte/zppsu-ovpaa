@@ -520,7 +520,7 @@ try {
             break;
         case 'users':
             $name=trim((string)($input['display_name']??'')); $email=trim((string)($input['email']??'')); $password=(string)($input['password']??''); $role=(string)($input['role']??'');
-            if ($name===''||!filter_var($email,FILTER_VALIDATE_EMAIL)||strlen($password)<8||!in_array($role,['vpaa','iqa','cet_dean','cet_chair','cte_dean','cte_chair'],true)) throw new InvalidArgumentException('Provide a name, valid email, password of at least 8 characters, and valid role.');
+            if ($name===''||!filter_var($email,FILTER_VALIDATE_EMAIL)||strlen($password)<PORTAL_MIN_PASSWORD_LENGTH||!in_array($role,['vpaa','iqa','cet_dean','cet_chair','cte_dean','cte_chair'],true)) throw new InvalidArgumentException('Provide a name, valid email, password of at least ' . PORTAL_MIN_PASSWORD_LENGTH . ' characters, and valid role.');
             $stmt=$pdo->prepare('INSERT INTO accounts (display_name,email,password_hash,role) VALUES (?,?,?,?) RETURNING id');
             $stmt->execute([$name,$email,password_hash($password,PASSWORD_DEFAULT),$role]);
             $id=(int)$stmt->fetchColumn();

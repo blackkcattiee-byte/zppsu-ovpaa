@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import MyAccount from './MyAccount.jsx';
 import PortalIcon from './PortalIcon.jsx';
 import Workspace, { LIST_PREVIEW_LIMIT, YearSelect } from './Workspace.jsx';
 import ScorecardEditor from './ScorecardEditor.jsx';
@@ -7,6 +8,7 @@ import ScorecardEditor from './ScorecardEditor.jsx';
 // PHP session cookie as first-party. frontend/vercel.json proxies /api to Render.
 const API_BASE_URL = import.meta.env.PROD ? '' : (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 const AUTH_API = `${API_BASE_URL}/api/auth.php`;
+const ACCOUNT_API = `${API_BASE_URL}/api/account.php`;
 const DASHBOARD_API = `${API_BASE_URL}/api/dashboard.php`;
 const FACULTY_RECORDS_API = `${API_BASE_URL}/api/workspace.php?section=faculty`;
 const facultyStudyFields = {
@@ -25,17 +27,20 @@ const NAVIGATION = [
   { id: 'users', label: 'User Management' },
   { id: 'audit', label: 'Audit Logs' },
 ];
+const MY_ACCOUNT_NAV_ITEM = { id: 'my-account', label: 'My Account' };
 const COLLEGE_NAVIGATION = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'board-exams', label: 'Board Exam Records' },
   { id: 'assignments', label: 'Board Exam Requests' },
   { id: 'reports', label: 'Reports' },
+  MY_ACCOUNT_NAV_ITEM,
 ];
 const IQA_NAVIGATION = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'accreditation', label: 'Program Accreditation' },
   { id: 'faculty', label: 'Faculty Records' },
   { id: 'reports', label: 'Report' },
+  MY_ACCOUNT_NAV_ITEM,
 ];
 
 function sectionFromUrl() {
@@ -44,7 +49,7 @@ function sectionFromUrl() {
   if (section === 'assignments' || (section === 'board-exams' && query.get('view') === 'requests')) {
     return 'assignments';
   }
-  return NAVIGATION.some((item) => item.id === section) ? section : 'dashboard';
+  return section === MY_ACCOUNT_NAV_ITEM.id || NAVIGATION.some((item) => item.id === section) ? section : 'dashboard';
 }
 
 function decisionYearFromUrl() {
@@ -460,10 +465,22 @@ export default function App() {
         </div>
         <div className={`sidebar-sections${menuExpanded ? ' is-expanded' : ''}`} id="sidebar-sections">
           <nav className="sidebar-nav" aria-label={iqaAccount ? 'IQA portal sections' : collegeAccount ? `${collegeCode} portal sections` : 'VPAA portal sections'}>
-            {visibleNavigation.map(({ id, label }) => <button key={id} type="button" className={`nav-item ${sidebarSection === id ? 'active' : ''}`} onClick={() => {
-              navigate(id);
-              if (menuExpanded) requestAnimationFrame(() => document.getElementById('portal-page-title')?.focus({ preventScroll: true }));
-            }} aria-current={sidebarSection === id ? 'page' : undefined}><PortalIcon name={id} className="nav-icon" /><span>{label}</span></button>)}
+            {visibleNavigation.map(({ id, label }) => {
+              const current = sidebarSection === id ? 'page' : undefined;
+              const className = `nav-item${current ? ' active' : ''}`;
+              const content = <><PortalIcon name={id} className="nav-icon" /><span>{label}</span></>;
+              const openSection = () => {
+                navigate(id);
+                if (menuExpanded || id === MY_ACCOUNT_NAV_ITEM.id) {
+                  requestAnimationFrame(() => document.getElementById('portal-page-title')?.focus({ preventScroll: true }));
+                }
+              };
+              return id === MY_ACCOUNT_NAV_ITEM.id ? <a key={id} href={`?section=${id}`} className={className} aria-current={current} onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                openSection();
+              }}>{content}</a> : <button key={id} type="button" className={className} aria-current={current} onClick={openSection}>{content}</button>;
+            })}
           </nav>
           <div className="sidebar-account"><div className="account-profile"><span className="account-avatar" aria-hidden="true">{user.display_name?.slice(0, 1) || 'V'}</span><div className="account-meta"><strong>{user.display_name}</strong><span>{iqaAccount ? 'Institutional Quality Assurance' : collegeAccount ? collegeRole : 'Vice President for Academic Affairs'}</span></div></div><button type="button" className="sidebar-signout" onClick={handleLogout} disabled={signingOut}><PortalIcon name="logout" /><span>{signingOut ? 'Signing out…' : 'Log out'}</span></button></div>
         </div>
@@ -607,7 +624,7 @@ export default function App() {
           <div className="managed-scorecards"><div className="managed-heading"><strong>{scorecardsYear ? `Measures for ${scorecardsYear}` : 'Current measures'}</strong><span>{overviewLoading ? 'Loading…' : overviewError ? 'Unavailable' : `${visibleScorecards.length} of ${scorecards.length} shown`}</span>{!overviewLoading && !overviewError && scorecards.length > LIST_PREVIEW_LIMIT && <button type="button" className="outline-button" aria-expanded={showAllScorecards} onClick={() => setShowAllScorecards((showing) => !showing)}>{showAllScorecards ? 'Show less' : `See more (${scorecards.length - visibleScorecards.length} remaining)`}</button>}<YearSelect selectedYear={scorecardsYear} onChange={(year) => { setShowAllScorecards(false); setScorecardsYear(year); }} /></div>
             {overviewLoading ? <div className="managed-empty" role="status">Loading KPI scorecards…</div> : overviewError ? <div className="managed-empty" role="alert">{overviewError} <button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div> : scorecards.length === 0 ? <div className="managed-empty">{scorecardsYear ? `No institutional measures for ${scorecardsYear}.` : 'No institutional measures have been added yet.'}</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th>{user.role === 'vpaa' && <th>ACTIONS</th>}</tr></thead><tbody>{visibleScorecards.map((item) => <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(item.target_value)} {item.unit}</td><td>{item.actual_value === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(item.actual_value)} ${item.unit}`}</td>{user.role === 'vpaa' && <td><button type="button" className="outline-button" aria-label={`Edit ${item.indicator}, ${item.academic_year}`} onClick={() => openMeasureEditor(item)}>Edit</button></td>}</tr>)}</tbody></table></div>}
           </div>
-        </div> : <Workspace
+        </div> : currentSection === MY_ACCOUNT_NAV_ITEM.id ? <MyAccount endpoint={ACCOUNT_API} /> : <Workspace
           key={currentSection}
           section={currentSection}
           isCollege={collegeAccount}

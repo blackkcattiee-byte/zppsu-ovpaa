@@ -702,3 +702,25 @@ body { min-width: 0; }
   .decision-summary > div { padding: 8px; }
   .decision-rule { padding: 13px; }
 }
+
+.sidebar-nav a.nav-item { text-decoration: none; }
+.my-account-page { display: grid; gap: 20px; max-width: 800px; }
+.my-account-page .scorecard-panel { min-height: 0; margin: 0; }
+.account-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 18px 24px;
+  margin: 0;
+  padding: 0 clamp(16px, 3vw, 24px) 24px;
+}
+.account-details dt { color: var(--portal-muted); font-size: .875rem; }
+.account-details dd { margin: 3px 0 0; overflow-wrap: anywhere; }
+.account-password-form { padding: 0 clamp(16px, 3vw, 24px) 24px; }
+.account-password-form .workspace-fields { grid-template-columns: minmax(0, 400px); gap: 16px; margin: 0 0 18px; }
+.account-password-field { display: grid; gap: 6px; }
+.account-password-field label { font-size: .875rem; font-weight: 700; }
+.account-password-form .submit-button { width: auto; height: auto; padding: 10px 18px; }
+.account-password-form input[aria-invalid="true"] { border-color: #ac3150; }
+.account-field-feedback { color: var(--portal-muted); font-size: .8125rem; font-weight: 400; }
+.account-field-feedback[role="alert"] { color: #93243f; }
+.account-password-success { color: #276147; font-size: .875rem; }
