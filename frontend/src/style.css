@@ -131,7 +131,7 @@
 .logout-error { margin: 12px clamp(16px, 4vw, 54px); }
 .empty-scorecard { min-height: 0; padding: 24px 20px; }
 .iqa-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.faculty-tools { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) auto; }
+.faculty-tools { grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)) auto; }
 .accreditation-tools { grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)) auto; }
 .board-exam-tools { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .dashboard-filters .outline-button { min-height: 35px; }

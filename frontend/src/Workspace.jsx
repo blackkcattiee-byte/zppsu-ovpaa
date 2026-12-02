@@ -402,6 +402,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const [accreditationSearch, setAccreditationSearch] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('');
   const [programFilter, setProgramFilter] = useState('');
+  const [educationFilter, setEducationFilter] = useState('');
   const [campusFilter, setCampusFilter] = useState('');
   const [boardDepartmentFilter, setBoardDepartmentFilter] = useState(selectedDepartment);
   const [boardProgramFilter, setBoardProgramFilter] = useState('');
@@ -552,8 +553,10 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
     const departmentMatches = !departmentFilter
       || String(faculty.department_id) === departmentFilter
       || (selectedDepartmentName && String(faculty.department || '').trim().toLocaleLowerCase() === selectedDepartmentName.trim().toLocaleLowerCase());
+    const educationMatches = !educationFilter || String(faculty.attainment_levels ?? '').split(',').includes(educationFilter);
     return (!query || searchable.includes(query)) && departmentMatches
       && (!programFilter || faculty.program === programFilter)
+      && educationMatches
       && (!campusFilter || String(faculty.campus_id) === campusFilter);
   }) : [];
   const formConfig = editingFaculty ? { ...form, id: selectedFaculty?.id } : form;
@@ -655,6 +658,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
         <label className="faculty-search"><span>Search faculty</span><input type="search" value={facultySearch} onChange={(event) => { setFacultySearch(event.target.value); setShownFaculty(LIST_PREVIEW_LIMIT); }} placeholder="Name, university number, department, program…" /></label>
         <label><span>Department</span><select value={departmentFilter} onChange={(event) => { setDepartmentFilter(event.target.value); setProgramFilter(''); setShownFaculty(LIST_PREVIEW_LIMIT); }}><option value="">All departments</option>{(data.lookups?.departments || []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         <label><span>Program</span><select value={programFilter} onChange={(event) => { setProgramFilter(event.target.value); setShownFaculty(LIST_PREVIEW_LIMIT); }}><option value="">All programs</option>{facultyFilterPrograms.map((program) => <option key={program} value={program}>{program}</option>)}</select></label>
+        <label><span>Education</span><select value={educationFilter} onChange={(event) => { setEducationFilter(event.target.value); setShownFaculty(LIST_PREVIEW_LIMIT); }}><option value="">All education levels</option><option value="bachelors">Bachelor’s</option><option value="masters">Master’s</option><option value="doctorate">Doctoral</option><option value="post_doctorate">Postdoctoral</option><option value="other">Other</option></select></label>
         <YearSelect selectedYear={pageYear} onChange={(year) => { setShownFaculty(LIST_PREVIEW_LIMIT); setPageYearOverride(year); }} />
       </div>
       {loading ? <div className="managed-empty">Loading faculty directory…</div> : loadError ? null : filteredFaculty.length === 0 ? <div className="managed-empty">No faculty match these search and filter settings.</div> : <div className="managed-scorecards faculty-table-panel">
