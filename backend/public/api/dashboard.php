@@ -6,7 +6,7 @@ require_once $bootstrap;
 require_once dirname($bootstrap) . '/board_exam_directory.php';
 
 session_start();
-$user = $_SESSION['user'] ?? null;
+$user = portal_session_user();
 if (!$user) {
     http_response_code(401);
     echo json_encode(['error' => 'Sign in to view the dashboard.']);

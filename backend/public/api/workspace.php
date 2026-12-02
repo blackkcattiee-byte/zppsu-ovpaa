@@ -7,7 +7,7 @@ require_once dirname($bootstrap) . '/board_exam_directory.php';
 require_once dirname($bootstrap) . '/board_exam_review.php';
 
 session_start();
-$user = $_SESSION['user'] ?? null;
+$user = portal_session_user();
 if (!$user) {
     http_response_code(401);
     echo json_encode(['error' => 'Sign in to access this workspace.']);
@@ -132,6 +132,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
             case 'users':
                 $yearCondition = $selectedYear === null ? '' : ' WHERE EXTRACT(YEAR FROM created_at) = ' . $selectedYear;
                 $items = $pdo->query('SELECT id,display_name,email,role,active,created_at FROM accounts' . $yearCondition . ' ORDER BY display_name')->fetchAll();
+                $items = array_values(array_filter($items, static fn ($account) => portal_account_allowed($account['email'])));
                 return ['items' => $items, 'roles' => ['vpaa','iqa','cet_dean','cet_chair','cte_dean','cte_chair']];
             case 'audit':
                 $yearCondition = $selectedYear === null ? '' : ' WHERE EXTRACT(YEAR FROM l.created_at) = ' . $selectedYear;

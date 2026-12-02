@@ -16,7 +16,7 @@ session_set_cookie_params([
 session_start();
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-    $user = $_SESSION['user'] ?? null;
+    $user = portal_session_user();
     http_response_code($user ? 200 : 401);
     echo json_encode($user ? ['user' => $user] : ['error' => 'Not signed in.']);
     exit;
@@ -62,7 +62,7 @@ respond(function () use ($email, $password): array {
     $query = db()->prepare('SELECT id, display_name, email, role, password_hash FROM accounts WHERE email = :email AND active = TRUE');
     $query->execute(['email' => $email]);
     $account = $query->fetch();
-    if (!$account || !password_verify($password, $account['password_hash'])) {
+    if (!$account || !portal_account_allowed($account['email']) || !password_verify($password, $account['password_hash'])) {
         http_response_code(401);
         return ['error' => 'Email or password is incorrect.'];
     }

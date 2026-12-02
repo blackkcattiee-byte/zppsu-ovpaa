@@ -29,6 +29,30 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     exit;
 }
 
+function portal_account_allowed(string $email): bool
+{
+    if (getenv('APP_DEMO_DATA') === '1') return true;
+
+    return !in_array(strtolower($email), [
+        'demo.cet_chair@example.test',
+        'demo.cet_dean@example.test',
+        'demo.cte_chair@example.test',
+        'demo.cte_dean@example.test',
+        'demo.iqa@example.test',
+        'demo.vpaa@example.test',
+    ], true);
+}
+
+function portal_session_user(): ?array
+{
+    $user = $_SESSION['user'] ?? null;
+    if ($user && !portal_account_allowed($user['email'])) {
+        unset($_SESSION['user']);
+        return null;
+    }
+    return $user;
+}
+
 function json_input(): array
 {
     $data = json_decode(file_get_contents('php://input') ?: '', true);
