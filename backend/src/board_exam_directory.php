@@ -47,3 +47,11 @@ function count_board_exam_directory_records(PDO $pdo, ?int $year, ?string $depar
     $statement->execute($params);
     return (int) $statement->fetchColumn();
 }
+
+function board_exam_outcome_scope(): string
+{
+    return getenv('APP_DEMO_DATA') === '1' ? 'TRUE' : "NOT (
+        r.title LIKE '[DEMO] %' AND COALESCE(b.student_number, '') ~
+        '^DEMO-([0-9]{4}-[0-9]+(-C[0-9]+)?|2026-DEC-[0-9]+-[0-9]+)$'
+    )";
+}

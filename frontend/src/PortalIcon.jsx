@@ -6,6 +6,7 @@ const paths = {
   scorecards: 'M3 12h5l3-7 3 14 3-7h4',
   assignments: 'M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h4',
   'my-account': 'M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20Z M15 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z M5.5 19a7 7 0 0 1 13 0',
+  'student-requests': 'M11 21H5V3h14v10 M8 7h8 M8 11h8 M8 15h3 M17 16v6 M14 19h6',
   'ai-support': 'M12 2c0 6-4 10-10 10 6 0 10 4 10 10 0-6 4-10 10-10-6 0-10-4-10-10Z',
   reports: 'M3 3v18h18 M8 16v-4 M13 16V8 M18 16V5',
   users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z M22 21v-2a4 4 0 0 0-3-3.9 M16 3.1a4 4 0 0 1 0 7.8',

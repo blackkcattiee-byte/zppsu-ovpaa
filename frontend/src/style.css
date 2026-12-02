@@ -724,3 +724,70 @@ body { min-width: 0; }
 .account-field-feedback { color: var(--portal-muted); font-size: .8125rem; font-weight: 400; }
 .account-field-feedback[role="alert"] { color: #93243f; }
 .account-password-success { color: #276147; font-size: .875rem; }
+
+.student-request-panel { min-height: 0; margin-top: 0; }
+.dashboard-content > .student-request-panel { margin: 0 0 24px; }
+.student-request-panel .panel-heading { flex-wrap: wrap; gap: 12px 20px; }
+.student-request-panel .panel-heading h2 { overflow-wrap: anywhere; }
+.student-request-panel .panel-heading p { margin-bottom: 0; }
+.student-request-panel > .load-error { margin: 16px 20px; }
+.student-request-list { margin: 0; padding: 0; list-style: none; }
+.student-request-list li + li { border-top: 1px solid var(--portal-line); }
+.student-request-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px 14px;
+  width: 100%;
+  padding: 13px 21px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.student-request-row:focus-visible { outline-offset: -3px; }
+.student-request-row:hover { background: #fbf2f7; }
+.student-request-row-main { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.student-request-row-main > span, .student-request-hint { color: var(--portal-muted); font-size: .8125rem; }
+.student-request-arrow { color: #762b49; font-size: 1.125rem; }
+.student-request-panel .kpi-status { width: max-content; white-space: nowrap; }
+.student-request-panel .kpi-status.review { color: #70420b; background: #fcf0df; }
+.student-request-detail { display: grid; gap: 16px; }
+.student-request-detail > .panel-link { justify-self: start; }
+.student-request-detail-heading > div:first-child { min-width: 0; }
+.student-request-body { padding: 16px 21px; }
+.student-request-body h3, .student-request-form h3, .student-request-picker legend {
+  margin: 0 0 8px;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.student-request-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.student-request-note { margin-top: 16px; padding: 12px 14px; border-radius: 8px; background: #fff3f5; color: #78213c; }
+.student-request-form { margin: 16px 21px; }
+.student-request-form .workspace-fields, .student-request-footer .workspace-fields { grid-template-columns: 1fr; }
+.student-request-colleges { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 14px; }
+.student-request-colleges legend { margin: 0 0 3px; font-size: .875rem; font-weight: 700; }
+.student-request-colleges label { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; }
+.student-request-colleges input { width: 16px; height: 16px; accent-color: #6f162c; }
+.student-request-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.student-request-form .student-request-actions, .student-request-picker .student-request-actions,
+.student-request-footer form .student-request-actions { margin-top: 12px; }
+.student-request-picker { padding: 14px 21px; background: #fbf6f9; border-bottom: 1px solid var(--portal-line); }
+.student-request-picker .workspace-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.student-request-hint { margin: 8px 0 0; }
+.student-request-panel .scorecard-table-wrap { margin-top: 0; border: 0; border-radius: 0; }
+.student-request-table { min-width: 510px; }
+.student-request-footer { border-top: 1px solid var(--portal-line); }
+.student-request-feedback { color: #276147; font-size: .875rem; }
+.student-request-footer .dashboard-error { margin: 0 0 10px; }
+.student-request-form .dashboard-error { margin: 8px 0 0; }
+
+@media (max-width: 520px) {
+  .student-request-row { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 16px; }
+  .student-request-row-main { grid-column: 1 / -1; }
+  .student-request-arrow { justify-self: end; }
+  .student-request-form { margin: 12px 16px; }
+  .student-request-body, .student-request-picker { padding-inline: 16px; }
+  .student-request-picker .workspace-fields { grid-template-columns: 1fr; }
+}

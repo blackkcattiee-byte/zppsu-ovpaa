@@ -66,6 +66,12 @@ function json_input(): array
     return $data;
 }
 
+function write_audit(PDO $pdo, array $user, string $action, string $entity, int $id, array $details = []): void
+{
+    $stmt = $pdo->prepare('INSERT INTO audit_logs (account_id, action, entity, entity_id, details) VALUES (?, ?, ?, ?, ?::jsonb)');
+    $stmt->execute([$user['id'], $action, $entity, $id, json_encode($details, JSON_THROW_ON_ERROR)]);
+}
+
 function respond(callable $action): never
 {
     try {

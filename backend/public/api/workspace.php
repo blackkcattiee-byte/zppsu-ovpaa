@@ -77,12 +77,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && $section === 'board-exams' &
     exit;
 }
 
-function write_audit(PDO $pdo, array $user, string $action, string $entity, int $id, array $details = []): void
-{
-    $stmt = $pdo->prepare('INSERT INTO audit_logs (account_id, action, entity, entity_id, details) VALUES (?, ?, ?, ?, ?::jsonb)');
-    $stmt->execute([$user['id'], $action, $entity, $id, json_encode($details, JSON_THROW_ON_ERROR)]);
-}
-
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
     respond(function () use ($pdo, $section, $isDepartmentAccount, $isIqaAccount, $departmentName, $selectedYear, $departmentFilterId, $programFilterId, $recordId): array {
         if ($section === 'ai-support') {
@@ -268,10 +262,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                     return ['items' => $items];
                 }
                 $demoData = getenv('APP_DEMO_DATA') === '1';
-                $outcomeScope = $demoData ? 'TRUE' : "NOT (
-                    r.title LIKE '[DEMO] %' AND COALESCE(b.student_number, '') ~
-                    '^DEMO-([0-9]{4}-[0-9]+(-C[0-9]+)?|2026-DEC-[0-9]+-[0-9]+)$'
-                )";
+                $outcomeScope = board_exam_outcome_scope();
                 $yearCondition = $selectedYear === null ? '' : 'AND b.graduation_year = ?';
                 $departmentCondition = $isDepartmentAccount ? 'AND d.name = ?' : '';
                 $report = $pdo->prepare(

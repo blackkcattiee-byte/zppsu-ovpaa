@@ -3,6 +3,7 @@ import MyAccount from './MyAccount.jsx';
 import PortalIcon from './PortalIcon.jsx';
 import Workspace, { LIST_PREVIEW_LIMIT, YearSelect } from './Workspace.jsx';
 import ScorecardEditor from './ScorecardEditor.jsx';
+import StudentRequests, { StudentRequestDashboard } from './StudentRequests.jsx';
 
 // Production API calls stay on the Vercel origin so mobile browsers treat the
 // PHP session cookie as first-party. frontend/vercel.json proxies /api to Render.
@@ -10,6 +11,7 @@ const API_BASE_URL = import.meta.env.PROD ? '' : (import.meta.env.VITE_API_BASE_
 const AUTH_API = `${API_BASE_URL}/api/auth.php`;
 const ACCOUNT_API = `${API_BASE_URL}/api/account.php`;
 const DASHBOARD_API = `${API_BASE_URL}/api/dashboard.php`;
+const STUDENT_REQUESTS_API = `${API_BASE_URL}/api/student-requests.php`;
 const FACULTY_RECORDS_API = `${API_BASE_URL}/api/workspace.php?section=faculty`;
 const facultyStudyFields = {
   masters: 'studying_masters',
@@ -22,6 +24,7 @@ const NAVIGATION = [
   { id: 'board-exams', label: 'Board Exam Records' },
   { id: 'accreditation', label: 'IQA Accreditation' },
   { id: 'scorecards', label: 'KPI Scorecards' },
+  { id: 'student-requests', label: 'VP Student Requests' },
   { id: 'ai-support', label: 'Rule-based Decision Support' },
   { id: 'reports', label: 'Reports' },
   { id: 'users', label: 'User Management' },
@@ -32,6 +35,7 @@ const COLLEGE_NAVIGATION = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'board-exams', label: 'Board Exam Records' },
   { id: 'assignments', label: 'Board Exam Requests' },
+  { id: 'student-requests', label: 'VP Student Requests' },
   { id: 'reports', label: 'Reports' },
   MY_ACCOUNT_NAV_ITEM,
 ];
@@ -50,6 +54,11 @@ function sectionFromUrl() {
     return 'assignments';
   }
   return section === MY_ACCOUNT_NAV_ITEM.id || NAVIGATION.some((item) => item.id === section) ? section : 'dashboard';
+}
+
+function studentSubmissionFromUrl() {
+  const id = new URLSearchParams(window.location.search).get('student_submission') || '';
+  return /^[1-9]\d{0,18}$/.test(id) ? id : '';
 }
 
 function decisionYearFromUrl() {
@@ -170,6 +179,7 @@ export default function App() {
   const [signingOut, setSigningOut] = useState(false);
   const [logoutError, setLogoutError] = useState('');
   const [activeSection, setActiveSection] = useState(sectionFromUrl);
+  const [studentSubmission, setStudentSubmission] = useState(studentSubmissionFromUrl);
   const [decisionYear, setDecisionYear] = useState(decisionYearFromUrl);
   const [dashboardYear, setDashboardYear] = useState('');
   const [dashboardDepartment, setDashboardDepartment] = useState('');
@@ -219,6 +229,7 @@ export default function App() {
     const restoreSection = () => {
       const section = sectionFromUrl();
       setActiveSection(section);
+      setStudentSubmission(studentSubmissionFromUrl());
       if (section === 'ai-support') setDecisionYear(decisionYearFromUrl());
       setMenuExpanded(false);
       setEditingMeasure(null);
@@ -228,7 +239,7 @@ export default function App() {
     return () => window.removeEventListener('popstate', restoreSection);
   }, []);
 
-  function navigate(section, replace = false) {
+  function navigate(section, replace = false, submissionId = '') {
     const url = new URL(window.location.href);
     url.searchParams.delete('view');
     if (section === 'dashboard') url.searchParams.delete('section');
@@ -236,6 +247,8 @@ export default function App() {
     if (section === 'assignments') url.searchParams.set('view', 'requests');
     if (section === 'ai-support' && decisionYear) url.searchParams.set('review_year', decisionYear);
     else url.searchParams.delete('review_year');
+    if (section === 'student-requests' && submissionId) url.searchParams.set('student_submission', submissionId);
+    else url.searchParams.delete('student_submission');
     url.hash = '';
     if (url.href !== window.location.href) window.history[replace ? 'replaceState' : 'pushState'](null, '', url);
     if (section !== currentSection) {
@@ -243,8 +256,14 @@ export default function App() {
       setScorecardNotice('');
     }
     setActiveSection(section);
+    setStudentSubmission(section === 'student-requests' ? String(submissionId) : '');
     setMenuExpanded(false);
     window.scrollTo(0, 0);
+  }
+
+  function openStudentRequests(submissionId) {
+    navigate('student-requests', false, submissionId);
+    requestAnimationFrame(() => document.getElementById('portal-page-title')?.focus({ preventScroll: true }));
   }
 
   function changeDecisionYear(year) {
@@ -498,7 +517,8 @@ export default function App() {
           </div>
           <section className="scorecard-panel dashboard-shortcuts"><div className="panel-heading"><div><span className="panel-kicker">IQA RECORDS</span><h2>Maintain university quality records</h2><p>Record accreditation levels per program and campus, and maintain faculty appointment and qualification details.</p></div></div><div className="shortcut-actions"><button type="button" className="outline-button" onClick={() => navigate('accreditation')}>Open accreditation records</button><button type="button" className="outline-button" onClick={() => navigate('faculty')}>Open faculty records</button></div></section>
         </div> : currentSection === 'dashboard' && collegeAccount ? <div className="dashboard-content" aria-busy={overviewLoading}>
-          <div className="overview-heading"><div><h2>{collegeCode} dashboard</h2><p>Board exam submissions and requests for the {collegeName}.</p></div><YearSelect selectedYear={dashboardYear} onChange={setDashboardYear} /></div>
+          <div className="overview-heading"><div><h2>{collegeCode} dashboard</h2><p>Student requests and board exam submissions for the {collegeName}.</p></div><YearSelect selectedYear={dashboardYear} onChange={setDashboardYear} /></div>
+          <StudentRequestDashboard endpoint={STUDENT_REQUESTS_API} onOpen={openStudentRequests} />
           {overviewError && <div className="dashboard-error load-error" role="alert"><span>{overviewError}</span><button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div>}
           <div className="summary-grid">
             <article className="summary-card"><div className="summary-top"><span>Reported board exam outcomes</span><span className="summary-icon blush"><PortalIcon name="board-exams" /></span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.board_exam_records || 0)}</strong><small>Approved and historical {collegeCode} records</small></article>
@@ -515,6 +535,7 @@ export default function App() {
             <div><h2>Institutional overview</h2><p>Academic records, board exam results, accreditation, and KPI performance.</p></div>
             <span className="reporting-year">Reporting year <strong>{dashboardYear || 'All years'}</strong></span>
           </div>
+          <StudentRequestDashboard endpoint={STUDENT_REQUESTS_API} isVp onOpen={openStudentRequests} />
           <form className="dashboard-filters" onSubmit={(event) => {
             event.preventDefault();
             setDashboardDepartment(draftDepartment);
@@ -624,7 +645,12 @@ export default function App() {
           <div className="managed-scorecards"><div className="managed-heading"><strong>{scorecardsYear ? `Measures for ${scorecardsYear}` : 'Current measures'}</strong><span>{overviewLoading ? 'Loading…' : overviewError ? 'Unavailable' : `${visibleScorecards.length} of ${scorecards.length} shown`}</span>{!overviewLoading && !overviewError && scorecards.length > LIST_PREVIEW_LIMIT && <button type="button" className="outline-button" aria-expanded={showAllScorecards} onClick={() => setShowAllScorecards((showing) => !showing)}>{showAllScorecards ? 'Show less' : `See more (${scorecards.length - visibleScorecards.length} remaining)`}</button>}<YearSelect selectedYear={scorecardsYear} onChange={(year) => { setShowAllScorecards(false); setScorecardsYear(year); }} /></div>
             {overviewLoading ? <div className="managed-empty" role="status">Loading KPI scorecards…</div> : overviewError ? <div className="managed-empty" role="alert">{overviewError} <button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div> : scorecards.length === 0 ? <div className="managed-empty">{scorecardsYear ? `No institutional measures for ${scorecardsYear}.` : 'No institutional measures have been added yet.'}</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th>{user.role === 'vpaa' && <th>ACTIONS</th>}</tr></thead><tbody>{visibleScorecards.map((item) => <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(item.target_value)} {item.unit}</td><td>{item.actual_value === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(item.actual_value)} ${item.unit}`}</td>{user.role === 'vpaa' && <td><button type="button" className="outline-button" aria-label={`Edit ${item.indicator}, ${item.academic_year}`} onClick={() => openMeasureEditor(item)}>Edit</button></td>}</tr>)}</tbody></table></div>}
           </div>
-        </div> : currentSection === MY_ACCOUNT_NAV_ITEM.id ? <MyAccount endpoint={ACCOUNT_API} /> : <Workspace
+        </div> : currentSection === MY_ACCOUNT_NAV_ITEM.id ? <MyAccount endpoint={ACCOUNT_API} /> : currentSection === 'student-requests' ? <StudentRequests
+          endpoint={STUDENT_REQUESTS_API}
+          submissionId={studentSubmission}
+          isVp={user.role === 'vpaa'}
+          onOpen={openStudentRequests}
+        /> : <Workspace
           key={currentSection}
           section={currentSection}
           isCollege={collegeAccount}
