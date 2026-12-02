@@ -25,7 +25,12 @@ const NAVIGATION = [
   { id: 'users', label: 'User Management' },
   { id: 'audit', label: 'Audit Logs' },
 ];
-const COLLEGE_NAVIGATION = NAVIGATION.filter((item) => ['dashboard', 'board-exams', 'reports'].includes(item.id));
+const COLLEGE_NAVIGATION = [
+  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'board-exams', label: 'Board Exam Records' },
+  { id: 'assignments', label: 'Board Exam Requests' },
+  { id: 'reports', label: 'Reports' },
+];
 const IQA_NAVIGATION = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'accreditation', label: 'Program Accreditation' },
@@ -187,7 +192,7 @@ export default function App() {
     ? canOpenRequests
     : visibleNavigation.some((item) => item.id === activeSection);
   const currentSection = sectionAllowed ? activeSection : 'dashboard';
-  const sidebarSection = currentSection === 'assignments' ? 'board-exams' : currentSection;
+  const sidebarSection = currentSection === 'assignments' && !collegeAccount ? 'board-exams' : currentSection;
   const overviewYear = currentSection === 'dashboard' ? dashboardYear : currentSection === 'scorecards' ? scorecardsYear : '';
   const overviewDepartment = currentSection === 'dashboard' ? dashboardDepartment : '';
 
@@ -388,6 +393,9 @@ export default function App() {
     const collegeName = collegeCode === 'CTE' ? 'College of Teacher Education' : 'College of Engineering and Technology';
     const collegeRole = user.role.endsWith('_dean') ? `${collegeCode} Dean` : `${collegeCode} Chair`;
     const activeItem = visibleNavigation.find((item) => item.id === sidebarSection) || visibleNavigation[0];
+    const workspaceYear = currentSection === 'ai-support' ? decisionYear
+      : (['board-exams', 'reports', 'accreditation'].includes(currentSection) || (currentSection === 'assignments' && !collegeAccount))
+        ? dashboardYear : '';
     const counts = overview?.counts || {};
     const accreditationAttention = overview?.accreditation_attention;
     const visibleAccreditation = showAllAccreditation ? accreditationAttention : accreditationAttention?.slice(0, LIST_PREVIEW_LIMIT);
@@ -605,7 +613,7 @@ export default function App() {
           isCollege={collegeAccount}
           isIqa={iqaAccount}
           collegeCode={collegeCode}
-          selectedYear={currentSection === 'ai-support' ? decisionYear : ['board-exams', 'reports', 'accreditation', 'assignments'].includes(currentSection) ? dashboardYear : ''}
+          selectedYear={workspaceYear}
           selectedDepartment={currentSection === 'board-exams' ? dashboardDepartment : ''}
           reviewerId={user.id}
           onDecisionYearChange={changeDecisionYear}
