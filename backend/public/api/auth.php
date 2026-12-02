@@ -59,7 +59,7 @@ if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') {
 }
 
 respond(function () use ($email, $password): array {
-    $query = db()->prepare('SELECT id, display_name, email, role, password_hash FROM accounts WHERE email = :email AND active = TRUE');
+    $query = db()->prepare('SELECT id, display_name, email, role, password_hash, password_reset_version FROM accounts WHERE email = :email AND active = TRUE');
     $query->execute(['email' => $email]);
     $account = $query->fetch();
     if (!$account || !portal_account_allowed($account['email']) || !password_verify($password, $account['password_hash'])) {
@@ -68,7 +68,7 @@ respond(function () use ($email, $password): array {
     }
 
     session_regenerate_id(true);
-    unset($account['password_hash']);
+    $_SESSION['password_reset_version'] = (string) $account['password_reset_version'];
     $_SESSION['user'] = [
         'id' => (int) $account['id'],
         'display_name' => $account['display_name'],

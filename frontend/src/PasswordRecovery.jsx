@@ -1,0 +1,116 @@
+import { useState } from 'react';
+import PortalIcon from './PortalIcon.jsx';
+
+export default function PasswordRecovery({ api, email, onEmailChange, onBack, onReset }) {
+  const [challenge, setChallenge] = useState('');
+  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [pendingAction, setPendingAction] = useState('');
+  const resetting = challenge !== '';
+
+  async function submit(action) {
+    setError('');
+    if (action === 'request') setMessage('');
+    if (action === 'reset' && password !== confirmation) {
+      setError('The new passwords do not match.');
+      return;
+    }
+
+    setPendingAction(action);
+    const fallback = action === 'reset' ? 'Could not reset your password. Please try again.' : 'Could not request a code. Please try again.';
+    try {
+      const response = await fetch(api, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(action === 'reset'
+          ? { action, challenge, code, new_password: password, confirm_password: confirmation }
+          : { action, email }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setError(data.error || fallback);
+      } else if (action === 'reset' && data.ok) {
+        onReset();
+      } else if (action === 'request' && data.challenge && data.message) {
+        setChallenge(data.challenge);
+        setCode('');
+        setMessage(data.message);
+      } else {
+        setError(fallback);
+      }
+    } catch {
+      setError(fallback);
+    } finally {
+      setPendingAction('');
+    }
+  }
+
+  function editEmail() {
+    setChallenge('');
+    setCode('');
+    setPassword('');
+    setConfirmation('');
+    setError('');
+    setMessage('');
+  }
+
+  return <form className="auth-form" onSubmit={(event) => {
+    event.preventDefault();
+    if (!pendingAction) void submit(resetting ? 'reset' : 'request');
+  }}>
+    {error && <div className="notice" role="alert"><span className="notice-mark" aria-hidden="true">!</span>{error}</div>}
+    {message && <div className="notice" role="status"><span className="notice-mark" aria-hidden="true">i</span>{message}</div>}
+    {resetting ? <>
+      <div className="form-field">
+        <div className="label-row">
+          <label htmlFor="recovery-code">Six-digit code</label>
+          <button className="text-button" type="button" disabled={Boolean(pendingAction)} onClick={() => submit('request')}>
+            {pendingAction === 'request' ? 'Requesting…' : 'Resend code'}
+          </button>
+        </div>
+        <div className="input-wrap">
+          <span className="field-icon"><PortalIcon name="email" /></span>
+          <input id="recovery-code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}"
+            maxLength={6} autoFocus required value={code} onChange={(event) => setCode(event.target.value.replace(/[^0-9]/g, ''))} />
+        </div>
+        <div className="label-row recovery-email-row">
+          <span className="field-hint">{email}</span>
+          <button className="text-button" type="button" disabled={Boolean(pendingAction)} onClick={editEmail}>Change email</button>
+        </div>
+      </div>
+      <div className="form-field">
+        <label htmlFor="reset-password">New password</label>
+        <div className="input-wrap">
+          <span className="field-icon"><PortalIcon name="lock" /></span>
+          <input id="reset-password" type="password" autoComplete="new-password" minLength={8}
+            aria-describedby="reset-password-hint" required value={password} onChange={(event) => setPassword(event.target.value)} />
+        </div>
+        <span className="field-hint" id="reset-password-hint">Use at least 8 characters.</span>
+      </div>
+      <div className="form-field">
+        <label htmlFor="reset-confirmation">Confirm new password</label>
+        <div className="input-wrap">
+          <span className="field-icon"><PortalIcon name="lock" /></span>
+          <input id="reset-confirmation" type="password" autoComplete="new-password" required
+            value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
+        </div>
+      </div>
+    </> : <div className="form-field">
+      <label htmlFor="recovery-email">University email</label>
+      <div className="input-wrap">
+        <span className="field-icon"><PortalIcon name="email" /></span>
+        <input id="recovery-email" type="email" autoComplete="username" placeholder="name@zppsu.edu.ph"
+          maxLength={254} autoFocus required value={email} onChange={(event) => onEmailChange(event.target.value)} />
+      </div>
+    </div>}
+    <button className="submit-button" type="submit" disabled={Boolean(pendingAction)}>
+      {resetting ? (pendingAction === 'reset' ? 'Saving…' : 'Save new password') : (pendingAction ? 'Requesting…' : 'Send code')}
+    </button>
+    <button className="back-button" type="button" onClick={onBack} disabled={Boolean(pendingAction)}>
+      <span aria-hidden="true">←</span> Back to sign in
+    </button>
+  </form>;
+}

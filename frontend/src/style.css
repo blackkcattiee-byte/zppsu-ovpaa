@@ -575,6 +575,9 @@ body { min-width: 0; }
 .field-icon { display: grid; flex: none; place-items: center; color: #866577; }
 .auth-form .show-password { min-height: 40px; color: #743351; }
 .auth-form .submit-button { border-radius: 10px; font-size: .9375rem; }
+.recovery-email-row { gap: 12px; }
+.recovery-email-row .field-hint { overflow-wrap: anywhere; }
+.recovery-email-row .text-button { flex-shrink: 0; }
 .copyright { color: #71616a; font-size: .75rem; }
 
 @media (max-width: 700px) {

@@ -75,7 +75,7 @@ function db(): PDO
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_faculty_application_date ON faculty(application_date)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS app_schema_migrations (name VARCHAR(200) PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
     $migrationCheck = $pdo->prepare('SELECT 1 FROM app_schema_migrations WHERE name = ?');
-    foreach (['2026_11_30_program_catalog.sql', '2026_11_30_extension_program_offerings.sql', '2026_11_30_sample_faculty_records.sql', '2026_11_30_scoped_board_exam_requests.sql', '2026_11_30_board_exam_percentiles.sql', '2026_12_01_faculty_study_status.sql', '2026_12_01_demo_board_exam_percentiles.sql', '2026_12_01_sample_faculty_qualifications.sql', '2026_12_01_board_exam_batches.sql', '2026_12_02_board_exam_review.sql', '2026_12_03_qualification_graduation_dates.sql', '2026_12_03_board_exam_student_details.sql', '2026_12_03_vp_student_requests.sql'] as $migrationName) {
+    foreach (['2026_11_30_program_catalog.sql', '2026_11_30_extension_program_offerings.sql', '2026_11_30_sample_faculty_records.sql', '2026_11_30_scoped_board_exam_requests.sql', '2026_11_30_board_exam_percentiles.sql', '2026_12_01_faculty_study_status.sql', '2026_12_01_demo_board_exam_percentiles.sql', '2026_12_01_sample_faculty_qualifications.sql', '2026_12_01_board_exam_batches.sql', '2026_12_02_board_exam_review.sql', '2026_12_03_qualification_graduation_dates.sql', '2026_12_03_board_exam_student_details.sql', '2026_12_03_vp_student_requests.sql', '2026_12_03_password_reset_codes.sql'] as $migrationName) {
         $migrationCheck->execute([$migrationName]);
         if ($migrationCheck->fetchColumn()) continue;
         $migrationPath = dirname(__DIR__) . '/database/migrations/' . $migrationName;

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import MyAccount from './MyAccount.jsx';
+import PasswordRecovery from './PasswordRecovery.jsx';
 import PortalIcon from './PortalIcon.jsx';
 import Workspace, { LIST_PREVIEW_LIMIT, YearSelect } from './Workspace.jsx';
 import ScorecardEditor from './ScorecardEditor.jsx';
@@ -9,6 +10,7 @@ import StudentRequests, { StudentRequestDashboard } from './StudentRequests.jsx'
 // PHP session cookie as first-party. frontend/vercel.json proxies /api to Render.
 const API_BASE_URL = import.meta.env.PROD ? '' : (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 const AUTH_API = `${API_BASE_URL}/api/auth.php`;
+const PASSWORD_RESET_API = `${API_BASE_URL}/api/password-reset.php`;
 const ACCOUNT_API = `${API_BASE_URL}/api/account.php`;
 const DASHBOARD_API = `${API_BASE_URL}/api/dashboard.php`;
 const STUDENT_REQUESTS_API = `${API_BASE_URL}/api/student-requests.php`;
@@ -406,9 +408,11 @@ export default function App() {
     }
   }
 
-  function openLogin() {
-    setView('login');
-    setNotice('');
+  function changeAccessView(nextView, message = '') {
+    setView(nextView);
+    setNotice(message);
+    setPassword('');
+    setShowPassword(false);
   }
 
   if (user) {
@@ -690,7 +694,7 @@ export default function App() {
           <div className="form-heading">
             <span className="form-kicker">{view === 'login' ? 'WELCOME BACK' : 'ACCOUNT RECOVERY'}</span>
             <h2>{view === 'login' ? 'Sign in to your account' : 'Reset your password'}</h2>
-            <p>{view === 'login' ? 'Enter your university credentials to continue.' : 'Contact your portal administrator to reset your password. Have your university email address ready.'}</p>
+            <p>{view === 'login' ? 'Enter your university credentials to continue.' : 'Use the email you sign in with to request a six-digit code.'}</p>
           </div>
 
           {notice && <div className="notice" role="status"><span className="notice-mark">i</span>{notice}</div>}
@@ -701,13 +705,13 @@ export default function App() {
               <div className="input-wrap"><span className="field-icon"><PortalIcon name="email" /></span><input id="email" type="email" autoComplete="username" placeholder="name@zppsu.edu.ph" required value={email} onChange={(event) => setEmail(event.target.value)} /></div>
             </div>
             <div className="form-field">
-              <div className="label-row"><label htmlFor="password">Password</label><button className="text-button" type="button" onClick={() => { setView('forgot'); setNotice(''); }}>Forgot password?</button></div>
+              <div className="label-row"><label htmlFor="password">Password</label><button className="text-button" type="button" disabled={submitting} onClick={() => changeAccessView('forgot')}>Forgot password?</button></div>
               <div className="input-wrap"><span className="field-icon"><PortalIcon name="lock" /></span><input id="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="Enter your password" required value={password} onChange={(event) => setPassword(event.target.value)} /><button className="show-password" type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? 'HIDE' : 'SHOW'}</button></div>
             </div>
             <button className="submit-button" type="submit" disabled={submitting}>{submitting ? 'Signing in…' : 'Sign in'}</button>
-          </form> : <div className="auth-form">
-            <button className="back-button" type="button" onClick={openLogin}><span aria-hidden="true">←</span> Back to sign in</button>
-          </div>}
+          </form> : <PasswordRecovery api={PASSWORD_RESET_API} email={email}
+            onEmailChange={setEmail} onBack={() => changeAccessView('login')}
+            onReset={() => changeAccessView('login', 'Your password has been reset. Sign in with your new password.')} />}
 
           <div className="form-footer"><span className="footer-rule" /> <span>SECURE UNIVERSITY ACCESS</span> <span className="footer-rule" /></div>
         </div>

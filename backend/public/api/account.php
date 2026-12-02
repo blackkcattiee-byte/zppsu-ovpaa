@@ -68,14 +68,9 @@ respond(function (): array {
         $errors['current_password'] = 'Your current password is incorrect.';
     }
 
-    if (!is_string($new) || $new === '') {
-        $errors['new_password'] = 'Enter a new password.';
-    } elseif (strlen($new) < PORTAL_MIN_PASSWORD_LENGTH) {
-        $errors['new_password'] = 'Use at least ' . PORTAL_MIN_PASSWORD_LENGTH . ' characters.';
-    } elseif (str_contains($new, "\0")) {
-        $errors['new_password'] = 'Remove the null character from your password.';
-    } elseif (PASSWORD_DEFAULT === PASSWORD_BCRYPT && strlen($new) > 72) {
-        $errors['new_password'] = 'Use a password of 72 bytes or fewer.';
+    $newPasswordError = portal_new_password_error($new);
+    if ($newPasswordError !== null) {
+        $errors['new_password'] = $newPasswordError;
     }
 
     if (!is_string($confirmation) || $confirmation === '') {

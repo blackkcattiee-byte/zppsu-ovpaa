@@ -52,6 +52,14 @@ For an existing database, run `php /var/www/app/bin/migrate_iqa_role.php` once t
 
 The Vite frontend uses React, Bootstrap, and a small custom stylesheet. In production, API requests use same-origin `/api` URLs; `frontend/vercel.json` proxies those requests to Render so the session cookie remains first-party in mobile browsers. Do not set `VITE_API_BASE_URL` on Vercel. During local development the Vite proxy forwards `/api` to the local Docker app. The PHP API allows credentialed CORS requests only from origins listed in `FRONTEND_ORIGINS`.
 
+### Gmail password reset
+
+On the sign-in page, select **Forgot password?**, enter your portal email, and select **Send code**. Enter the six-digit code from your inbox on the same recovery screen and choose a new password. The configured Gmail or Google Workspace mailbox sends the code to the account's registered address. Each code expires after 10 minutes or five incorrect guesses. Completing the reset signs out existing sessions and clears all outstanding codes for that account. The API applies the password reset migration when it connects to the database.
+
+1. Enable the [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) in your Google Cloud project. Configure OAuth consent for the sender account and create a Web application OAuth client. Add `https://developers.google.com/oauthplayground` as an authorized redirect URI.
+2. In [Google OAuth 2.0 Playground](https://developers.google.com/oauthplayground/), open settings and select **Use your own OAuth credentials**. Enter the client ID and secret, authorize `https://www.googleapis.com/auth/gmail.send` as the sender mailbox, and exchange the authorization code for a refresh token. For ongoing use, configure the Google consent screen for production or use an eligible internal Workspace project. External apps in Testing usually receive refresh tokens that expire after seven days. [Google's OAuth token expiration rules](https://developers.google.com/identity/protocols/oauth2#expiration)
+3. Set `GMAIL_SENDER_EMAIL`, `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, and `GMAIL_REFRESH_TOKEN` in the backend environment. For Render, set them in the `zppsu-api` service's **Environment** settings and deploy. For Docker Compose, use the project `.env` and run `docker compose up -d --build`. For XAMPP, set the variables in Apache's environment, confirm that PHP cURL is enabled, and restart Apache. Keep the client secret and refresh token in the backend environment.
+
 ## 6. Deploy to Vercel, Render, and Neon
 
 1. Push this folder as one GitHub repository. Do not commit `.env`.

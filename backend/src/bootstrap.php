@@ -48,11 +48,30 @@ function portal_account_allowed(string $email): bool
 function portal_session_user(): ?array
 {
     $user = $_SESSION['user'] ?? null;
-    if ($user && !portal_account_allowed($user['email'])) {
+    if (!$user) return null;
+
+    $query = db()->prepare('SELECT password_reset_version FROM accounts WHERE id = ?');
+    $query->execute([$user['id']]);
+    $resetVersion = $query->fetchColumn();
+    if (!portal_account_allowed($user['email']) || $resetVersion === false
+        || (string) $resetVersion !== (string) ($_SESSION['password_reset_version'] ?? 0)) {
         unset($_SESSION['user']);
         return null;
     }
     return $user;
+}
+
+function portal_new_password_error(mixed $password): ?string
+{
+    if (!is_string($password) || $password === '') return 'Enter a new password.';
+    if (strlen($password) < PORTAL_MIN_PASSWORD_LENGTH) {
+        return 'Use at least ' . PORTAL_MIN_PASSWORD_LENGTH . ' characters.';
+    }
+    if (str_contains($password, "\0")) return 'Remove the null character from your password.';
+    if (PASSWORD_DEFAULT === PASSWORD_BCRYPT && strlen($password) > 72) {
+        return 'Use a password of 72 bytes or fewer.';
+    }
+    return null;
 }
 
 function json_input(): array
