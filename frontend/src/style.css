@@ -497,6 +497,38 @@ body { min-width: 0; }
 .scorecard-table tbody tr:nth-child(even) { background: #fdfbfd; }
 .scorecard-table tbody tr:is(:hover, :focus-within, .selected) { background: #f8eef5; }
 .scorecard-table-wrap:focus-visible { outline-offset: -3px; }
+.board-student-row { cursor: pointer; }
+.board-student-row:focus-visible { outline: 2px solid #9c5063; outline-offset: -2px; }
+.student-outcome-dialog { width: min(900px, calc(100% - 28px)); }
+.student-outcome-profile { display: grid; grid-template-columns: 160px minmax(0, 1fr); align-items: start; gap: 22px; margin: 8px 0 22px; }
+.student-outcome-photo { width: 150px; height: 170px; object-fit: cover; border: 1px solid var(--portal-line); border-radius: 12px; background: #f7eff5; }
+.student-outcome-placeholder { display: grid; place-items: center; color: var(--maroon); font-size: 42px; font-weight: 700; }
+.student-outcome-details { margin-bottom: 0; }
+.student-outcome-edit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 18px 0; }
+.student-outcome-edit-grid.single { grid-template-columns: minmax(0, 1fr); }
+.student-outcome-edit, .student-evidence-section { padding: 16px; border: 1px solid var(--portal-line); border-radius: 12px; background: #fff; }
+.student-outcome-edit { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.student-outcome-edit h3, .student-evidence-section h3 { margin: 0; color: #473b40; font-size: 15px; }
+.student-outcome-edit p, .student-evidence-section p { margin: 4px 0 8px; color: var(--portal-muted); font-size: 12px; }
+.student-outcome-edit label, .student-evidence-form label { display: flex; width: 100%; flex-direction: column; gap: 5px; color: #695c61; font-size: 12px; font-weight: 700; }
+.student-outcome-edit label input, .student-outcome-edit label select, .student-evidence-form label input { min-height: 40px; padding: 8px 10px; border: 1px solid var(--portal-line); border-radius: 7px; background: #fff; color: #443a3d; font: inherit; font-size: 13px; }
+.student-outcome-edit label small { color: var(--portal-muted); font-size: 11px; font-weight: 400; }
+.student-file-picker input { font-weight: 400 !important; }
+.student-evidence-section { margin-top: 18px; }
+.student-evidence-list { display: grid; gap: 8px; margin: 14px 0; padding: 0; list-style: none; }
+.student-evidence-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid #eee8ed; border-radius: 8px; background: #fdfbfd; }
+.student-evidence-list li div { min-width: 0; }
+.student-evidence-list strong, .student-evidence-list small { display: block; overflow-wrap: anywhere; }
+.student-evidence-list small { margin-top: 3px; color: var(--portal-muted); font-size: 11px; }
+.student-evidence-list a { flex: none; color: var(--maroon); font-size: 12px; font-weight: 700; }
+.student-evidence-empty { padding: 10px 0; }
+.student-evidence-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--portal-line); }
+.student-evidence-form button { min-height: 40px; }
+@media (max-width: 700px) {
+  .student-outcome-profile { grid-template-columns: minmax(0, 1fr); }
+  .student-outcome-photo { width: 120px; height: 135px; }
+  .student-outcome-edit-grid, .student-evidence-form { grid-template-columns: minmax(0, 1fr); }
+}
 
 .passing-rate-chart { padding: 18px; border-bottom: 1px solid var(--portal-line); }
 .passing-rate-heading { margin-bottom: 14px; }

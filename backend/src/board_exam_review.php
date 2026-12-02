@@ -68,6 +68,14 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
     if (mb_strlen($name) > 180 || mb_strlen($number) > 80) {
         throw new InvalidArgumentException('Use up to 180 characters for the student name and 80 for the student number.');
     }
+    $email = is_string($input['student_email'] ?? null) ? trim($input['student_email']) : '';
+    if ($email !== '' && (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 254)) {
+        throw new InvalidArgumentException('Enter a valid student email address.');
+    }
+    $enrollmentYearInput = trim((string) ($input['enrollment_year'] ?? ''));
+    if ($enrollmentYearInput !== '' && (!ctype_digit($enrollmentYearInput) || (int) $enrollmentYearInput < 2000 || (int) $enrollmentYearInput > (int) date('Y'))) {
+        throw new InvalidArgumentException('Choose a valid year enrolled.');
+    }
 
     $batch = $input['exam_batch'] ?? null;
     if (!in_array($batch, [1, 2, '1', '2'], true)) throw new InvalidArgumentException('Choose Batch 1 or Batch 2.');
@@ -83,6 +91,16 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
     }
     $firstTime = filter_var($input['first_time'] ?? true, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
     if ($firstTime === null) throw new InvalidArgumentException('Choose whether this was a first-time examinee.');
+    $attemptInput = trim((string) ($input['attempt_count'] ?? ''));
+    if ($firstTime) {
+        $attemptCount = 1;
+    } elseif ($attemptInput === '') {
+        throw new InvalidArgumentException('Enter the total number of exam attempts for a repeat examinee.');
+    } elseif (!ctype_digit($attemptInput) || (int) $attemptInput < 2 || (int) $attemptInput > 99) {
+        throw new InvalidArgumentException('Enter an attempt count between 2 and 99 for a repeat examinee.');
+    } else {
+        $attemptCount = (int) $attemptInput;
+    }
 
     $isResubmission = $action === 'resubmit';
     if ($isResubmission) {
@@ -133,13 +151,14 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
     $campusCheck->execute([$campusId]);
     if (!$campusCheck->fetchColumn()) throw new InvalidArgumentException('Choose an existing campus.');
 
-    $values = [$programId, $campusId, $number === '' ? null : $number, $name, $year,
-        $examDate, (int) $batch, $firstTime ? 'true' : 'false', (float) $score];
+    $values = [$programId, $campusId, $number === '' ? null : $number, $name, $email === '' ? null : $email,
+        $enrollmentYearInput === '' ? null : (int) $enrollmentYearInput, $year, $examDate, (int) $batch,
+        $firstTime ? 'true' : 'false', $attemptCount, (float) $score];
     if ($isResubmission) {
         $submission = $pdo->prepare(
             "UPDATE board_exam_records
-             SET program_id = ?, campus_id = ?, student_number = ?, student_name = ?, graduation_year = ?,
-                 exam_date = NULLIF(?, '')::date, exam_batch = ?, first_time = ?,
+             SET program_id = ?, campus_id = ?, student_number = ?, student_name = ?, student_email = ?, enrollment_year = ?, graduation_year = ?,
+                 exam_date = NULLIF(?, '')::date, exam_batch = ?, first_time = ?, attempt_count = ?,
                  percentile = ?, review_status = 'pending', review_version = review_version + 1
              WHERE id = ?
              RETURNING id, review_status, review_version"
@@ -148,9 +167,9 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
     } else {
         $submission = $pdo->prepare(
             "INSERT INTO board_exam_records (
-                program_id, campus_id, student_number, student_name, graduation_year, exam_date,
-                exam_batch, first_time, percentile, request_id, entered_by, result, review_status
-             ) VALUES (?, ?, ?, ?, ?, NULLIF(?, '')::date, ?, ?, ?, ?, ?, 'passed', 'pending')
+                program_id, campus_id, student_number, student_name, student_email, enrollment_year, graduation_year, exam_date,
+                exam_batch, first_time, attempt_count, percentile, request_id, entered_by, result, review_status
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, '')::date, ?, ?, ?, ?, ?, ?, 'passed', 'pending')
              RETURNING id, review_status, review_version"
         );
         $submission->execute([...$values, $requestId, (int) $user['id']]);

@@ -130,6 +130,14 @@ CREATE TABLE IF NOT EXISTS board_exam_records (
     campus_id BIGINT NOT NULL REFERENCES campuses(id),
     student_number VARCHAR(80),
     student_name VARCHAR(180) NOT NULL,
+    student_email VARCHAR(254),
+    enrollment_year SMALLINT,
+    attempt_count SMALLINT,
+    CONSTRAINT board_exam_enrollment_year_range CHECK (enrollment_year IS NULL OR enrollment_year BETWEEN 1900 AND 2200),
+    CONSTRAINT board_exam_attempt_count_range CHECK (attempt_count IS NULL OR attempt_count BETWEEN 1 AND 99),
+    student_photo_data BYTEA,
+    student_photo_mime VARCHAR(40),
+    student_photo_name VARCHAR(255),
     graduation_year SMALLINT,
     exam_date DATE,
     exam_batch SMALLINT CHECK (exam_batch IN (1, 2)),
@@ -148,6 +156,22 @@ CREATE TABLE IF NOT EXISTS board_exam_records (
 CREATE INDEX IF NOT EXISTS idx_faculty_department ON faculty(department_id);
 CREATE INDEX IF NOT EXISTS idx_accreditation_program ON program_accreditations(program_id, campus_id);
 CREATE INDEX IF NOT EXISTS idx_board_exam_request ON board_exam_records(request_id, program_id);
+
+CREATE TABLE IF NOT EXISTS board_exam_evidence (
+    id BIGSERIAL PRIMARY KEY,
+    record_id BIGINT NOT NULL REFERENCES board_exam_records(id) ON DELETE CASCADE,
+    title VARCHAR(180) NOT NULL,
+    source_url TEXT,
+    file_name VARCHAR(255),
+    mime_type VARCHAR(120),
+    file_data BYTEA,
+    uploaded_by BIGINT NOT NULL REFERENCES accounts(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK ((source_url IS NOT NULL AND file_data IS NULL)
+        OR (source_url IS NULL AND file_data IS NOT NULL))
+);
+
+CREATE INDEX IF NOT EXISTS idx_board_exam_evidence_record ON board_exam_evidence(record_id, created_at DESC);
 
 INSERT INTO campuses (name, campus_type) VALUES
  ('Main Campus','main'), ('Vitalli Gregorio Campus','extension'),

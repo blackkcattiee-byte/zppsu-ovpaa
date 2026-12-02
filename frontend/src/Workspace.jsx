@@ -33,7 +33,7 @@ const MODULES = {
   },
   'board-exams': {
     title: 'Board Exam Records', description: 'Review exam scores for students who passed and request records from the responsible department.',
-    fields: [['request_id','Board exam request','select',true,'requests'],['program_id','Board exam program','select',true,'programs'],['campus_id','Campus','select',true,'campuses'],['student_name','Student name','text',true],['student_number','Student number','text'],['graduation_year','Year','select',true,'years'],['exam_date','Exam date','date'],['exam_batch','Exam batch','select',true,BOARD_EXAM_BATCHES],['first_time','First-time examinee','select',true,[['true','Yes'],['false','No']]],['percentile','Score (%)','number',true]],
+    fields: [['request_id','Board exam request','select',true,'requests'],['program_id','Board exam program','select',true,'programs'],['campus_id','Campus','select',true,'campuses'],['student_name','Student name','text',true],['student_number','Student ID number','text'],['student_email','Student email','email'],['enrollment_year','Year enrolled','select',false,'years'],['graduation_year','Year graduated','select',true,'years'],['exam_date','Date taken','date'],['exam_batch','Exam batch','select',true,BOARD_EXAM_BATCHES],['first_time','First-time examinee','select',true,[['true','Yes'],['false','No']]],['attempt_count','Total exam attempts','number'],['percentile','Score (%)','number',true]],
     columns: [['student_name','Student'],['department','Department'],['program','Program'],['campus','Campus'],['request_title','Request'],['graduation_year','Year'],['exam_batch','Batch'],['percentile','Score (%)']],
   },
   accreditation: {
@@ -155,15 +155,17 @@ function WorkspaceFields({ fields, data, section, form, setForm, fixedRequest = 
 
   return fields.map((field) => {
     const [name, label, type = 'text', required = false] = field;
+    if (name === 'attempt_count' && form.first_time !== 'false') return null;
     const waitingForDepartment = name === 'program_id' && (section === 'faculty' || section === 'assignments') && !form.department_id;
     const waitingForRequest = name === 'program_id' && section === 'board-exams' && !form.request_id;
+    const fieldRequired = required || (name === 'attempt_count' && form.first_time === 'false');
     const value = form[name] ?? '';
     const onChange = (event) => changeField(name, event.target.value);
     return <label key={name}>
-      <span>{label}{required && ' *'}</span>
+      <span>{label}{fieldRequired && ' *'}</span>
       {type === 'select' ? <select
         name={name}
-        required={required}
+        required={fieldRequired}
         disabled={waitingForDepartment || waitingForRequest || (fixedRequest && name === 'request_id')}
         value={value}
         onChange={onChange}
@@ -173,16 +175,16 @@ function WorkspaceFields({ fields, data, section, form, setForm, fixedRequest = 
       </select> : type === 'textarea' ? <textarea
         name={name}
         rows="2"
-        required={required}
+        required={fieldRequired}
         placeholder={name === 'additional_qualifications' ? 'One per line: degree level | degree name | field of study | school | graduation date (YYYY-MM-DD)' : undefined}
         value={value}
         onChange={onChange}
       /> : <input
         name={name}
         type={type}
-        required={required}
-        min={type === 'number' ? '0' : undefined}
-        max={name === 'percentile' ? '100' : undefined}
+        required={fieldRequired}
+        min={name === 'attempt_count' ? '2' : type === 'number' ? '0' : undefined}
+        max={name === 'attempt_count' ? '99' : name === 'percentile' ? '100' : undefined}
         step={name === 'percentile' ? '0.01' : undefined}
         value={value}
         onChange={onChange}
@@ -217,6 +219,8 @@ function SubmissionReviewDialog({ record, data, isCollege, onClose, onSave }) {
   const formattedReviewDate = reviewDate && !Number.isNaN(reviewDate.valueOf()) ? reviewDate.toLocaleString() : record.reviewed_at;
   const details = [
     ['Student number', record.student_number],
+    ['Student email', record.student_email],
+    ['Year enrolled', record.enrollment_year],
     ['Department', record.department],
     ['Program', record.program],
     ['Campus', record.campus],
@@ -225,6 +229,7 @@ function SubmissionReviewDialog({ record, data, isCollege, onClose, onSave }) {
     ['Exam date', record.exam_date],
     ['Exam batch', displayValue(record.exam_batch, 'exam_batch')],
     ['First-time examinee', [true, 't', 1, '1', 'true'].includes(record.first_time) ? 'Yes' : 'No'],
+    ['Exam attempts', record.attempt_count || ([true, 't', 1, '1', 'true'].includes(record.first_time) ? 1 : null)],
     ['Score', displayValue(record.percentile, 'percentile')],
     [record.review_status === 'pending' ? 'Previous reviewer' : 'Reviewed by', record.reviewed_by_name],
     [record.review_status === 'pending' ? 'Previous review' : 'Reviewed at', formattedReviewDate],
@@ -302,6 +307,187 @@ function SubmissionReviewDialog({ record, data, isCollege, onClose, onSave }) {
 
 function SubmissionStatus({ status }) {
   return REVIEW_STATUSES[status] ? <span className={`submission-status ${status}`}>{REVIEW_STATUSES[status]}</span> : '—';
+}
+
+function fileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected file.'));
+    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+    reader.readAsDataURL(file);
+  });
+}
+
+function StudentOutcomeDialog({ record, isCollege, canUpload, onClose, onSaved }) {
+  const dialog = useRef(null);
+  const [details, setDetails] = useState(record);
+  const [evidence, setEvidence] = useState([]);
+  const [form, setForm] = useState({
+    student_email: record.student_email || '',
+    enrollment_year: record.enrollment_year || '',
+    attempt_count: record.attempt_count || ([true, 't', 1, '1', 'true'].includes(record.first_time) ? '1' : ''),
+  });
+  const [evidenceForm, setEvidenceForm] = useState({ title: '', source_url: '', file: null });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element.open) element.showModal();
+    let active = true;
+    fetch(`${WORKSPACE_API}?section=board-exams&record_id=${encodeURIComponent(record.id)}`, { credentials: 'include' })
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not load student details.');
+        return result;
+      })
+      .then((result) => {
+        if (!active) return;
+        setDetails(result.record || record);
+        setEvidence(result.evidence || []);
+        setForm({
+          student_email: result.record?.student_email || '',
+          enrollment_year: result.record?.enrollment_year || '',
+          attempt_count: result.record?.attempt_count || ([true, 't', 1, '1', 'true'].includes(result.record?.first_time) ? '1' : ''),
+        });
+      })
+      .catch((reason) => { if (active) setError(reason.message || 'Could not load student details.'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [record]);
+
+  async function post(payload, successMessage) {
+    setSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch(`${WORKSPACE_API}?section=board-exams`, {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not save student information.');
+      const refreshResponse = await fetch(`${WORKSPACE_API}?section=board-exams&record_id=${encodeURIComponent(record.id)}`, { credentials: 'include' });
+      const refreshed = await refreshResponse.json();
+      if (!refreshResponse.ok) throw new Error(refreshed.error || 'Saved, but the updated details could not be reloaded.');
+      setDetails(refreshed.record || record);
+      setEvidence(refreshed.evidence || []);
+      setForm({
+        student_email: refreshed.record?.student_email || '',
+        enrollment_year: refreshed.record?.enrollment_year || '',
+        attempt_count: refreshed.record?.attempt_count || ([true, 't', 1, '1', 'true'].includes(refreshed.record?.first_time) ? '1' : ''),
+      });
+      setEvidenceForm({ title: '', source_url: '', file: null });
+      setMessage(successMessage);
+      onSaved();
+    } catch (reason) {
+      setError(reason.message || 'Could not save student information.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function saveStudentDetails(event) {
+    event.preventDefault();
+    return post({ action: 'update-student-details', record_id: record.id, ...form }, 'Student details updated.');
+  }
+
+  async function uploadPhoto(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Choose a photo that is 5 MB or smaller.');
+      return;
+    }
+    try {
+      const file_base64 = await fileAsBase64(file);
+      await post({ action: 'upload-student-photo', record_id: record.id, file_name: file.name, file_base64 }, 'Student photo uploaded.');
+    } catch (reason) {
+      setError(reason.message || 'Could not read the selected photo.');
+    }
+  }
+
+  async function addEvidence(event) {
+    event.preventDefault();
+    if (!evidenceForm.title.trim()) return;
+    try {
+      const payload = { action: 'add-student-evidence', record_id: record.id, title: evidenceForm.title.trim(), source_url: evidenceForm.source_url.trim() };
+      if (!payload.source_url) {
+        if (!evidenceForm.file) {
+          setError('Choose a link or a file to add as evidence.');
+          return;
+        }
+        if (evidenceForm.file.size > 5 * 1024 * 1024) {
+          setError('Choose an evidence file that is 5 MB or smaller.');
+          return;
+        }
+        payload.file_name = evidenceForm.file.name;
+        payload.file_base64 = await fileAsBase64(evidenceForm.file);
+      }
+      await post(payload, 'Evidence added.');
+    } catch (reason) {
+      setError(reason.message || 'Could not read the selected evidence file.');
+    }
+  }
+
+  const firstTime = [true, 't', 1, '1', 'true'].includes(details.first_time);
+  const photo = details.student_photo_base64 && details.student_photo_mime
+    ? `data:${details.student_photo_mime};base64,${details.student_photo_base64}`
+    : '';
+  const examAttempts = firstTime ? 'Yes — first attempt' : details.attempt_count ? `No — ${details.attempt_count} attempts` : 'No — attempt count not recorded';
+
+  return <dialog ref={dialog} className="submission-dialog student-outcome-dialog" aria-labelledby="student-outcome-title" onCancel={(event) => { event.preventDefault(); if (!saving) onClose(); }}>
+    <div className="submission-dialog-header">
+      <div><span className="panel-kicker">STUDENT BOARD EXAM RECORD</span><h2 id="student-outcome-title">{details.student_name}</h2><SubmissionStatus status={details.review_status} /></div>
+      <button type="button" className="outline-button" disabled={saving} onClick={onClose}>Close</button>
+    </div>
+    {loading ? <div className="managed-empty" role="status">Loading student details…</div> : <>
+      <section className="student-outcome-profile">
+        {photo ? <img className="student-outcome-photo" src={photo} alt={`${details.student_name}`} /> : <div className="student-outcome-photo student-outcome-placeholder" aria-label="No student photo">{String(details.student_name || 'S').trim().charAt(0).toUpperCase()}</div>}
+        <dl className="submission-details student-outcome-details">
+          {[
+            ['Name', details.student_name], ['Student ID number', details.student_number], ['Email', details.student_email],
+            ['Campus', details.campus], ['Department', details.department], ['Program', details.program],
+            ['Year enrolled', details.enrollment_year], ['Year graduated', details.graduation_year],
+            ['Board exam batch', displayValue(details.exam_batch, 'exam_batch')], ['Date taken', details.exam_date],
+            ['First time examinee', examAttempts], ['Score', displayValue(details.percentile, 'percentile')],
+          ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || 'Not recorded'}</dd></div>)}
+        </dl>
+      </section>
+      {(isCollege || canUpload) && <div className={`student-outcome-edit-grid${isCollege ? '' : ' single'}`}>
+        {isCollege && <form className="student-outcome-edit" onSubmit={saveStudentDetails}>
+          <h3>Student information</h3>
+          <label><span>Email</span><input type="email" maxLength="254" value={form.student_email} onChange={(event) => setForm({ ...form, student_email: event.target.value })} /></label>
+          <label><span>Year enrolled</span><select value={form.enrollment_year} onChange={(event) => setForm({ ...form, enrollment_year: event.target.value })}><option value="">Not recorded</option>{YEAR_OPTIONS.map((year) => <option key={year} value={year}>{year}</option>)}</select></label>
+          {!firstTime && <label><span>Total exam attempts</span><input type="number" min="2" max="99" required value={form.attempt_count} onChange={(event) => setForm({ ...form, attempt_count: event.target.value })} />
+            <small>Enter 2 or more for a repeat examinee.</small></label>}
+          <button className="outline-button" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save student information'}</button>
+        </form>}
+        {canUpload && <div className="student-outcome-edit">
+          <h3>Student photo</h3>
+          <p>Upload a JPG, PNG, or WebP image up to 5 MB.</p>
+          <label className="student-file-picker"><span>{photo ? 'Replace photo' : 'Upload photo'}</span><input type="file" accept="image/jpeg,image/png,image/webp" disabled={saving} onChange={uploadPhoto} /></label>
+        </div>}
+      </div>}
+      <section className="student-evidence-section">
+        <div><h3>Supporting evidence</h3><p>Records, certificates, or source links attached to this student outcome.</p></div>
+        {evidence.length ? <ul className="student-evidence-list">{evidence.map((entry) => <li key={entry.id}>
+          <div><strong>{entry.title}</strong><small>{entry.file_name || entry.source_url} · {entry.uploaded_by_name}</small></div>
+          {entry.source_url ? <a href={entry.source_url} target="_blank" rel="noreferrer">Open link</a> : <a href={`${WORKSPACE_API}?section=board-exams&attachment_id=${encodeURIComponent(entry.id)}`}>Download file</a>}
+        </li>)}</ul> : <p className="student-evidence-empty">No evidence attached yet.</p>}
+        {canUpload && <form className="student-evidence-form" onSubmit={addEvidence}>
+          <label><span>Evidence title</span><input required maxLength="180" value={evidenceForm.title} onChange={(event) => setEvidenceForm({ ...evidenceForm, title: event.target.value })} placeholder="Board exam certificate" /></label>
+          <label><span>Evidence link (optional)</span><input type="url" value={evidenceForm.source_url} onChange={(event) => setEvidenceForm({ ...evidenceForm, source_url: event.target.value, file: null })} placeholder="https://…" /></label>
+          <label><span>Or upload a file (max 5 MB)</span><input type="file" disabled={saving || Boolean(evidenceForm.source_url)} accept=".pdf,.jpg,.jpeg,.png,.webp,.txt,.doc,.docx,.xls,.xlsx,.ppt,.pptx" onChange={(event) => setEvidenceForm({ ...evidenceForm, file: event.target.files?.[0] || null, source_url: '' })} /></label>
+          <button type="submit" className="submit-button" disabled={saving || !evidenceForm.title.trim() || (!evidenceForm.source_url.trim() && !evidenceForm.file)}>{saving ? 'Saving…' : evidenceForm.source_url.trim() ? 'Add evidence link' : 'Upload evidence file'}</button>
+        </form>}
+      </section>
+    </>}
+    {error && <div className="dashboard-error" role="alert">{error}</div>}
+    {message && <p className="scorecard-message" role="status">{message}</p>}
+  </dialog>;
 }
 
 function RankingTable({ title, kind, rows, selected, onSelect, expanded, onExpand, loading }) {
@@ -415,6 +601,8 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const [boardExamBatch, setBoardExamBatch] = useState('all');
   const [openSubmission, setOpenSubmission] = useState(null);
   const submissionTrigger = useRef(null);
+  const [selectedStudent, setSelectedStudent] = useState(null);
+  const studentTrigger = useRef(null);
   const [showAllRecords, setShowAllRecords] = useState(false);
   const [selectedRanking, setSelectedRanking] = useState(null);
   const [showAllDepartmentRankings, setShowAllDepartmentRankings] = useState(false);
@@ -488,6 +676,13 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
     });
   }
 
+  function closeStudentDetails() {
+    setSelectedStudent(null);
+    requestAnimationFrame(() => {
+      if (studentTrigger.current?.isConnected) studentTrigger.current.focus();
+    });
+  }
+
   async function updateSubmission(payload) {
     setMessage('');
     const response = await fetch(`${WORKSPACE_API}?section=board-exams`, {
@@ -531,7 +726,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const batchOptions = [['all', 'All batches'], ...BOARD_EXAM_BATCHES, ...(hasUnassignedBatch ? [['', 'Unassigned']] : [])];
   const boardExamQuery = boardExamSearch.trim().toLocaleLowerCase();
   const tableItems = isBoardExam ? items.filter((item) => {
-    const searchable = [item.student_name, item.student_number, item.department, item.program, item.campus, item.request_title, item.graduation_year, item.exam_batch, item.percentile, item.review_status]
+    const searchable = [item.student_name, item.student_number, item.student_email, item.department, item.program, item.campus, item.request_title, item.enrollment_year, item.graduation_year, item.exam_batch, item.percentile, item.review_status]
       .map((value) => String(value ?? '')).join(' ').toLocaleLowerCase();
     return (activeBatch === 'all' || String(item.exam_batch ?? '') === activeBatch)
       && (!boardExamQuery || searchable.includes(boardExamQuery));
@@ -707,14 +902,19 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
           <thead><tr>
             {tableColumns.map(([key, label]) => <th scope="col" key={key}>{label.toUpperCase()}</th>)}
           </tr></thead>
-          <tbody>{visibleItems.map((item) => <tr key={item.id ?? JSON.stringify([item.program, item.campus])}>
+          <tbody>{visibleItems.map((item) => <tr key={item.id ?? JSON.stringify([item.program, item.campus])}
+            className={isBoardExam ? 'board-student-row' : undefined}
+            tabIndex={isBoardExam ? 0 : undefined}
+            aria-label={isBoardExam ? `View details for ${item.student_name}` : undefined}
+            onClick={isBoardExam ? (event) => { studentTrigger.current = event.currentTarget; setSelectedStudent(item); } : undefined}
+            onKeyDown={isBoardExam ? (event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); studentTrigger.current = event.currentTarget; setSelectedStudent(item); } } : undefined}>
             {tableColumns.map(([key]) => key === 'review_status' ? <td key={key} className="submission-review-cell">
               <SubmissionStatus status={item.review_status} />
               {item.review_status !== 'legacy' && <button
                 type="button"
                 className="outline-button"
                 aria-label={`${isVpaa && item.review_status === 'pending' ? 'Review' : 'View'} submission for ${item.student_name}`}
-                onClick={(event) => { submissionTrigger.current = event.currentTarget; setOpenSubmission(item); }}
+                onClick={(event) => { event.stopPropagation(); submissionTrigger.current = event.currentTarget; setOpenSubmission(item); }}
               >{isVpaa && item.review_status === 'pending' ? 'Review' : 'View details'}</button>}
             </td> : <td key={key}>{displayValue(item[key], key)}</td>)}
           </tr>)}</tbody>
@@ -730,5 +930,6 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
       </section>}
     </>}
     {openSubmission && <SubmissionReviewDialog record={openSubmission} data={data} isCollege={isCollege} onClose={closeSubmission} onSave={updateSubmission} />}
+    {selectedStudent && <StudentOutcomeDialog record={selectedStudent} isCollege={isCollege} canUpload={isCollege || isVpaa} onClose={closeStudentDetails} onSaved={() => setRefresh((value) => value + 1)} />}
   </div>;
 }

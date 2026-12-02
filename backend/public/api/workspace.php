@@ -5,6 +5,7 @@ if (!is_file($bootstrap)) $bootstrap = dirname(__DIR__, 2) . '/src/bootstrap.php
 require_once $bootstrap;
 require_once dirname($bootstrap) . '/board_exam_directory.php';
 require_once dirname($bootstrap) . '/board_exam_review.php';
+require_once dirname($bootstrap) . '/board_exam_student_details.php';
 require_once dirname($bootstrap) . '/decision_support.php';
 
 session_start();
@@ -25,6 +26,8 @@ $yearValue = trim((string) ($_GET['year'] ?? ''));
 $selectedYear = $yearValue !== '' && ctype_digit($yearValue) && (int) $yearValue >= 1900 && (int) $yearValue <= 2200 ? (int) $yearValue : null;
 $departmentFilterId = isset($_GET['department_id']) && ctype_digit((string) $_GET['department_id']) ? (int) $_GET['department_id'] : 0;
 $programFilterId = isset($_GET['program_id']) && ctype_digit((string) $_GET['program_id']) ? (int) $_GET['program_id'] : 0;
+$recordId = isset($_GET['record_id']) && ctype_digit((string) $_GET['record_id']) ? (int) $_GET['record_id'] : 0;
+$attachmentId = isset($_GET['attachment_id']) && ctype_digit((string) $_GET['attachment_id']) ? (int) $_GET['attachment_id'] : 0;
 $isDepartmentAccount = in_array(($user['role'] ?? ''), ['cet_dean', 'cet_chair', 'cte_dean', 'cte_chair'], true);
 $isIqaAccount = ($user['role'] ?? '') === 'iqa';
 $iqaSections = ['dashboard', 'faculty', 'accreditation', 'reports'];
@@ -41,6 +44,39 @@ if ($isDepartmentAccount && !in_array($section, ['board-exams', 'assignments', '
 }
 $pdo = db();
 
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && $section === 'board-exams' && $attachmentId > 0) {
+    $sql = "SELECT encode(e.file_data, 'base64') AS file_base64,e.file_name,e.mime_type,d.name AS department
+            FROM board_exam_evidence e
+            JOIN board_exam_records b ON b.id=e.record_id
+            JOIN programs p ON p.id=b.program_id
+            JOIN departments d ON d.id=p.department_id
+            WHERE e.id=? AND d.name IN ('College of Engineering and Technology','College of Teacher Education')";
+    $params = [$attachmentId];
+    if ($isDepartmentAccount) {
+        $sql .= ' AND d.name=?';
+        $params[] = $departmentName;
+    }
+    $file = $pdo->prepare($sql);
+    $file->execute($params);
+    $attachment = $file->fetch();
+    if (!$attachment || !is_string($attachment['file_base64'])) {
+        http_response_code(404);
+        echo json_encode(['error' => 'Evidence file was not found.']);
+        exit;
+    }
+    $bytes = base64_decode($attachment['file_base64'], true);
+    if ($bytes === false) {
+        http_response_code(500);
+        echo json_encode(['error' => 'Evidence file could not be read.']);
+        exit;
+    }
+    header('Content-Type: ' . $attachment['mime_type']);
+    header("Content-Disposition: attachment; filename*=UTF-8''" . rawurlencode($attachment['file_name']));
+    header('X-Content-Type-Options: nosniff');
+    echo $bytes;
+    exit;
+}
+
 function write_audit(PDO $pdo, array $user, string $action, string $entity, int $id, array $details = []): void
 {
     $stmt = $pdo->prepare('INSERT INTO audit_logs (account_id, action, entity, entity_id, details) VALUES (?, ?, ?, ?, ?::jsonb)');
@@ -48,7 +84,7 @@ function write_audit(PDO $pdo, array $user, string $action, string $entity, int 
 }
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
-    respond(function () use ($pdo, $section, $isDepartmentAccount, $isIqaAccount, $departmentName, $selectedYear, $departmentFilterId, $programFilterId): array {
+    respond(function () use ($pdo, $section, $isDepartmentAccount, $isIqaAccount, $departmentName, $selectedYear, $departmentFilterId, $programFilterId, $recordId): array {
         if ($section === 'ai-support') {
             return [
                 'drafts' => decision_support_drafts($pdo, $selectedYear),
@@ -76,11 +112,37 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 $items = $pdo->query($facultySql . ' GROUP BY f.id, d.name, p.name, c.name ORDER BY lower(f.full_name), f.id')->fetchAll();
                 return ['items' => $items, 'lookups' => $lookups];
             case 'board-exams':
+                if ($recordId > 0) {
+                    $detailSql = "SELECT b.id,b.student_name,b.student_number,b.student_email,b.enrollment_year,b.graduation_year,b.exam_date,b.exam_batch,b.first_time,b.attempt_count,b.percentile,b.review_status,
+                                         b.program_id,b.campus_id,p.name AS program,d.name AS department,c.name AS campus,r.title AS request_title,
+                                         encode(b.student_photo_data,'base64') AS student_photo_base64,b.student_photo_mime,b.student_photo_name
+                                  FROM board_exam_records b
+                                  JOIN programs p ON p.id=b.program_id
+                                  JOIN departments d ON d.id=p.department_id
+                                  JOIN campuses c ON c.id=b.campus_id
+                                  JOIN kpi_requests r ON r.id=b.request_id
+                                  WHERE b.id=? AND d.name IN ('College of Engineering and Technology','College of Teacher Education')";
+                    $detailParams = [$recordId];
+                    if ($isDepartmentAccount) {
+                        $detailSql .= ' AND d.name=?';
+                        $detailParams[] = $departmentName;
+                    }
+                    $detailStatement = $pdo->prepare($detailSql);
+                    $detailStatement->execute($detailParams);
+                    $detail = $detailStatement->fetch();
+                    if (!$detail) {
+                        http_response_code(404);
+                        return ['error' => 'Student outcome was not found.'];
+                    }
+                    $evidenceStatement = $pdo->prepare('SELECT e.id,e.title,e.source_url,e.file_name,e.mime_type,e.uploaded_by,e.created_at,a.display_name AS uploaded_by_name FROM board_exam_evidence e JOIN accounts a ON a.id=e.uploaded_by WHERE e.record_id=? ORDER BY e.created_at DESC,e.id DESC');
+                    $evidenceStatement->execute([$recordId]);
+                    return ['record' => $detail, 'evidence' => $evidenceStatement->fetchAll()];
+                }
                 [$scope, $params] = board_exam_directory_scope(
                     $selectedYear, $isDepartmentAccount ? $departmentName : null, $departmentFilterId, $programFilterId, publishedOnly: false
                 );
                 $statement = $pdo->prepare(
-                    'SELECT b.id,b.student_name,b.student_number,b.graduation_year,b.exam_date,b.exam_batch,b.first_time,b.percentile,
+                    'SELECT b.id,b.student_name,b.student_number,b.student_email,b.enrollment_year,b.graduation_year,b.exam_date,b.exam_batch,b.first_time,b.attempt_count,b.percentile,
                             b.request_id,b.program_id,b.campus_id,b.review_status,b.review_version,b.review_note,b.reviewed_at,
                             (SELECT display_name FROM accounts WHERE id=b.reviewed_by) AS reviewed_by_name,
                             p.name AS program,d.name AS department,c.name AS campus,r.title AS request_title,
@@ -259,7 +321,13 @@ if ($section === 'assignments' && ($user['role'] ?? '') !== 'vpaa') {
 $input = json_input();
 $boardAction = $input['action'] ?? 'create';
 $isBoardReview = in_array($boardAction, ['approve', 'return'], true);
-if ($section === 'board-exams' && ($isBoardReview ? $user['role'] !== 'vpaa' : !$isDepartmentAccount)) {
+$isBoardEvidenceUpload = in_array($boardAction, ['upload-student-photo', 'add-student-evidence'], true);
+$canPerformBoardAction = $isBoardReview
+    ? $user['role'] === 'vpaa'
+    : ($isBoardEvidenceUpload
+        ? ($user['role'] === 'vpaa' || $isDepartmentAccount)
+        : $isDepartmentAccount);
+if ($section === 'board-exams' && !$canPerformBoardAction) {
     http_response_code(403);
     echo json_encode(['error' => $isBoardReview
         ? 'Only VPAA accounts can review board examination submissions.'
@@ -367,14 +435,28 @@ try {
             write_audit($pdo,$user,$action,'faculty',$id,['full_name'=>$name]);
             break;
         case 'board-exams':
-            if (!in_array($boardAction, ['create', 'approve', 'return', 'resubmit'], true)) {
-                throw new InvalidArgumentException('Choose a valid board examination action.');
+            if (in_array($boardAction, ['update-student-details', 'upload-student-photo', 'add-student-evidence'], true)) {
+                $recordId = filter_var($input['record_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
+                if (!$recordId) throw new InvalidArgumentException('Choose a student outcome to update.');
+                if ($boardAction === 'update-student-details') {
+                    board_exam_student_profile_update($pdo, $user, $recordId, $departmentName, $input);
+                } elseif ($boardAction === 'upload-student-photo') {
+                    board_exam_student_photo_upload($pdo, $user, $recordId, $isDepartmentAccount ? $departmentName : null, $input);
+                } else {
+                    board_exam_student_evidence_add($pdo, $user, $recordId, $isDepartmentAccount ? $departmentName : null, $input);
+                }
+                $id = $recordId;
+                $responseCode = 200;
+            } else {
+                if (!in_array($boardAction, ['create', 'approve', 'return', 'resubmit'], true)) {
+                    throw new InvalidArgumentException('Choose a valid board examination action.');
+                }
+                $reviewResult = $isBoardReview
+                    ? review_board_exam_submission($pdo, $user, $boardAction, $input)
+                    : save_board_exam_submission($pdo, $user, $departmentName, $boardAction, $input);
+                $id = (int) $reviewResult['id'];
+                $responseCode = $boardAction === 'create' ? 201 : 200;
             }
-            $reviewResult = $isBoardReview
-                ? review_board_exam_submission($pdo, $user, $boardAction, $input)
-                : save_board_exam_submission($pdo, $user, $departmentName, $boardAction, $input);
-            $id = (int) $reviewResult['id'];
-            $responseCode = $boardAction === 'create' ? 201 : 200;
             break;
         case 'accreditation':
             if (empty($input['program_id']) || empty($input['campus_id']) || trim((string)($input['accreditation_level']??''))==='') throw new InvalidArgumentException('Program, campus, and accreditation level are required.');
