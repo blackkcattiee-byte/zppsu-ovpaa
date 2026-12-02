@@ -5,6 +5,7 @@ if (!is_file($bootstrap)) $bootstrap = dirname(__DIR__, 2) . '/src/bootstrap.php
 require_once $bootstrap;
 require_once dirname($bootstrap) . '/board_exam_directory.php';
 require_once dirname($bootstrap) . '/board_exam_review.php';
+require_once dirname($bootstrap) . '/decision_support.php';
 
 session_start();
 $user = portal_session_user();
@@ -48,6 +49,14 @@ function write_audit(PDO $pdo, array $user, string $action, string $entity, int 
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
     respond(function () use ($pdo, $section, $isDepartmentAccount, $isIqaAccount, $departmentName, $selectedYear, $departmentFilterId, $programFilterId): array {
+        if ($section === 'ai-support') {
+            return [
+                'drafts' => decision_support_drafts($pdo, $selectedYear),
+                'notice' => 'Verify these rule-based observations against the source records before acting.',
+                'ai_available' => decision_support_ai_available(),
+            ];
+        }
+
         $lookups = [
             'departments' => $pdo->query('SELECT id, name FROM departments ORDER BY name')->fetchAll(),
             'campuses' => $pdo->query('SELECT id, name FROM campuses ORDER BY name')->fetchAll(),
@@ -165,26 +174,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 if ($isDepartmentAccount) $reportSql .= ' AND d.name = ' . $pdo->quote($departmentName);
                 $items = $pdo->query($reportSql . ' GROUP BY p.id, c.id ORDER BY p.name, c.name')->fetchAll();
                 return ['items' => $items];
-            case 'ai-support':
-                $facultyCount = (int) $pdo->query('SELECT COUNT(*) FROM faculty')->fetchColumn();
-                $qualificationYearCondition = $selectedYear === null ? '' : ' AND q.year_completed=' . $selectedYear;
-                $unqualifiedSql = $selectedYear === null
-                    ? "SELECT COUNT(*) FROM faculty f WHERE NOT EXISTS (SELECT 1 FROM faculty_qualifications q WHERE q.faculty_id=f.id)"
-                    : 'SELECT COUNT(*) FROM faculty f WHERE NOT EXISTS (SELECT 1 FROM faculty_qualifications q WHERE q.faculty_id=f.id' . $qualificationYearCondition . ')';
-                $unqualified = (int) $pdo->query($unqualifiedSql)->fetchColumn();
-                $requestYearCondition = $selectedYear === null ? '' : " AND academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
-                $openRequests = (int) $pdo->query("SELECT COUNT(*) FROM kpi_requests WHERE status='open'{$requestYearCondition}")->fetchColumn();
-                if ($selectedYear === null) {
-                    $missingAccreditationSql = "SELECT COUNT(*) FROM program_campuses pc JOIN programs p ON p.id=pc.program_id WHERE NOT EXISTS (SELECT 1 FROM program_accreditations a WHERE a.program_id=pc.program_id AND a.campus_id=pc.campus_id AND a.status='current')";
-                } else {
-                    $missingAccreditationSql = 'SELECT COUNT(*) FROM program_campuses pc JOIN programs p ON p.id=pc.program_id WHERE NOT EXISTS (SELECT 1 FROM program_accreditations a WHERE a.program_id=pc.program_id AND a.campus_id=pc.campus_id AND a.status<>\'planned\' AND (a.valid_from IS NULL OR a.valid_from<=make_date(' . $selectedYear . ',12,31)) AND (a.valid_until IS NULL OR a.valid_until>=make_date(' . $selectedYear . ',1,1)))';
-                }
-                $missingAccreditation = (int) $pdo->query($missingAccreditationSql)->fetchColumn();
-                return ['drafts' => [
-                    ['title' => 'Faculty qualification coverage', 'finding' => $facultyCount === 0 ? 'No faculty profiles are recorded yet.' : ($selectedYear === null ? "{$unqualified} of {$facultyCount} faculty profiles have no qualification record." : "{$unqualified} of {$facultyCount} faculty profiles have no qualification completed in {$selectedYear}."), 'action' => 'Review faculty qualification records before using this measure in planning.'],
-                    ['title' => 'Board exam submission follow-up', 'finding' => "{$openRequests} board exam requests are currently open.", 'action' => 'Review requests and contact units with missing board exam submissions.'],
-                    ['title' => 'Accreditation coverage', 'finding' => "{$missingAccreditation} offered program and campus combinations have no current accreditation record.", 'action' => 'Confirm the IQA record and evidence for each listed program before reporting.'],
-                ], 'notice' => 'These draft observations come from predefined checks on current records. Verify the source records before acting.' ];
             default:
                 http_response_code(404);
                 return ['error' => 'Workspace section not found.'];
@@ -197,6 +186,33 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     http_response_code(405);
     echo json_encode(['error' => 'Method not allowed.']);
     exit;
+}
+
+if ($section === 'ai-support') {
+    respond(function () use ($pdo, $selectedYear): array {
+        if (strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '', 2)[0])) !== 'application/json') {
+            http_response_code(415);
+            return ['error' => 'Send the request as JSON.'];
+        }
+        if (!decision_support_ai_available()) {
+            http_response_code(503);
+            return ['error' => 'AI briefing is unavailable. Configure Gemini on the backend.'];
+        }
+        if (time() - ($_SESSION['last_ai_briefing'] ?? 0) < 20) {
+            http_response_code(429);
+            header('Retry-After: 20');
+            return ['error' => 'Wait 20 seconds before requesting another AI briefing.'];
+        }
+        $_SESSION['last_ai_briefing'] = time();
+        session_write_close();
+
+        $briefing = decision_support_briefing(decision_support_drafts($pdo, $selectedYear), $selectedYear);
+        if ($briefing === null) {
+            http_response_code(502);
+            return ['error' => 'Gemini could not generate the briefing. Try again shortly. If the issue persists, ask your administrator to check the API key and quota.'];
+        }
+        return ['briefing' => $briefing];
+    });
 }
 
 if ($section === 'accreditation' && !$isIqaAccount) {

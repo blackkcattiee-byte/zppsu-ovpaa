@@ -1,0 +1,139 @@
+import { useId, useState } from 'react';
+
+const destinations = {
+  faculty: 'Open Faculty Records',
+  assignments: 'Open KPI Assignments',
+  accreditation: 'Open IQA Accreditation',
+};
+
+const ruleStates = {
+  attention: { label: 'Needs follow-up', order: 0 },
+  'no-data': { label: 'No source records', order: 1 },
+  clear: { label: 'No issues flagged', order: 2 },
+};
+
+const reviewSignature = (rule) => JSON.stringify([
+  rule.state, rule.affected_count, rule.total_count, rule.finding,
+  rule.records?.map(({ id }) => id),
+]);
+
+function readReviews(storageKey) {
+  try {
+    return JSON.parse(sessionStorage.getItem(storageKey)) || {};
+  } catch {
+    return {};
+  }
+}
+
+function RuleCard({ rule, reviewed, onReview, onNavigate }) {
+  const headingId = useId();
+  const state = ruleStates[rule.state];
+  const records = rule.records || [];
+  const destination = destinations[rule.destination];
+  return (
+    <article className="insight-card decision-rule" aria-labelledby={headingId}>
+      <div className="decision-rule-heading">
+        <h4 id={headingId}>{rule.title}</h4>
+        {state && <span className="decision-state" data-state={rule.state}>{state.label}</span>}
+      </div>
+      <p>{rule.finding}</p>
+      {rule.state !== 'clear' && <p><strong>Next step</strong> {rule.action}</p>}
+      {records.length > 0 && (
+        <details className="decision-records">
+          <summary>View {records.length === rule.affected_count ? 'flagged records' : `first ${records.length} of ${rule.affected_count.toLocaleString()} flagged records`}</summary>
+          <ul>
+            {records.map(({ id, label, detail }) => (
+              <li key={id}><strong>{label}</strong>{detail && <span>{detail}</span>}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <div className="decision-rule-actions">
+        {destination && (
+          <button type="button" className="outline-button" onClick={() => onNavigate(rule.destination)}>
+            {destination} <span aria-hidden="true">→</span>
+          </button>
+        )}
+        {onReview && (
+          <label className="decision-review-check">
+            <input type="checkbox" aria-label={`Mark ${rule.title} as reviewed`} checked={reviewed} onChange={(event) => onReview(event.target.checked)} />
+            Mark as reviewed
+          </label>
+        )}
+      </div>
+    </article>
+  );
+}
+
+export default function DecisionSupport({ drafts, notice, year, reviewerId, onNavigate, children }) {
+  const storageKey = `zppsu.decision-reviews.${reviewerId}.${year || 'all'}`;
+  const [reviews, setReviews] = useState(() => readReviews(storageKey));
+  const [filter, setFilter] = useState('all');
+  const rules = drafts.map((rule) => ({ ...rule, id: rule.id || rule.title }));
+  const status = (rule) => {
+    if (rule.state === 'clear') return 'clear';
+    return reviews[rule.id] === reviewSignature(rule) ? 'reviewed' : 'pending';
+  };
+  const counts = { pending: 0, reviewed: 0, clear: 0 };
+  for (const rule of rules) counts[status(rule)] += 1;
+  const visibleRules = rules
+    .filter((rule) => filter === 'all' || status(rule) === 'pending')
+    .sort((left, right) => {
+      const order = { pending: 0, reviewed: 1, clear: 2 };
+      return order[status(left)] - order[status(right)]
+        || (ruleStates[left.state]?.order ?? 0) - (ruleStates[right.state]?.order ?? 0);
+    });
+
+  function markReviewed(rule, checked) {
+    const next = { ...reviews };
+    if (checked) next[rule.id] = reviewSignature(rule);
+    else delete next[rule.id];
+    setReviews(next);
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify(next));
+    } catch {
+      // Keep the current review marks available when browser storage is disabled.
+    }
+  }
+
+  return (
+    <div className="decision-support">
+      <section aria-labelledby="decision-queue-title">
+        <div className="decision-queue-heading">
+          <div>
+            <h3 id="decision-queue-title">Review queue</h3>
+            <p>Review marks stay in this browser tab for the selected year.</p>
+          </div>
+          <label className="year-filter decision-filter">
+            <span>Show</span>
+            <select value={filter} onChange={(event) => setFilter(event.target.value)}>
+              <option value="all">All checks</option>
+              <option value="pending">To review</option>
+            </select>
+          </label>
+        </div>
+        <dl className="decision-summary" aria-label="Review progress" aria-live="polite">
+          <div><dt>To review</dt><dd>{counts.pending}</dd></div>
+          <div><dt>Reviewed</dt><dd>{counts.reviewed}</dd></div>
+          <div><dt>Clear</dt><dd>{counts.clear}</dd></div>
+        </dl>
+        <div className="decision-rules">
+          {visibleRules.map((rule) => (
+            <RuleCard
+              key={rule.id}
+              rule={rule}
+              reviewed={status(rule) === 'reviewed'}
+              onReview={rule.state === 'clear' ? null : (checked) => markReviewed(rule, checked)}
+              onNavigate={onNavigate}
+            />
+          ))}
+          {visibleRules.length === 0 && (
+            <p className="managed-empty" role="status">{rules.length ? 'No checks are waiting for review for this period.' : 'No checks are available for this period.'}</p>
+          )}
+        </div>
+      </section>
+      {notice && <p className="review-notice">{notice}</p>}
+      {children}
+    </div>
+  );
+}

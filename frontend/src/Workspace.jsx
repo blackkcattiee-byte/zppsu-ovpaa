@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import DecisionSupport from './DecisionSupport.jsx';
 import { PROGRAM_CATALOG } from './programCatalog';
 import PortalIcon from './PortalIcon.jsx';
 import './submission-review.css';
@@ -50,7 +51,7 @@ const MODULES = {
   },
   reports: { title: 'Board Exam Performance', description: 'Passing rates by program and campus for approved submissions and historical results.', columns: [['program','Program'],['campus','Campus'],['total_examinees','Examinees'],['passed','Passed'],['failed','Failed'],['passing_rate','Passing rate']] },
   audit: { title: 'Audit Logs', description: 'Recent account and records activity. The latest 200 events are shown.', columns: [['created_at','Time'],['display_name','Account'],['action','Action'],['entity','Record type'],['entity_id','Record ID'],['details','Details']] },
-  'ai-support': { title: 'Rule-based Decision Support', description: 'Predefined checks flag issues in the current records for staff to verify.' },
+  'ai-support': { title: 'Rule-based Decision Support', description: 'Review faculty qualification gaps, open KPI assignments, and accreditation coverage for the selected period.' },
 };
 
 const optionList = (field, data, form = {}) => {
@@ -315,13 +316,69 @@ function RankingTable({ title, kind, rows, selected, onSelect, expanded, onExpan
   </section>;
 }
 
-export default function Workspace({ section, isCollege = false, isIqa = false, collegeCode = 'CET', selectedYear = '', selectedDepartment = '', onNavigate = () => {} }) {
+function DecisionBriefing({ year, available }) {
+  const [briefing, setBriefing] = useState('');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+
+  async function generateBriefing() {
+    setPending(true);
+    setBriefing('');
+    setError('');
+    const params = new URLSearchParams({ section: 'ai-support' });
+    if (year) params.set('year', year);
+
+    try {
+      const response = await fetch(`${WORKSPACE_API}?${params}`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.briefing) {
+        throw new Error(result.error || 'The AI briefing could not be generated. Try again shortly.');
+      }
+      setBriefing(result.briefing);
+    } catch (reason) {
+      setError(reason.message);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <article id="decision-briefing" className="insight-card decision-briefing" aria-labelledby="decision-briefing-title">
+      <h3 id="decision-briefing-title">AI review briefing</h3>
+      <p>{available
+        ? 'Generate suggested follow-up steps. The reporting period and aggregate observations are sent to Google Gemini.'
+        : 'AI briefing is unavailable. Ask your administrator to configure Gemini.'}</p>
+      {available && (
+        <button className="outline-button" type="button" disabled={pending} onClick={generateBriefing}>
+          {pending ? 'Generating briefing…' : 'Generate AI briefing'}
+        </button>
+      )}
+      {error && <p role="alert">{error}</p>}
+      <div aria-live="polite">
+        {briefing && (
+          <>
+            <p className="decision-briefing-text">{briefing}</p>
+            <p><strong>AI-generated draft.</strong> Verify suggested actions against the source records before acting.</p>
+          </>
+        )}
+      </div>
+    </article>
+  );
+}
+
+export default function Workspace({ section, isCollege = false, isIqa = false, collegeCode = 'CET', selectedYear = '', selectedDepartment = '', reviewerId, onDecisionYearChange, onNavigate = () => {} }) {
   const config = isIqa && section === 'reports' ? {
     title: 'Program Accreditation Report',
     description: 'Review accreditation level, status, and validity for university programs at each campus.',
     columns: [['program','Program'],['campus','Campus'],['accreditation_level','Level'],['status','Status'],['accrediting_body','Accrediting body'],['valid_until','Valid until']],
   } : MODULES[section];
   const [data, setData] = useState({ items: [] });
+  const [loadedYear, setLoadedYear] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -366,7 +423,11 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
         if (!response.ok) throw new Error(result.error || 'Could not load this workspace.');
         return result;
       })
-      .then((result) => { if (!request.signal.aborted) setData(result); })
+      .then((result) => {
+        if (request.signal.aborted) return;
+        setData(result);
+        if (section === 'ai-support') setLoadedYear(pageYear);
+      })
       .catch((reason) => { if (!request.signal.aborted) setLoadError(reason.message || 'Could not load this workspace.'); })
       .finally(() => { if (!request.signal.aborted) setLoading(false); });
     return () => request.abort();
@@ -511,6 +572,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
     : section === 'assignments' && isCollege
       ? 'Review the board exam requests assigned to your college.'
       : config.description;
+  const decisionReady = section === 'ai-support' && !loading && !loadError && loadedYear === pageYear;
   return <div className="module-placeholder workspace-page">
     {(isBoardExam || section === 'assignments') && <nav className="board-exam-section-nav" aria-label="Board exam workspace">
       {['board-exams', 'assignments'].map((item) => <button
@@ -526,7 +588,11 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
       <div>
         <h2>{config.title}</h2>
         <p>{workspaceDescription}</p>
-        {section === 'ai-support' && <div className="workspace-record-tools"><YearSelect selectedYear={pageYear} onChange={setPageYearOverride} /></div>}
+        {section === 'ai-support' && <div className="workspace-record-tools decision-tools">
+          <YearSelect selectedYear={pageYear} onChange={onDecisionYearChange} />
+          <button type="button" className="outline-button" disabled={loading} onClick={() => setRefresh((value) => value + 1)}>Refresh checks</button>
+          {decisionReady && data.ai_available && <a className="panel-link" href="#decision-briefing">Go to AI briefing</a>}
+        </div>}
         {section === 'faculty' && <div className="workspace-record-tools"><span className="record-count">{loading ? 'Loading…' : loadError ? 'Unavailable' : `${filteredFaculty.length} record${filteredFaculty.length === 1 ? '' : 's'}${pageYear ? ` for ${pageYear}` : ''}`}</span></div>}
       </div>
     </header>
@@ -545,8 +611,12 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
       <button className="submit-button workspace-submit" type="submit" disabled={saving || loading}>{saving ? 'Saving…' : section === 'assignments' ? 'Send record request' : editingFaculty ? 'Update record' : reviewEnabled ? 'Submit for review' : 'Save record'} <span aria-hidden="true">→</span></button>{editingFaculty && <button className="outline-button" type="button" onClick={() => { setEditingFaculty(false); setForm({}); }}>Cancel edit</button>}
     </div></form>}
     {message && <p className="scorecard-message" role="status">{message}</p>}
-    {section === 'ai-support' && loading && <div className="managed-empty" role="status">Loading observations…</div>}
-    {section === 'ai-support' && !loading && !loadError ? <section className="insight-list">{(data.drafts || []).map((draft) => <article className="insight-card" key={draft.title}><span className="panel-kicker">DRAFT OBSERVATION</span><h3>{draft.title}</h3><p><strong>Finding:</strong> {draft.finding}</p><p><strong>Suggested review:</strong> {draft.action}</p><label className="review-check"><input type="checkbox" /> I reviewed this observation against source records</label></article>)}{data.notice && <div className="review-notice">{data.notice}</div>}</section> : null}
+    {section === 'ai-support' && !decisionReady && !loadError && <div className="managed-empty" role="status">Running record checks…</div>}
+    {decisionReady && (
+      <DecisionSupport key={pageYear} drafts={data.drafts || []} notice={data.notice} year={pageYear} reviewerId={reviewerId} onNavigate={onNavigate}>
+        <DecisionBriefing year={pageYear} available={data.ai_available} />
+      </DecisionSupport>
+    )}
     {isAccreditationReview && <div className="faculty-tools accreditation-tools">
       <label className="faculty-search">
         <span>Search accreditation</span>

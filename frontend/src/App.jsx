@@ -42,6 +42,11 @@ function sectionFromUrl() {
   return NAVIGATION.some((item) => item.id === section) ? section : 'dashboard';
 }
 
+function decisionYearFromUrl() {
+  const year = new URLSearchParams(window.location.search).get('review_year') || '';
+  return /^\d{4}$/.test(year) && Number(year) >= 2000 && Number(year) <= new Date().getFullYear() ? year : '';
+}
+
 const passingViews = {
   all: ['All', 'Campus'],
   department: ['By department', 'Department'],
@@ -152,6 +157,7 @@ export default function App() {
   const [signingOut, setSigningOut] = useState(false);
   const [logoutError, setLogoutError] = useState('');
   const [activeSection, setActiveSection] = useState(sectionFromUrl);
+  const [decisionYear, setDecisionYear] = useState(decisionYearFromUrl);
   const [dashboardYear, setDashboardYear] = useState('');
   const [dashboardDepartment, setDashboardDepartment] = useState('');
   const [draftDepartment, setDraftDepartment] = useState('');
@@ -196,7 +202,9 @@ export default function App() {
 
   useEffect(() => {
     const restoreSection = () => {
-      setActiveSection(sectionFromUrl());
+      const section = sectionFromUrl();
+      setActiveSection(section);
+      if (section === 'ai-support') setDecisionYear(decisionYearFromUrl());
       setMenuExpanded(false);
       setEditingMeasure(null);
       setScorecardNotice('');
@@ -211,6 +219,8 @@ export default function App() {
     if (section === 'dashboard') url.searchParams.delete('section');
     else url.searchParams.set('section', section === 'assignments' ? 'board-exams' : section);
     if (section === 'assignments') url.searchParams.set('view', 'requests');
+    if (section === 'ai-support' && decisionYear) url.searchParams.set('review_year', decisionYear);
+    else url.searchParams.delete('review_year');
     url.hash = '';
     if (url.href !== window.location.href) window.history[replace ? 'replaceState' : 'pushState'](null, '', url);
     if (section !== currentSection) {
@@ -220,6 +230,14 @@ export default function App() {
     setActiveSection(section);
     setMenuExpanded(false);
     window.scrollTo(0, 0);
+  }
+
+  function changeDecisionYear(year) {
+    setDecisionYear(year);
+    const url = new URL(window.location.href);
+    if (year) url.searchParams.set('review_year', year);
+    else url.searchParams.delete('review_year');
+    window.history.replaceState(null, '', url);
   }
 
   useEffect(() => {
@@ -572,7 +590,18 @@ export default function App() {
           <div className="managed-scorecards"><div className="managed-heading"><strong>{scorecardsYear ? `Measures for ${scorecardsYear}` : 'Current measures'}</strong><span>{overviewLoading ? 'Loading…' : overviewError ? 'Unavailable' : `${scorecards.length} shown`}</span><YearSelect selectedYear={scorecardsYear} onChange={setScorecardsYear} /></div>
             {overviewLoading ? <div className="managed-empty" role="status">Loading KPI scorecards…</div> : overviewError ? <div className="managed-empty" role="alert">{overviewError} <button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div> : scorecards.length === 0 ? <div className="managed-empty">{scorecardsYear ? `No institutional measures for ${scorecardsYear}.` : 'No institutional measures have been added yet.'}</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th>{user.role === 'vpaa' && <th>ACTIONS</th>}</tr></thead><tbody>{scorecards.map((item) => <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(item.target_value)} {item.unit}</td><td>{item.actual_value === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(item.actual_value)} ${item.unit}`}</td>{user.role === 'vpaa' && <td><button type="button" className="outline-button" aria-label={`Edit ${item.indicator}, ${item.academic_year}`} onClick={() => openMeasureEditor(item)}>Edit</button></td>}</tr>)}</tbody></table></div>}
           </div>
-        </div> : <Workspace key={currentSection} section={currentSection} isCollege={collegeAccount} isIqa={iqaAccount} collegeCode={collegeCode} selectedYear={['board-exams', 'reports', 'accreditation', 'assignments'].includes(currentSection) ? dashboardYear : ''} selectedDepartment={currentSection === 'board-exams' ? dashboardDepartment : ''} onNavigate={navigate} />}
+        </div> : <Workspace
+          key={currentSection}
+          section={currentSection}
+          isCollege={collegeAccount}
+          isIqa={iqaAccount}
+          collegeCode={collegeCode}
+          selectedYear={currentSection === 'ai-support' ? decisionYear : ['board-exams', 'reports', 'accreditation', 'assignments'].includes(currentSection) ? dashboardYear : ''}
+          selectedDepartment={currentSection === 'board-exams' ? dashboardDepartment : ''}
+          reviewerId={user.id}
+          onDecisionYearChange={changeDecisionYear}
+          onNavigate={navigate}
+        />}
       </main>
     </div>;
   }
