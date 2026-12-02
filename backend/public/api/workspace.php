@@ -80,8 +80,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && $section === 'board-exams' &
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
     respond(function () use ($pdo, $section, $isDepartmentAccount, $isIqaAccount, $departmentName, $selectedYear, $departmentFilterId, $programFilterId, $recordId): array {
         if ($section === 'ai-support') {
+            $drafts = decision_support_drafts($pdo, $selectedYear);
             return [
-                'drafts' => decision_support_drafts($pdo, $selectedYear),
+                'drafts' => $drafts,
+                'recommendations' => array_values(decision_support_recommendations($drafts)),
                 'notice' => 'Verify these rule-based observations against the source records before acting.',
                 'ai_available' => decision_support_ai_available(),
             ];
@@ -356,12 +358,19 @@ if ($section === 'ai-support') {
         $_SESSION['last_ai_briefing'] = time();
         session_write_close();
 
-        $briefing = decision_support_briefing(decision_support_drafts($pdo, $selectedYear), $selectedYear);
+        $recommendations = decision_support_recommendations(decision_support_drafts($pdo, $selectedYear));
+        if (!$recommendations) {
+            return ['briefing' => 'No follow-up actions were flagged for this reporting period.', 'recommendations' => []];
+        }
+        $briefing = decision_support_briefing($recommendations, $selectedYear);
         if ($briefing === null) {
             http_response_code(502);
             return ['error' => 'Gemini could not generate the briefing. Try again shortly. If the issue persists, ask your administrator to check the API key and quota.'];
         }
-        return ['briefing' => $briefing];
+        return [
+            'briefing' => implode("\n", array_column($briefing, 'action')),
+            'recommendations' => $briefing,
+        ];
     });
 }
 

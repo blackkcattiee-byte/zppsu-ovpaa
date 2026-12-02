@@ -660,7 +660,7 @@ export default function App() {
           selectedDepartment={currentSection === 'board-exams' ? dashboardDepartment : ''}
           reviewerId={user.id}
           onDecisionYearChange={changeDecisionYear}
-          onNavigate={navigate}
+          onNavigate={(section, options) => navigate(section, false, options?.submissionId)}
         />}
       </main>
     </div>;

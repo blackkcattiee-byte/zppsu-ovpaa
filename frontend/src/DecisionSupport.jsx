@@ -1,9 +1,17 @@
 import { useId, useState } from 'react';
 
 const destinations = {
+  'student-requests': 'Open VP Student Requests',
   faculty: 'Open Faculty Records',
   assignments: 'Open KPI Assignments',
   accreditation: 'Open IQA Accreditation',
+};
+
+const chartLabels = {
+  'student-submissions': ['Student requests', 'pending review', 'college requests'],
+  'faculty-qualifications': ['Faculty qualifications', 'without a documented qualification', 'faculty profiles'],
+  'kpi-requests': ['Board exam requests', 'open', 'requests'],
+  accreditation: ['Accreditation', 'without accreditation coverage', 'program and campus offerings'],
 };
 
 const ruleStates = {
@@ -25,6 +33,39 @@ function readReviews(storageKey) {
   }
 }
 
+function DecisionChart({ rules, year }) {
+  const headingId = useId();
+  return (
+    <section className="insight-card decision-chart" aria-labelledby={headingId}>
+      <h3 id={headingId}>Records that need attention</h3>
+      <p>{year ? `Reporting year ${year}` : 'All years'}. Each bar shows the share of records flagged by its check.</p>
+      <ul className="decision-chart-rows">
+        {rules.filter((rule) => chartLabels[rule.id]).map((rule) => {
+          const [label, flagged, unit] = chartLabels[rule.id];
+          const flagLabel = year && rule.id === 'faculty-qualifications' ? `without a confirmed qualification by ${year}` : flagged;
+          const total = rule.total_count;
+          const affected = rule.affected_count;
+          const overdue = rule.overdue_count || 0;
+          return (
+            <li key={rule.id} className="decision-chart-row">
+              <strong>{label}</strong>
+              {total > 0 ? (
+                <>
+                  <div className="decision-chart-track" aria-hidden="true">
+                    <span className="decision-chart-overdue" style={{ width: `${100 * overdue / total}%` }} />
+                    <span className="decision-chart-flagged" style={{ width: `${100 * (affected - overdue) / total}%` }} />
+                  </div>
+                  <span className="decision-chart-count">{affected.toLocaleString()} of {total.toLocaleString()} {unit} {flagLabel}{overdue > 0 && ` · ${overdue.toLocaleString()} overdue`}</span>
+                </>
+              ) : <span className="decision-chart-count">No source records</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 function RuleCard({ rule, reviewed, onReview, onNavigate }) {
   const headingId = useId();
   const state = ruleStates[rule.state];
@@ -37,13 +78,20 @@ function RuleCard({ rule, reviewed, onReview, onNavigate }) {
         {state && <span className="decision-state" data-state={rule.state}>{state.label}</span>}
       </div>
       <p>{rule.finding}</p>
-      {rule.state !== 'clear' && <p><strong>Next step</strong> {rule.action}</p>}
+      {rule.state === 'attention' && <p><strong>Next step</strong> {rule.action}</p>}
       {records.length > 0 && (
         <details className="decision-records">
           <summary>View {records.length === rule.affected_count ? 'flagged records' : `first ${records.length} of ${rule.affected_count.toLocaleString()} flagged records`}</summary>
           <ul>
             {records.map(({ id, label, detail }) => (
-              <li key={id}><strong>{label}</strong>{detail && <span>{detail}</span>}</li>
+              <li key={id}>
+                {rule.destination === 'student-requests' ? (
+                  <button type="button" className="panel-link" onClick={() => onNavigate(rule.destination, { submissionId: id })}>
+                    {label}
+                  </button>
+                ) : <strong>{label}</strong>}
+                {detail && <span>{detail}</span>}
+              </li>
             ))}
           </ul>
         </details>
@@ -98,6 +146,8 @@ export default function DecisionSupport({ drafts, notice, year, reviewerId, onNa
 
   return (
     <div className="decision-support">
+      <DecisionChart rules={rules} year={year} />
+      {children}
       <section aria-labelledby="decision-queue-title">
         <div className="decision-queue-heading">
           <div>
@@ -133,7 +183,6 @@ export default function DecisionSupport({ drafts, notice, year, reviewerId, onNa
         </div>
       </section>
       {notice && <p className="review-notice">{notice}</p>}
-      {children}
     </div>
   );
 }

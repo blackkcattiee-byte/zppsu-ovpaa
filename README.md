@@ -65,6 +65,16 @@ Vercel proxies API requests through the frontend origin, avoiding third-party se
 
 Do not commit real credentials. Set secrets in Render's environment settings. The account and dashboard endpoints use session authentication; the scaffold's remaining demo endpoints still need role based authorization before they handle real student or employee data. Add schema migrations and configure backups before public launch.
 
+## AI Decision Support
+
+VPAA reviewers can select a reporting year to compare pending student submissions, open and overdue board exam requests, and faculty and accreditation record coverage. The action plan links each suggestion to the supporting finding and source records. Click **Generate AI briefing** for tailored follow-up steps. The backend sends the reporting scope and aggregate observations to Google Gemini. The chart and rule-based action plan are also available without Gemini.
+
+1. Create an API key in [Google AI Studio](https://aistudio.google.com/api-keys). Keep the key in the backend environment.
+2. With Docker Compose, set `GEMINI_API_KEY` in your local `.env` and run `docker compose up -d --build` from the project folder. On Render, set `GEMINI_API_KEY` in the backend service's Environment settings and redeploy. For XAMPP, set it in Apache's backend environment, enable PHP cURL, and restart Apache.
+3. Sign in as VPAA, open **Rule-based Decision Support**, and click **Generate AI briefing**.
+
+The default model is `gemini-3.1-flash-lite`. Set `GEMINI_MODEL` to use another compatible Gemini model. Google's free tier has usage limits, and Google may use free-tier inputs and outputs to improve its products. [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing)
+
 ## Useful commands
 
 ```sh
