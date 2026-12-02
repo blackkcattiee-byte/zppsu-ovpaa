@@ -9,7 +9,8 @@ function board_exam_directory_scope(
     bool $passingOnly = true,
     bool $publishedOnly = true
 ): array {
-    $conditions = $passingOnly ? ["b.result = 'passed'"] : [];
+    $conditions = ["d.name IN ('College of Engineering and Technology', 'College of Teacher Education')"];
+    if ($passingOnly) $conditions[] = "b.result = 'passed'";
     if ($publishedOnly) $conditions[] = "b.review_status IN ('legacy', 'approved')";
     $params = [];
     if ($department !== null) {

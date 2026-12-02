@@ -89,7 +89,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 );
                 $statement->execute($params);
                 $items = $statement->fetchAll();
-                $rankingConditions = ["p.board_exam=TRUE", "b.result IN ('passed','failed')", "b.review_status IN ('legacy', 'approved')"];
+                $rankingConditions = ["d.name IN ('College of Engineering and Technology', 'College of Teacher Education')", "p.board_exam=TRUE", "b.result IN ('passed','failed')", "b.review_status IN ('legacy', 'approved')"];
                 $rankingParams = [];
                 if ($selectedYear !== null) {
                     $rankingConditions[] = '(b.graduation_year = ? OR EXTRACT(YEAR FROM b.exam_date) = ?)';
@@ -109,7 +109,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 );
                 $programRankings->execute($rankingParams);
                 $rankings = ['departments' => $departmentRankings->fetchAll(), 'programs' => $programRankings->fetchAll()];
-                $requestConditions = ["status='open'"];
+                $requestConditions = [
+                    "status='open'",
+                    "(department_id IS NULL OR department_id IN (SELECT id FROM departments WHERE name IN ('College of Engineering and Technology', 'College of Teacher Education')))"
+                ];
+                $requestConditions[] = "(program_id IS NULL OR program_id IN (SELECT p.id FROM programs p JOIN departments d ON d.id=p.department_id WHERE p.board_exam=TRUE AND d.name IN ('College of Engineering and Technology', 'College of Teacher Education')))";
                 if ($selectedYear !== null) $requestConditions[] = "academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
                 if ($isDepartmentAccount) {
                     $departmentIdQuery = $pdo->prepare('SELECT id FROM departments WHERE name=?');
@@ -118,7 +122,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 } elseif ($departmentFilterId > 0) $requestConditions[] = '(department_id IS NULL OR department_id = ' . $departmentFilterId . ')';
                 if ($programFilterId > 0) $requestConditions[] = '(program_id IS NULL OR program_id = ' . $programFilterId . ')';
                 $requests = $pdo->query('SELECT id,title,academic_year,exam_name,department_id,program_id FROM kpi_requests WHERE ' . implode(' AND ', $requestConditions) . ' ORDER BY due_date NULLS LAST, created_at DESC')->fetchAll();
-                $programSql = 'SELECT p.id,p.name,p.department_id,p.board_exam FROM programs p JOIN departments d ON d.id=p.department_id WHERE p.board_exam=TRUE';
+                $programSql = "SELECT p.id,p.name,p.department_id,p.board_exam,d.name AS department FROM programs p JOIN departments d ON d.id=p.department_id WHERE p.board_exam=TRUE AND d.name IN ('College of Engineering and Technology', 'College of Teacher Education')";
                 if ($isDepartmentAccount) $programSql .= ' AND d.name = ' . $pdo->quote($departmentName);
                 elseif ($departmentFilterId > 0) $programSql .= ' AND d.id = ' . $departmentFilterId;
                 $lookups['programs'] = $pdo->query($programSql . ' ORDER BY p.name')->fetchAll();
@@ -170,7 +174,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 JOIN offerings o ON o.program_id = p.id JOIN campuses c ON c.id = o.campus_id
                 LEFT JOIN board_exam_records b ON b.program_id = p.id AND b.campus_id = c.id
                     AND b.review_status IN ('legacy', 'approved'){$reportYear}
-                WHERE p.board_exam = TRUE";
+                WHERE p.board_exam = TRUE AND d.name IN ('College of Engineering and Technology', 'College of Teacher Education')";
                 if ($isDepartmentAccount) $reportSql .= ' AND d.name = ' . $pdo->quote($departmentName);
                 $items = $pdo->query($reportSql . ' GROUP BY p.id, c.id ORDER BY p.name, c.name')->fetchAll();
                 return ['items' => $items];

@@ -6,6 +6,7 @@ import './submission-review.css';
 
 const WORKSPACE_API_BASE = import.meta.env.PROD ? '' : (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 const WORKSPACE_API = `${WORKSPACE_API_BASE}/api/workspace.php`;
+const BOARD_EXAM_DEPARTMENTS = ['College of Engineering and Technology', 'College of Teacher Education'];
 export const LIST_PREVIEW_LIMIT = 5;
 const BOARD_EXAM_BATCHES = [['1', '1st Batch'], ['2', '2nd Batch']];
 const REVIEW_STATUSES = {
@@ -59,8 +60,8 @@ const optionList = (field, data, form = {}) => {
   const source = field[4];
   if (Array.isArray(source)) return source;
   if (source === 'years') return YEAR_OPTIONS.map((year) => [year, year]);
-  if (source === 'boardDepartments') return (data.lookups?.departments || []).filter((department) => ['College of Engineering and Technology', 'College of Teacher Education'].includes(department.name)).map((department) => [department.id, department.name]);
-  if (source === 'boardPrograms') return (data.lookups?.programs || []).filter((program) => (program.board_exam === true || program.board_exam === 't' || program.board_exam === 1) && (!form.department_id || String(program.department_id) === String(form.department_id))).map((program) => [program.id, program.name]);
+  if (source === 'boardDepartments') return (data.lookups?.departments || []).filter((department) => BOARD_EXAM_DEPARTMENTS.includes(department.name)).map((department) => [department.id, department.name]);
+  if (source === 'boardPrograms') return (data.lookups?.programs || []).filter((program) => BOARD_EXAM_DEPARTMENTS.includes(program.department) && (program.board_exam === true || program.board_exam === 't' || program.board_exam === 1) && (!form.department_id || String(program.department_id) === String(form.department_id))).map((program) => [program.id, program.name]);
   if (source === 'requests') return (data.requests || []).map((request) => [request.id, `${request.title} — ${request.academic_year}`]);
   if (source === 'roles') return (data.roles || []).map((role) => [role, ({ vpaa: 'VPAA', iqa: 'IQA', cet_dean: 'CET Dean', cet_chair: 'CET Chair', cte_dean: 'CTE Dean', cte_chair: 'CTE Chair' })[role] || role]);
   return (data.lookups?.[source] || []).map((option) => [option.id, option.name]);
@@ -68,9 +69,16 @@ const optionList = (field, data, form = {}) => {
 
 function fieldOptions(field, data, section, form) {
   const options = optionList(field, data, form);
-  if (section === 'board-exams' && field[0] === 'program_id' && form.request_id) {
-    const selectedRequest = (data.requests || []).find((request) => String(request.id) === String(form.request_id));
-    if (selectedRequest?.program_id) return options.filter(([id]) => String(id) === String(selectedRequest.program_id));
+  if (section === 'board-exams' && field[0] === 'program_id') {
+    const boardPrograms = options.filter(([id]) => {
+      const program = (data.lookups?.programs || []).find((item) => String(item.id) === String(id));
+      return program && BOARD_EXAM_DEPARTMENTS.includes(program.department) && (program.board_exam === true || program.board_exam === 't' || program.board_exam === 1);
+    });
+    if (form.request_id) {
+      const selectedRequest = (data.requests || []).find((request) => String(request.id) === String(form.request_id));
+      if (selectedRequest?.program_id) return boardPrograms.filter(([id]) => String(id) === String(selectedRequest.program_id));
+    }
+    return boardPrograms;
   }
   if (section === 'board-exams' && field[0] === 'graduation_year' && form.request_id) {
     const selectedRequest = (data.requests || []).find((request) => String(request.id) === String(form.request_id));
@@ -569,8 +577,8 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
     requestAnimationFrame(() => document.getElementById('faculty-profile')?.focus());
   }
   const ownDepartmentName = collegeCode === 'CTE' ? 'College of Teacher Education' : 'College of Engineering and Technology';
-  const boardDepartments = (data.lookups?.departments || []).filter((department) => !isCollege || department.name === ownDepartmentName);
-  const boardPrograms = (data.lookups?.programs || []).filter((program) => (program.board_exam === true || program.board_exam === 't' || program.board_exam === 1) && (!boardDepartmentFilter || String(program.department_id) === boardDepartmentFilter));
+  const boardDepartments = (data.lookups?.departments || []).filter((department) => BOARD_EXAM_DEPARTMENTS.includes(department.name) && (!isCollege || department.name === ownDepartmentName));
+  const boardPrograms = (data.lookups?.programs || []).filter((program) => BOARD_EXAM_DEPARTMENTS.includes(program.department) && (program.board_exam === true || program.board_exam === 't' || program.board_exam === 1) && (!boardDepartmentFilter || String(program.department_id) === boardDepartmentFilter));
   const boardDescription = isCollege
     ? `Submit percentage scores for students who passed in requested ${collegeCode} programs.`
     : 'Review student outcomes and request records from the responsible department.';
