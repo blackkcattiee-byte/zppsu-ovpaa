@@ -6,6 +6,11 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
+if (getenv('APP_DEMO_DATA') !== '1') {
+    fwrite(STDERR, "Enable APP_DEMO_DATA only on the isolated demo database before seeding.\n");
+    exit(1);
+}
+
 // Load the project .env for local CLI use without printing secrets.
 if (!getenv('DATABASE_URL')) {
     $envFile = dirname(__DIR__, 2) . '/.env';
@@ -27,6 +32,7 @@ const DEMO_PASSWORD = 'ZppsuDemo2026!';
 try {
     $pdo = db();
     $pdo->beginTransaction();
+    $pdo->exec("SELECT pg_advisory_xact_lock(hashtext('zppsu_demo_seed'))");
 
     $roles = [
         ['Demo VPAA', 'vpaa'], ['Demo IQA', 'iqa'],
@@ -54,7 +60,6 @@ try {
     $iqaId = $accountIds['iqa'];
     $cetChairId = $accountIds['cet_chair'];
     $cteChairId = $accountIds['cte_chair'];
-    $pdo->exec("INSERT INTO program_campuses (program_id,campus_id) SELECT p.id,c.id FROM programs p CROSS JOIN campuses c WHERE p.board_exam=TRUE ON CONFLICT DO NOTHING");
     $pdo->exec("INSERT INTO faculty (employee_no,full_name,department_id,campus_id,appointment_type,academic_rank)
         SELECT 'DEMO-F-'||y, 'Demo Faculty '||y, d.id, c.id, CASE WHEN y%4=0 THEN 'visiting' ELSE 'regular' END, CASE WHEN y%3=0 THEN 'Professor' ELSE 'Assistant Professor' END
         FROM generate_series(2000,2026) y
@@ -70,10 +75,23 @@ try {
         SELECT '[DEMO] Board exam KPI '||y,'Synthetic sample data for workflow testing. No real student information.',y::text,'Licensure examination',make_date(y,12,15),CASE WHEN y=2026 THEN 'open' ELSE 'closed' END,{$vpaaId}
         FROM generate_series(2000,2026) y WHERE NOT EXISTS (SELECT 1 FROM kpi_requests r WHERE r.title='[DEMO] Board exam KPI '||y)");
     $pdo->exec("INSERT INTO board_exam_records (request_id,program_id,campus_id,student_number,student_name,graduation_year,exam_date,exam_batch,first_time,result,percentile,entered_by)
-        SELECT r.id,p.id,c.id,'DEMO-'||y||'-'||lpad(p.id::text,3,'0'),'Demo Examinee '||y||'-'||p.id,y,make_date(y,6,15),1+((p.id+y)%2),((p.id+y)%2=0),CASE WHEN (p.id+y)%5<3 THEN 'passed' ELSE 'failed' END,
-        60+((y+p.id*7)%41),CASE WHEN d.name='College of Teacher Education' THEN {$cteChairId} ELSE {$cetChairId} END
-        FROM generate_series(2000,2026) y JOIN kpi_requests r ON r.title='[DEMO] Board exam KPI '||y CROSS JOIN programs p JOIN departments d ON d.id=p.department_id CROSS JOIN campuses c
-        WHERE p.board_exam=TRUE AND c.campus_type='main' AND NOT EXISTS (SELECT 1 FROM board_exam_records b WHERE b.student_number='DEMO-'||y||'-'||lpad(p.id::text,3,'0'))");
+        SELECT r.id,p.id,c.id,sample.student_number,'Demo Examinee '||sample.label,y,make_date(y,6,15),
+        1+((p.id+y+sample.campus_offset)%2),((p.id+y)%2=0),
+        CASE WHEN (p.id+y+sample.campus_offset)%5<3 THEN 'passed' ELSE 'failed' END,
+        60+((y+p.id*7+sample.campus_offset)%41),CASE WHEN d.name='College of Teacher Education' THEN {$cteChairId} ELSE {$cetChairId} END
+        FROM generate_series(2000,2026) y JOIN kpi_requests r ON r.title='[DEMO] Board exam KPI '||y
+        CROSS JOIN programs p JOIN departments d ON d.id=p.department_id
+        JOIN program_campuses pc ON pc.program_id=p.id JOIN campuses c ON c.id=pc.campus_id
+        CROSS JOIN LATERAL (
+            SELECT 'DEMO-'||y||'-'||lpad(p.id::text,3,'0')||suffix AS student_number,
+                   y||'-'||p.id||suffix AS label, campus_offset
+            FROM (VALUES (CASE WHEN c.campus_type='main' THEN '' ELSE '-C'||c.id END,
+                          CASE WHEN c.campus_type='main' THEN 0 ELSE c.id END)) AS campus(suffix, campus_offset)
+        ) sample
+        WHERE p.board_exam=TRUE AND NOT EXISTS (SELECT 1 FROM board_exam_records b WHERE b.student_number=sample.student_number)");
+    $boardExamOfferingCount = (int) $pdo->query(
+        'SELECT COUNT(*) FROM program_campuses pc JOIN programs p ON p.id=pc.program_id WHERE p.board_exam=TRUE'
+    )->fetchColumn();
     $pdo->exec("INSERT INTO institutional_scorecards (indicator,strategic_area,academic_year,target_value,actual_value,unit,active,updated_by)
         SELECT '[DEMO] Board exam pass rate','Institutional Performance',y::text,70+((y-2000)%16),55+((y-2000)%40),'%',TRUE,{$vpaaId}
         FROM generate_series(2000,2026) y WHERE NOT EXISTS (SELECT 1 FROM institutional_scorecards s WHERE s.indicator='[DEMO] Board exam pass rate' AND s.academic_year=y::text)");
@@ -87,7 +105,7 @@ try {
         FROM generate_series(2000,2026) y WHERE NOT EXISTS (SELECT 1 FROM audit_logs l WHERE l.entity='demo_seed' AND l.details->>'seed_year'=y::text)");
 
     $pdo->commit();
-    fwrite(STDOUT, "Demo data is ready for 2000–2026. Accounts: " . count($roles) . "; faculty: 27; KPI assignments: 27; board-exam samples: " . (27 * $programCount) . "; scorecards: 27.\n");
+    fwrite(STDOUT, "Demo data is ready for 2000–2026. Accounts: " . count($roles) . "; faculty: 27; KPI assignments: 27; board-exam samples: " . (27 * $boardExamOfferingCount) . "; scorecards: 27.\n");
     fwrite(STDOUT, "Demo login password for all six accounts: " . DEMO_PASSWORD . "\n");
     foreach ($roles as [$name, $role]) fwrite(STDOUT, "demo.{$role}@example.test ({$role})\n");
 } catch (Throwable $error) {

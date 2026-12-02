@@ -33,7 +33,7 @@ const MODULES = {
   },
   'board-exams': {
     title: 'Board Exam Records', description: 'Review exam scores for students who passed and request records from the responsible department.',
-    fields: [['request_id','Board exam request','select',true,'requests'],['program_id','Board exam program','select',true,'programs'],['campus_id','Campus','select',true,'campuses'],['student_name','Student name','text',true],['student_number','Student ID number','text'],['student_email','Student email','email'],['enrollment_year','Year enrolled','select',false,'years'],['graduation_year','Year graduated','select',true,'years'],['exam_date','Date taken','date'],['exam_batch','Exam batch','select',true,BOARD_EXAM_BATCHES],['first_time','First-time examinee','select',true,[['true','Yes'],['false','No']]],['attempt_count','Total exam attempts','number'],['percentile','Score (%)','number',true]],
+    fields: [['request_id','Board exam request','select',true,'requests'],['program_id','Board exam program','select',true,'programs'],['campus_id','Campus','select',true,'campuses'],['student_name','Student name','text',true],['student_number','Student ID number','text'],['student_email','Student email','email'],['enrollment_year','Year enrolled','select',false,'years'],['graduation_year','Year graduated','select',true,'years'],['exam_date','Date taken','date'],['exam_batch','Exam batch','select',true,BOARD_EXAM_BATCHES],['first_time','First-time examinee','select',true,[['true','Yes'],['false','No']]],['attempt_count','Total exam attempts','number'],['result','Exam outcome','select',true,[['passed','Passed'],['failed','Failed']]],['percentile','Score (%)','number']],
     columns: [['student_name','Student'],['department','Department'],['program','Program'],['campus','Campus'],['request_title','Request'],['graduation_year','Year'],['exam_batch','Batch'],['percentile','Score (%)']],
   },
   accreditation: {
@@ -67,7 +67,7 @@ const optionList = (field, data, form = {}) => {
   return (data.lookups?.[source] || []).map((option) => [option.id, option.name]);
 };
 
-function fieldOptions(field, data, section, form) {
+function fieldOptions(field, data, section, form, originalRecord) {
   const options = optionList(field, data, form);
   if (section === 'board-exams' && field[0] === 'program_id') {
     const boardPrograms = options.filter(([id]) => {
@@ -85,6 +85,11 @@ function fieldOptions(field, data, section, form) {
     const requestYear = String(selectedRequest?.academic_year || '').match(/\b\d{4}\b/)?.[0];
     if (requestYear) return [[requestYear, requestYear]];
   }
+  if (section === 'board-exams' && field[0] === 'campus_id' && Array.isArray(data.lookups?.program_campuses)) {
+    const allowed = data.lookups.program_campuses.filter(({ program_id }) => String(program_id) === form.program_id);
+    return options.filter(([id]) => allowed.some(({ campus_id }) => String(campus_id) === String(id))
+      || (String(originalRecord?.program_id) === form.program_id && String(originalRecord?.campus_id) === String(id)));
+  }
   if (section !== 'faculty' || field[0] !== 'program_id') return options;
   if (!form.department_id) return [];
   return options.filter(([id]) => String(data.lookups?.programs?.find((program) => String(program.id) === String(id))?.department_id) === String(form.department_id));
@@ -100,6 +105,7 @@ function displayValue(value, key) {
   if (key === 'active') return value ? 'Active' : 'Inactive';
   if (key === 'passing_rate') return `${value}%`;
   if (key === 'percentile') return `${Number(value)}%`;
+  if (key === 'result') return ({ passed: 'Passed', failed: 'Failed', pending: 'Pending', absent: 'Absent' })[value] || value;
   return String(value);
 }
 
@@ -119,15 +125,15 @@ function highestEducationSummary(detail = '') {
   return [attainmentLabels(level)[0] || level, degree, school, graduated ? `Graduated ${graduated}` : ''].filter(Boolean).join(' · ');
 }
 
-function PassingRateChart({ items }) {
+function PassingRateChart({ items, demoData }) {
   const [expanded, setExpanded] = useState(false);
   const graded = items.filter(({ passing_rate }) => passing_rate != null);
   const visibleGraded = expanded ? graded : graded.slice(0, LIST_PREVIEW_LIMIT);
 
   return <section className="passing-rate-chart" aria-labelledby="passing-rate-title">
     <div className="passing-rate-heading">
-      <h3 id="passing-rate-title">Board exam passing rates</h3>
-      <p>Passing rates are based on examinees with a passed or failed result.</p>
+      <h3 id="passing-rate-title">{demoData ? 'Demo board exam passing rates' : 'Board exam passing rates'}</h3>
+      <p>{demoData && 'This report includes simulated exam results. '}Passing rates use passed and failed results. “No results reported” means there are no results available for the selected period.</p>
     </div>
     {graded.length ? <ul className="passing-rate-grid">
       {visibleGraded.map(({ id, program, campus, passing_rate: rate }) => <li key={id ?? JSON.stringify([program, campus])}>
@@ -140,12 +146,16 @@ function PassingRateChart({ items }) {
   </section>;
 }
 
-function WorkspaceFields({ fields, data, section, form, setForm, fixedRequest = false }) {
+function WorkspaceFields({ fields, data, section, form, setForm, fixedRequest = false, originalRecord }) {
+  const scopedBoardEntry = section === 'board-exams' && Array.isArray(data.lookups?.program_campuses);
+
   function changeField(name, value) {
     if (section === 'board-exams' && name === 'request_id') {
       const request = (data.requests || []).find((item) => String(item.id) === value);
       const requestYear = String(request?.academic_year || '').match(/\b\d{4}\b/)?.[0] || '';
-      setForm({ ...form, request_id: value, program_id: request?.program_id ? String(request.program_id) : '', graduation_year: requestYear });
+      setForm({ ...form, request_id: value, program_id: request?.program_id ? String(request.program_id) : '', campus_id: '', graduation_year: requestYear });
+    } else if (section === 'board-exams' && name === 'program_id') {
+      setForm({ ...form, program_id: value, campus_id: '' });
     } else if ((section === 'faculty' || section === 'assignments') && name === 'department_id') {
       setForm({ ...form, department_id: value, program_id: '' });
     } else {
@@ -156,9 +166,12 @@ function WorkspaceFields({ fields, data, section, form, setForm, fixedRequest = 
   return fields.map((field) => {
     const [name, label, type = 'text', required = false] = field;
     if (name === 'attempt_count' && form.first_time !== 'false') return null;
+    if (name === 'result' && !scopedBoardEntry) return null;
     const waitingForDepartment = name === 'program_id' && (section === 'faculty' || section === 'assignments') && !form.department_id;
     const waitingForRequest = name === 'program_id' && section === 'board-exams' && !form.request_id;
-    const fieldRequired = required || (name === 'attempt_count' && form.first_time === 'false');
+    const waitingForProgram = name === 'campus_id' && scopedBoardEntry && !form.program_id;
+    const fieldRequired = required || (name === 'attempt_count' && form.first_time === 'false')
+      || (name === 'percentile' && (!scopedBoardEntry || form.result === 'passed'));
     const value = form[name] ?? '';
     const onChange = (event) => changeField(name, event.target.value);
     return <label key={name}>
@@ -166,12 +179,12 @@ function WorkspaceFields({ fields, data, section, form, setForm, fixedRequest = 
       {type === 'select' ? <select
         name={name}
         required={fieldRequired}
-        disabled={waitingForDepartment || waitingForRequest || (fixedRequest && name === 'request_id')}
+        disabled={waitingForDepartment || waitingForRequest || waitingForProgram || (fixedRequest && name === 'request_id')}
         value={value}
         onChange={onChange}
       >
-        <option value="">{waitingForDepartment ? 'Choose department first' : waitingForRequest ? 'Choose request first' : 'Select…'}</option>
-        {fieldOptions(field, data, section, form).map(([optionValue, optionLabel]) => <option key={optionValue} value={optionValue}>{optionLabel}</option>)}
+        <option value="">{waitingForDepartment ? 'Choose department first' : waitingForRequest ? 'Choose request first' : waitingForProgram ? 'Choose program first' : 'Select…'}</option>
+        {fieldOptions(field, data, section, form, originalRecord).map(([optionValue, optionLabel]) => <option key={optionValue} value={optionValue}>{optionLabel}</option>)}
       </select> : type === 'textarea' ? <textarea
         name={name}
         rows="2"
@@ -230,6 +243,7 @@ function SubmissionReviewDialog({ record, data, isCollege, onClose, onSave }) {
     ['Exam batch', displayValue(record.exam_batch, 'exam_batch')],
     ['First-time examinee', [true, 't', 1, '1', 'true'].includes(record.first_time) ? 'Yes' : 'No'],
     ['Exam attempts', record.attempt_count || ([true, 't', 1, '1', 'true'].includes(record.first_time) ? 1 : null)],
+    ['Exam outcome', displayValue(record.result, 'result')],
     ['Score', displayValue(record.percentile, 'percentile')],
     [record.review_status === 'pending' ? 'Previous reviewer' : 'Reviewed by', record.reviewed_by_name],
     [record.review_status === 'pending' ? 'Previous review' : 'Reviewed at', formattedReviewDate],
@@ -293,7 +307,7 @@ function SubmissionReviewDialog({ record, data, isCollege, onClose, onSave }) {
     </div>)}
     {canCorrect && (correcting ? <form onSubmit={(event) => { event.preventDefault(); save('resubmit'); }}>
       <div className="workspace-fields">
-        <WorkspaceFields fields={MODULES['board-exams'].fields} data={requestData} section="board-exams" form={form} setForm={setForm} fixedRequest />
+        <WorkspaceFields fields={MODULES['board-exams'].fields} data={requestData} section="board-exams" form={form} setForm={setForm} fixedRequest originalRecord={record} />
       </div>
       <div className="submission-actions">
         <button type="submit" className="submit-button" disabled={saving}>{saving ? 'Submitting…' : 'Resubmit for review'}</button>
@@ -452,7 +466,7 @@ function StudentOutcomeDialog({ record, isCollege, canUpload, onClose, onSaved }
             ['Campus', details.campus], ['Department', details.department], ['Program', details.program],
             ['Year enrolled', details.enrollment_year], ['Year graduated', details.graduation_year],
             ['Board exam batch', displayValue(details.exam_batch, 'exam_batch')], ['Date taken', details.exam_date],
-            ['First time examinee', examAttempts], ['Score', displayValue(details.percentile, 'percentile')],
+            ['First time examinee', examAttempts], ['Exam outcome', displayValue(details.result, 'result')], ['Score', displayValue(details.percentile, 'percentile')],
           ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || 'Not recorded'}</dd></div>)}
         </dl>
       </section>
@@ -613,6 +627,8 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const [editingFaculty, setEditingFaculty] = useState(false);
   const pageYear = pageYearOverride ?? selectedYear;
   const isBoardExam = section === 'board-exams';
+  const isBoardReport = section === 'reports' && !isIqa;
+  const scopedBoardEntry = isBoardExam && Array.isArray(data.lookups?.program_campuses);
   const reviewEnabled = isBoardExam && data.review_enabled === true;
 
   useEffect(() => {
@@ -726,14 +742,15 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const batchOptions = [['all', 'All batches'], ...BOARD_EXAM_BATCHES, ...(hasUnassignedBatch ? [['', 'Unassigned']] : [])];
   const boardExamQuery = boardExamSearch.trim().toLocaleLowerCase();
   const tableItems = isBoardExam ? items.filter((item) => {
-    const searchable = [item.student_name, item.student_number, item.student_email, item.department, item.program, item.campus, item.request_title, item.enrollment_year, item.graduation_year, item.exam_batch, item.percentile, item.review_status]
+    const searchable = [item.student_name, item.student_number, item.student_email, item.department, item.program, item.campus, item.request_title, item.enrollment_year, item.graduation_year, item.exam_batch, item.percentile, item.review_status, item.result]
       .map((value) => String(value ?? '')).join(' ').toLocaleLowerCase();
     return (activeBatch === 'all' || String(item.exam_batch ?? '') === activeBatch)
       && (!boardExamQuery || searchable.includes(boardExamQuery));
   }) : items;
-  const tableColumns = reviewEnabled
+  const baseColumns = reviewEnabled
     ? [config.columns[0], ['review_status', 'Review status'], ...config.columns.slice(1)]
     : config.columns;
+  const tableColumns = scopedBoardEntry ? [...baseColumns, ['result', 'Exam outcome']] : baseColumns;
   const boardRankings = data.rankings || { departments: [], programs: [] };
   const visibleItems = limitRecords && !showAllRecords ? tableItems.slice(0, LIST_PREVIEW_LIMIT) : tableItems;
   const selectedDepartmentName = data.lookups?.departments?.find((department) => String(department.id) === departmentFilter)?.name;
@@ -783,7 +800,9 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const boardDepartments = (data.lookups?.departments || []).filter((department) => BOARD_EXAM_DEPARTMENTS.includes(department.name) && (!isCollege || department.name === ownDepartmentName));
   const boardPrograms = (data.lookups?.programs || []).filter((program) => BOARD_EXAM_DEPARTMENTS.includes(program.department) && (program.board_exam === true || program.board_exam === 't' || program.board_exam === 1) && (!boardDepartmentFilter || String(program.department_id) === boardDepartmentFilter));
   const boardDescription = isCollege
-    ? `Submit percentage scores for students who passed in requested ${collegeCode} programs.`
+    ? scopedBoardEntry
+      ? `Submit passed and failed outcomes for requested ${collegeCode} programs.`
+      : `Submit percentage scores for students who passed in requested ${collegeCode} programs.`
     : 'Review student outcomes and request records from the responsible department.';
   const workspaceDescription = isBoardExam
     ? boardDescription + (reviewEnabled ? ' Reports and rankings count approved submissions and historical outcomes.' : '')
@@ -895,7 +914,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
           {!loading && !loadError && limitRecords && tableItems.length > LIST_PREVIEW_LIMIT && <button type="button" className="outline-button" onClick={() => setShowAllRecords((showing) => !showing)}>{showAllRecords ? 'Show less' : `See more (${tableItems.length - visibleItems.length} remaining)`}</button>}
           {!isBoardExam && !isAccreditationReview && <YearSelect selectedYear={pageYear} onChange={setPageYearOverride} />}
         </div>
-        {section === 'reports' && !isIqa && !loading && !loadError && <PassingRateChart items={tableItems} />}
+        {isBoardReport && !loading && !loadError && <PassingRateChart items={tableItems} demoData={data.demo_data} />}
         {loading ? <div className="managed-empty" role="status">Loading records…</div> : loadError ? null : tableItems.length === 0 ? <div className="managed-empty">
           {isBoardExam ? 'No student outcomes match the current filters.' : isAccreditationReview ? 'No accreditation records match these search and filter settings.' : section === 'assignments' ? 'No board exam requests for these filters.' : 'No records found.'}
         </div> : <div className="scorecard-table-wrap" role="region" aria-label={config.title + " table"} tabIndex={0}><table className="scorecard-table">
@@ -908,7 +927,10 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
             aria-label={isBoardExam ? `View details for ${item.student_name}` : undefined}
             onClick={isBoardExam ? (event) => { studentTrigger.current = event.currentTarget; setSelectedStudent(item); } : undefined}
             onKeyDown={isBoardExam ? (event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); studentTrigger.current = event.currentTarget; setSelectedStudent(item); } } : undefined}>
-            {tableColumns.map(([key]) => key === 'review_status' ? <td key={key} className="submission-review-cell">
+            {isBoardReport && item.total_examinees == null ? <>
+              <td>{item.program}</td><td>{item.campus}</td>
+              <td colSpan={4}>No results reported</td>
+            </> : tableColumns.map(([key]) => key === 'review_status' ? <td key={key} className="submission-review-cell">
               <SubmissionStatus status={item.review_status} />
               {item.review_status !== 'legacy' && <button
                 type="button"
@@ -916,7 +938,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
                 aria-label={`${isVpaa && item.review_status === 'pending' ? 'Review' : 'View'} submission for ${item.student_name}`}
                 onClick={(event) => { event.stopPropagation(); submissionTrigger.current = event.currentTarget; setOpenSubmission(item); }}
               >{isVpaa && item.review_status === 'pending' ? 'Review' : 'View details'}</button>}
-            </td> : <td key={key}>{displayValue(item[key], key)}</td>)}
+            </td> : <td key={key}>{isBoardReport && key === 'passing_rate' && item.passing_rate == null ? 'No graded results' : displayValue(item[key], key)}</td>)}
           </tr>)}</tbody>
         </table></div>}
       </section>

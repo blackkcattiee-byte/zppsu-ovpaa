@@ -113,7 +113,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 return ['items' => $items, 'lookups' => $lookups];
             case 'board-exams':
                 if ($recordId > 0) {
-                    $detailSql = "SELECT b.id,b.student_name,b.student_number,b.student_email,b.enrollment_year,b.graduation_year,b.exam_date,b.exam_batch,b.first_time,b.attempt_count,b.percentile,b.review_status,
+                    $detailSql = "SELECT b.id,b.student_name,b.student_number,b.student_email,b.enrollment_year,b.graduation_year,b.exam_date,b.exam_batch,b.first_time,b.attempt_count,b.percentile,b.result,b.review_status,
                                          b.program_id,b.campus_id,p.name AS program,d.name AS department,c.name AS campus,r.title AS request_title,
                                          encode(b.student_photo_data,'base64') AS student_photo_base64,b.student_photo_mime,b.student_photo_name
                                   FROM board_exam_records b
@@ -142,12 +142,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                     $selectedYear, $isDepartmentAccount ? $departmentName : null, $departmentFilterId, $programFilterId, publishedOnly: false
                 );
                 $statement = $pdo->prepare(
-                    'SELECT b.id,b.student_name,b.student_number,b.student_email,b.enrollment_year,b.graduation_year,b.exam_date,b.exam_batch,b.first_time,b.attempt_count,b.percentile,
+                    'SELECT b.id,b.student_name,b.student_number,b.student_email,b.enrollment_year,b.graduation_year,b.exam_date,b.exam_batch,b.first_time,b.attempt_count,b.percentile,b.result,
                             b.request_id,b.program_id,b.campus_id,b.review_status,b.review_version,b.review_note,b.reviewed_at,
                             (SELECT display_name FROM accounts WHERE id=b.reviewed_by) AS reviewed_by_name,
                             p.name AS program,d.name AS department,c.name AS campus,r.title AS request_title,
                             r.academic_year AS request_year,r.program_id AS request_program_id'
-                    . $scope . ' ORDER BY b.created_at DESC'
+                    . $scope . " AND (b.result = 'passed' OR b.review_status IN ('pending', 'returned')) ORDER BY b.created_at DESC"
                 );
                 $statement->execute($params);
                 $items = $statement->fetchAll();
@@ -188,6 +188,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 if ($isDepartmentAccount) $programSql .= ' AND d.name = ' . $pdo->quote($departmentName);
                 elseif ($departmentFilterId > 0) $programSql .= ' AND d.id = ' . $departmentFilterId;
                 $lookups['programs'] = $pdo->query($programSql . ' ORDER BY p.name')->fetchAll();
+                $lookups['program_campuses'] = $pdo->query('SELECT program_id, campus_id FROM program_campuses')->fetchAll();
                 return ['items' => $items, 'lookups' => $lookups, 'requests' => $requests, 'rankings' => $rankings, 'review_enabled' => true];
             case 'accreditation':
                 $accreditationSql = 'SELECT a.id,a.program_id,a.campus_id,p.department_id,a.accreditation_level,a.accrediting_body,a.status,a.valid_from,a.valid_until,a.notes,p.name AS program,d.name AS department,c.name AS campus FROM program_accreditations a JOIN programs p ON p.id=a.program_id JOIN departments d ON d.id=p.department_id JOIN campuses c ON c.id=a.campus_id';
@@ -240,27 +241,44 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                     $items = $pdo->query('SELECT CONCAT(p.id,\':\',c.id,\':\',COALESCE(a.id,0)) AS id,p.name AS program,c.name AS campus,a.accreditation_level,a.status,a.accrediting_body,a.valid_until FROM program_campuses pc JOIN programs p ON p.id=pc.program_id JOIN campuses c ON c.id=pc.campus_id LEFT JOIN program_accreditations a ON a.program_id=pc.program_id AND a.campus_id=pc.campus_id' . $yearCondition . ' ORDER BY c.name,p.name')->fetchAll();
                     return ['items' => $items];
                 }
-                $reportYear = $selectedYear === null ? '' : ' AND b.graduation_year = ' . $selectedYear;
-                $reportSql = "WITH offerings AS (
-                    SELECT program_id, campus_id FROM program_campuses
-                    UNION
-                    SELECT b.program_id, b.campus_id FROM board_exam_records b
-                    WHERE b.review_status IN ('legacy', 'approved'){$reportYear}
-                )
-                SELECT CONCAT(p.id, ':', c.id) AS id, p.name AS program, c.name AS campus,
-                       COUNT(b.id)::int AS total_examinees,
-                       COUNT(*) FILTER (WHERE b.result = 'passed')::int AS passed,
-                       COUNT(*) FILTER (WHERE b.result = 'failed')::int AS failed,
-                       ROUND(100.0 * COUNT(*) FILTER (WHERE b.result = 'passed')
-                           / NULLIF(COUNT(*) FILTER (WHERE b.result IN ('passed', 'failed')), 0), 1) AS passing_rate
-                FROM programs p JOIN departments d ON d.id = p.department_id
-                JOIN offerings o ON o.program_id = p.id JOIN campuses c ON c.id = o.campus_id
-                LEFT JOIN board_exam_records b ON b.program_id = p.id AND b.campus_id = c.id
-                    AND b.review_status IN ('legacy', 'approved'){$reportYear}
-                WHERE p.board_exam = TRUE AND d.name IN ('College of Engineering and Technology', 'College of Teacher Education')";
-                if ($isDepartmentAccount) $reportSql .= ' AND d.name = ' . $pdo->quote($departmentName);
-                $items = $pdo->query($reportSql . ' GROUP BY p.id, c.id ORDER BY p.name, c.name')->fetchAll();
-                return ['items' => $items];
+                $demoData = getenv('APP_DEMO_DATA') === '1';
+                $outcomeScope = $demoData ? 'TRUE' : "NOT (
+                    r.title LIKE '[DEMO] %' AND COALESCE(b.student_number, '') ~
+                    '^DEMO-([0-9]{4}-[0-9]+(-C[0-9]+)?|2026-DEC-[0-9]+-[0-9]+)$'
+                )";
+                $yearCondition = $selectedYear === null ? '' : 'AND b.graduation_year = ?';
+                $departmentCondition = $isDepartmentAccount ? 'AND d.name = ?' : '';
+                $report = $pdo->prepare(
+                    "WITH outcomes AS (
+                        SELECT b.program_id, b.campus_id,
+                            COUNT(*) FILTER (WHERE b.result <> 'absent')::int AS total_examinees,
+                            COUNT(*) FILTER (WHERE b.result = 'passed')::int AS passed,
+                            COUNT(*) FILTER (WHERE b.result = 'failed')::int AS failed
+                        FROM board_exam_records b
+                        JOIN kpi_requests r ON r.id = b.request_id
+                        WHERE b.review_status IN ('legacy', 'approved') AND {$outcomeScope} {$yearCondition}
+                        GROUP BY b.program_id, b.campus_id
+                    ), offerings AS (
+                        SELECT program_id, campus_id FROM program_campuses
+                        UNION
+                        SELECT program_id, campus_id FROM outcomes
+                    )
+                    SELECT CONCAT(p.id, ':', c.id) AS id, p.name AS program, c.name AS campus,
+                        o.total_examinees, o.passed, o.failed,
+                        ROUND(100.0 * o.passed / NULLIF(o.passed + o.failed, 0), 1) AS passing_rate
+                    FROM offerings pc
+                    JOIN programs p ON p.id = pc.program_id
+                    JOIN departments d ON d.id = p.department_id
+                    JOIN campuses c ON c.id = pc.campus_id
+                    LEFT JOIN outcomes o ON o.program_id = pc.program_id AND o.campus_id = pc.campus_id
+                    WHERE p.board_exam = TRUE AND d.name IN ('College of Engineering and Technology', 'College of Teacher Education')
+                        {$departmentCondition}
+                    ORDER BY p.name, c.name"
+                );
+                $reportParams = $selectedYear === null ? [] : [$selectedYear];
+                if ($isDepartmentAccount) $reportParams[] = $departmentName;
+                $report->execute($reportParams);
+                return ['items' => $report->fetchAll(), 'demo_data' => $demoData];
             default:
                 http_response_code(404);
                 return ['error' => 'Workspace section not found.'];
