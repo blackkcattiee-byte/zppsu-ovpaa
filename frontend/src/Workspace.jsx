@@ -34,7 +34,7 @@ const MODULES = {
   },
   'board-exams': {
     title: 'Board Exam Records', description: 'Review exam scores for students who passed and request records from the responsible department.',
-    fields: [['request_id','Board exam request','select',true,'requests'],['program_id','Board exam program','select',true,'programs'],['campus_id','Campus','select',true,'campuses'],['student_name','Student name','text',true],['student_number','Student ID number','text'],['student_email','Student email','email'],['enrollment_year','Year enrolled','year'],['graduation_year','Year graduated','select',true,'years'],['exam_date','Date taken','date'],['exam_batch','Exam batch','select',true,BOARD_EXAM_BATCHES],['first_time','First-time examinee','select',true,[['true','Yes'],['false','No']]],['attempt_count','Total exam attempts','number'],['result','Exam outcome','select',true,[['passed','Passed'],['failed','Failed']]],['percentile','Score (%)','number']],
+    fields: [['request_id','Board exam request','select',true,'requests'],['program_id','Board exam program','select',true,'programs'],['campus_id','Campus','select',true,'campuses'],['student_name','Student name','text',true],['student_number','Student ID number','text'],['student_email','Student email','email'],['enrollment_year','Year enrolled','year'],['graduation_year','Year graduated','year',true],['exam_date','Date taken','date'],['exam_batch','Exam batch','select',true,BOARD_EXAM_BATCHES],['first_time','First-time examinee','select',true,[['true','Yes'],['false','No']]],['attempt_count','Total exam attempts','number'],['result','Exam outcome','select',true,[['passed','Passed'],['failed','Failed']]],['percentile','Score (%)','number']],
     columns: [['student_name','Student'],['department','Department'],['program','Program'],['campus','Campus'],['request_title','Request'],['graduation_year','Year graduated'],['exam_batch','Batch'],['percentile','Score (%)']],
   },
   accreditation: {
@@ -195,7 +195,7 @@ function PassingRateChart({ items, demoData }) {
 const YEARS_PER_PAGE = 12;
 const YEAR_PATTERN = YEAR_OPTIONS.join('|');
 
-function EnrollmentYearField({ name, label, value, onChange }) {
+function YearPickerField({ name, label, required, value, onChange }) {
   const id = useId();
   const field = useRef(null);
   const input = useRef(null);
@@ -226,7 +226,7 @@ function EnrollmentYearField({ name, label, value, onChange }) {
     setPage(Math.floor((latestYear - selectedYear) / YEARS_PER_PAGE));
   }
 
-  return <div ref={field} className="enrollment-year-field"
+  return <div ref={field} className="year-picker-field"
     onBlur={(event) => {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setPage(null);
     }}
@@ -236,24 +236,24 @@ function EnrollmentYearField({ name, label, value, onChange }) {
       trigger.current?.focus();
       setPage(null);
     }}>
-    <label htmlFor={id}>{label}</label>
-    <div className="enrollment-year-control">
+    <label htmlFor={id}>{label}{required && ' *'}</label>
+    <div className="year-picker-control">
       <input ref={input} id={id} name={name} type="text" inputMode="numeric" maxLength={4}
-        pattern={YEAR_PATTERN} title={`Enter a four-digit year from ${earliestYear} to ${latestYear}.`}
+        required={required} pattern={YEAR_PATTERN} title={`Enter a four-digit year from ${earliestYear} to ${latestYear}.`}
         placeholder="YYYY" value={value} onChange={(event) => onChange(event.target.value)} />
-      <button ref={trigger} type="button" className="enrollment-year-trigger" aria-label={`Choose ${label.toLowerCase()}`}
+      <button ref={trigger} type="button" className="year-picker-trigger" aria-label={`Choose ${label.toLowerCase()}`}
         aria-expanded={isOpen} aria-controls={isOpen ? `${id}-picker` : undefined} onClick={togglePicker}>
         <PortalIcon name="calendar" />
       </button>
-      {isOpen && <div id={`${id}-picker`} className="enrollment-year-picker" role="group" aria-label="Choose an enrollment year">
-        <div className="enrollment-year-navigation">
+      {isOpen && <div id={`${id}-picker`} className="year-picker-popup" role="group" aria-label={label}>
+        <div className="year-picker-navigation">
           <button type="button" aria-label="Earlier years" aria-disabled={firstYear === earliestYear}
             onClick={() => { if (firstYear > earliestYear) setPage(page + 1); }}>‹</button>
           <span aria-live="polite">{firstYear}–{lastYear}</span>
           <button type="button" aria-label="Later years" aria-disabled={page === 0}
             onClick={() => { if (page > 0) setPage(page - 1); }}>›</button>
         </div>
-        <div className="enrollment-year-options">
+        <div className="year-picker-options">
           {YEAR_OPTIONS.slice(firstYear - earliestYear, lastYear - earliestYear + 1).map((year) => <button
             type="button" key={year} aria-pressed={String(year) === value}
             onClick={() => {
@@ -294,7 +294,7 @@ function WorkspaceFields({ fields, data, section, form, setForm, fixedRequest = 
     const fieldRequired = required || (name === 'attempt_count' && form.first_time === 'false')
       || (name === 'percentile' && (!scopedBoardEntry || form.result === 'passed'));
     const value = form[name] ?? '';
-    if (type === 'year') return <EnrollmentYearField key={name} name={name} label={label} value={value} onChange={(year) => changeField(name, year)} />;
+    if (type === 'year') return <YearPickerField key={name} name={name} label={label} required={fieldRequired} value={value} onChange={(year) => changeField(name, year)} />;
     const onChange = (event) => changeField(name, event.target.value);
     return <label key={name}>
       <span>{label}{fieldRequired && ' *'}</span>

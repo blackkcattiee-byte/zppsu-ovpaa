@@ -26,7 +26,7 @@
 .board-request-error { margin: 12px 0 0; }
 .board-request-closed { margin: 0; color: var(--portal-muted); }
 
-.enrollment-year-field {
+.year-picker-field {
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -36,10 +36,10 @@
   font-weight: 700;
 }
 
-.enrollment-year-control { position: relative; }
-.workspace-fields .enrollment-year-control input { padding-inline-end: 44px; }
+.year-picker-control { position: relative; }
+.workspace-fields .year-picker-control input { padding-inline-end: 44px; }
 
-.enrollment-year-trigger {
+.year-picker-trigger {
   position: absolute;
   inset-block: 1px;
   inset-inline-end: 1px;
@@ -52,7 +52,7 @@
   color: var(--maroon);
 }
 
-.enrollment-year-picker {
+.year-picker-popup {
   position: absolute;
   z-index: 2;
   inset-block-start: calc(100% + 6px);
@@ -65,17 +65,17 @@
   box-shadow: 0 6px 18px rgb(39 19 25 / 16%);
 }
 
-.enrollment-year-navigation, .enrollment-year-options {
+.year-picker-navigation, .year-picker-options {
   display: grid;
   align-items: center;
   gap: 4px;
   text-align: center;
 }
 
-.enrollment-year-navigation { grid-template-columns: 28px 1fr 28px; margin-bottom: 6px; }
-.enrollment-year-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.year-picker-navigation { grid-template-columns: 28px 1fr 28px; margin-bottom: 6px; }
+.year-picker-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
-.enrollment-year-picker button {
+.year-picker-popup button {
   min-height: 34px;
   padding: 0;
   border: 0;
@@ -85,12 +85,12 @@
   font: inherit;
 }
 
-.enrollment-year-navigation button { font-size: 1.25rem; }
-.enrollment-year-picker button[aria-disabled="true"], .enrollment-year-trigger:disabled { opacity: .45; }
-.enrollment-year-trigger:hover:not(:disabled), .enrollment-year-picker button:hover:not([aria-disabled="true"]) { background: #f7eef0; }
-.enrollment-year-picker button[aria-pressed="true"] { background: var(--maroon); color: #fff; }
-.enrollment-year-picker button[aria-pressed="true"]:hover { background: #571327; }
-.enrollment-year-control button:focus-visible { outline: 2px solid var(--maroon); outline-offset: -2px; }
+.year-picker-navigation button { font-size: 1.25rem; }
+.year-picker-popup button[aria-disabled="true"], .year-picker-trigger:disabled { opacity: .45; }
+.year-picker-trigger:hover:not(:disabled), .year-picker-popup button:hover:not([aria-disabled="true"]) { background: #f7eef0; }
+.year-picker-popup button[aria-pressed="true"] { background: var(--maroon); color: #fff; }
+.year-picker-popup button[aria-pressed="true"]:hover { background: #571327; }
+.year-picker-control button:focus-visible { outline: 2px solid var(--maroon); outline-offset: -2px; }
 
 @media (max-width: 520px) {
   .board-request-detail .workspace-fields { grid-template-columns: minmax(0, 1fr); }
