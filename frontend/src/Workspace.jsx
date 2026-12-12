@@ -631,7 +631,6 @@ function FacultyProfileDialog({ faculty, isIqa, onClose, onEdit, onPhotoUploaded
       <div><dt>Rank</dt><dd>{displayValue(faculty.academic_rank)}</dd></div>
       <div><dt>Highest educational attainment</dt><dd>{highestEducationSummary(faculty.highest_education_detail) || attainmentLabels(faculty.attainment_levels).join(' · ') || 'Not recorded'}</dd></div>
       <div><dt>Graduate studies in progress</dt><dd>{facultyStudyLevels.filter(([key]) => Number(faculty[key]) === 1).map(([, label]) => label).join(' · ') || 'None recorded'}</dd></div>
-      <div className="faculty-profile-detail-wide"><dt>Qualifications</dt><dd>{displayValue(faculty.qualification_details || faculty.qualifications)}</dd></div>
       <div><dt>Date of application</dt><dd>{displayValue(faculty.application_date)}</dd></div>
     </dl>
   </dialog>;
