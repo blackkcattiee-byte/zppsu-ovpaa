@@ -427,7 +427,7 @@ try {
     $pdo->beginTransaction();
     $id = 0;
     $reviewResult = null;
-    $savedOutcome = null;
+    $includeSavedOutcome = false;
     $responseCode = 201;
     switch ($section) {
         case 'faculty':
@@ -567,11 +567,7 @@ try {
                     : save_board_exam_submission($pdo, $user, $departmentName, $boardAction, $input);
                 $id = (int) $reviewResult['id'];
                 $responseCode = $boardAction === 'create' ? 201 : 200;
-                if (in_array($boardAction, ['create', 'edit', 'resubmit'], true)) {
-                    [$scope, $params] = board_exam_directory_scope(null, $departmentName, passingOnly: false, publishedOnly: false);
-                    $records = board_exam_workspace_records($pdo, $scope . ' AND b.id = ?', [...$params, $id]);
-                    $savedOutcome = $records[0] ?? throw new RuntimeException('Could not read the saved board exam outcome.');
-                }
+                $includeSavedOutcome = in_array($boardAction, ['create', 'edit', 'resubmit'], true);
             }
             break;
         case 'accreditation':
@@ -611,9 +607,21 @@ try {
         $response['review_status'] = $reviewResult['review_status'];
         $response['review_version'] = (int) $reviewResult['review_version'];
     }
-    if ($savedOutcome !== null) $response['record'] = $savedOutcome;
     $json = json_encode($response, JSON_THROW_ON_ERROR);
     $pdo->commit();
+
+    // The outcome is already saved. A list query failure must not undo the save.
+    if ($includeSavedOutcome) {
+        try {
+            [$scope, $params] = board_exam_directory_scope(null, $departmentName, passingOnly: false, publishedOnly: false);
+            $records = board_exam_workspace_records($pdo, $scope . ' AND b.id = ?', [...$params, $id]);
+            if (isset($records[0])) {
+                $json = json_encode($response + ['record' => $records[0]], JSON_THROW_ON_ERROR);
+            }
+        } catch (Throwable $error) {
+            error_log("Board exam {$boardAction} for record {$id} saved but could not refresh: " . $error);
+        }
+    }
     http_response_code($responseCode);
     echo $json;
 } catch (BoardExamReviewConflict $error) {

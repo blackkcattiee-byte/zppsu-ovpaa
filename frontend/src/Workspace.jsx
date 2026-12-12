@@ -599,18 +599,20 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
     setMessage('');
     try {
       const result = await saveBoardExamOutcome({ ...fields, action: 'create' });
-      // An older API may return only the saved ID during a rolling deployment.
-      const refreshed = !result.record && result.id ? await loadBoardExamRequest(requestId) : null;
-      const record = result.record ?? refreshed?.students.find((student) => String(student.id) === String(result.id));
-      if (!result.id || !record || String(record.id) !== String(result.id) || String(record.request_id) !== String(requestId)) {
-        throw new Error('Could not confirm the save. Check the student list before trying again.');
+      if (!result.id) throw new Error('Could not confirm the save. Check the student list before trying again.');
+      const record = result.record;
+      if (String(record?.id) === String(result.id) && String(record.request_id) === String(requestId)) {
+        setData((current) => ({
+          ...current,
+          students: [record, ...current.students.filter((student) => String(student.id) !== String(record.id))],
+        }));
+        setMessage('Student added to the list below and sent to VPAA for review.');
+      } else {
+        setMessage('Student saved and sent to VPAA for review.');
+        reload();
       }
-      setData((current) => refreshed ?? {
-        ...current,
-        students: [record, ...current.students.filter((student) => String(student.id) !== String(record.id))],
-      });
+      setEnteredFields({});
       setEntering(false);
-      setMessage('Student added to the list below and sent to VPAA for review.');
       requestAnimationFrame(() => addButton.current?.focus());
     } catch (reason) {
       setError(reason.message);
