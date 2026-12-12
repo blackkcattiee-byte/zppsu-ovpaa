@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatStudentId } from './formatStudentId.js';
 
 const statuses = {
   awaiting_submission: ['Awaiting Submission', 'pending'],
@@ -203,7 +204,7 @@ function StudentPicker({ endpoint, submissionId, onAdd, onCancel, busy }) {
         <label>Student<select value={studentId} onChange={(event) => setStudentId(event.target.value)} disabled={searching || !!error || !students.length} required>
           <option value="">{searching ? 'Searching…' : 'Select a student'}</option>
           {students.map((student) => <option key={student.id} value={student.id}>
-            {[student.student_name, student.student_number, student.program].filter(Boolean).join(' · ')}
+            {[student.student_name, formatStudentId(student.student_number), student.program].filter(Boolean).join(' · ')}
           </option>)}
         </select></label>
       </div>
@@ -225,7 +226,7 @@ function SavedStudents({ students, canRemove, onRemove, busy }) {
     <table className="scorecard-table student-request-table">
       <thead><tr><th scope="col">Student</th><th scope="col">Student number</th><th scope="col">Program</th>{canRemove && <th scope="col">Action</th>}</tr></thead>
       <tbody>{students.map((student) => <tr key={student.id}>
-        <td><strong>{student.student_name}</strong></td><td>{student.student_number || '—'}</td><td>{student.program}</td>
+        <td><strong>{student.student_name}</strong></td><td>{formatStudentId(student.student_number) || '—'}</td><td>{student.program}</td>
         {canRemove && <td><button className="outline-button" type="button" aria-label={`Remove ${student.student_name}`} disabled={busy} onClick={() => onRemove(student.id)}>Remove</button></td>}
       </tr>)}</tbody>
     </table>

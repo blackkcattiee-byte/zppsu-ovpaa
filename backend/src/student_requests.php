@@ -96,7 +96,10 @@ function student_request_candidates(PDO $pdo, array $submission, string $college
         throw new StudentRequestError('Enter a search of up to 180 characters.', 400);
     }
     [$source, $params] = student_request_source($college);
-    $filter = $search === '' ? '' : "AND strpos(lower(concat_ws(' ', student_name, student_number, program)), lower(?)) > 0";
+    $filter = $search === '' ? '' : "AND (
+        strpos(lower(concat_ws(' ', student_name, student_number, program)), lower(?)) > 0
+        OR strpos(lower(regexp_replace(student_number, '^DEMO-', 'ZPPSU-', 'i')), lower(?)) > 0
+    )";
     $query = $pdo->prepare("WITH college_students AS ({$source}), matches AS (
         SELECT DISTINCT ON (student_key) id, student_name, student_number, program
         FROM college_students c
@@ -105,7 +108,7 @@ function student_request_candidates(PDO $pdo, array $submission, string $college
         ORDER BY student_key, id DESC
     ) SELECT * FROM matches ORDER BY lower(student_name), id LIMIT 51");
     $params[] = $submission['id'];
-    if ($search !== '') $params[] = $search;
+    if ($search !== '') array_push($params, $search, $search);
     $query->execute($params);
     $students = $query->fetchAll();
     return ['students' => array_slice($students, 0, 50), 'has_more' => count($students) > 50];

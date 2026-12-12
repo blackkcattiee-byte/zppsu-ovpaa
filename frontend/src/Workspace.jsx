@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import DecisionSupport from './DecisionSupport.jsx';
 import { PROGRAM_CATALOG } from './programCatalog';
 import PortalIcon from './PortalIcon.jsx';
+import { formatStudentId } from './formatStudentId.js';
 import './submission-review.css';
 
 const WORKSPACE_API_BASE = import.meta.env.PROD ? '' : (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
@@ -104,6 +105,7 @@ function displayValue(value, key) {
   if (key === 'role') return ({ cet_dean: 'CET Dean', cet_chair: 'CET Chair', cte_dean: 'CTE Dean', cte_chair: 'CTE Chair' })[value] || String(value).replaceAll('_',' ');
   if (key === 'active') return value ? 'Active' : 'Inactive';
   if (key === 'passing_rate') return `${value}%`;
+  if (key === 'student_number') return formatStudentId(value);
   if (key === 'percentile') return `${Number(value)}%`;
   if (key === 'result') return ({ passed: 'Passed', failed: 'Failed', pending: 'Pending', absent: 'Absent' })[value] || value;
   return String(value);
@@ -264,6 +266,7 @@ function SubmissionReviewDialog({ record, data, isCollege, onClose, onSave }) {
   const [error, setError] = useState('');
   const [form, setForm] = useState(() => ({
     ...Object.fromEntries(MODULES['board-exams'].fields.map(([key]) => [key, String(record[key] ?? '')])),
+    student_number: formatStudentId(record.student_number),
     first_time: [true, 't', 1, '1', 'true'].includes(record.first_time) ? 'true' : 'false',
   }));
 
@@ -280,7 +283,7 @@ function SubmissionReviewDialog({ record, data, isCollege, onClose, onSave }) {
   const reviewDate = record.reviewed_at ? new Date(record.reviewed_at) : null;
   const formattedReviewDate = reviewDate && !Number.isNaN(reviewDate.valueOf()) ? reviewDate.toLocaleString() : record.reviewed_at;
   const details = [
-    ['Student number', record.student_number],
+    ['Student number', formatStudentId(record.student_number)],
     ['Student email', record.student_email],
     ['Year enrolled', record.enrollment_year],
     ['Department', record.department],
@@ -305,7 +308,11 @@ function SubmissionReviewDialog({ record, data, isCollege, onClose, onSave }) {
     setSaving(true);
     setError('');
     try {
-      const fields = action === 'resubmit' ? form : { review_note: action === 'return' ? note.trim() : '' };
+      const fields = action === 'resubmit' ? {
+        ...form,
+        student_number: form.student_number === formatStudentId(record.student_number)
+          ? String(record.student_number ?? '') : form.student_number,
+      } : { review_note: action === 'return' ? note.trim() : '' };
       await onSave({ ...fields, action, id: record.id, review_version: record.review_version });
     } catch (reason) {
       setError(reason.message || 'Could not update this submission.');
@@ -764,7 +771,7 @@ function StudentOutcomeDialog({ record, isCollege, canUpload, onClose, onSaved }
         {photo ? <img className="student-outcome-photo" src={photo} alt={`${details.student_name}`} /> : <div className="student-outcome-photo student-outcome-placeholder" aria-label="No student photo">{String(details.student_name || 'S').trim().charAt(0).toUpperCase()}</div>}
         <dl className="submission-details student-outcome-details">
           {[
-            ['Name', details.student_name], ['Student ID number', details.student_number], ['Email', details.student_email],
+            ['Name', details.student_name], ['Student ID number', formatStudentId(details.student_number)], ['Email', details.student_email],
             ['Campus', details.campus], ['Department', details.department], ['Program', details.program],
             ['Year enrolled', details.enrollment_year], ['Year graduated', details.graduation_year],
             ['Board exam batch', displayValue(details.exam_batch, 'exam_batch')], ['Date taken', details.exam_date],
@@ -1054,7 +1061,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const batchOptions = [['all', 'All batches'], ...BOARD_EXAM_BATCHES, ...(hasUnassignedBatch ? [['', 'Unassigned']] : [])];
   const boardExamQuery = boardExamSearch.trim().toLocaleLowerCase();
   const tableItems = isBoardExam ? items.filter((item) => {
-    const searchable = [item.student_name, item.student_number, item.student_email, item.department, item.program, item.campus, item.request_title, item.enrollment_year, item.graduation_year, item.exam_batch, item.percentile, item.review_status, item.result]
+    const searchable = [item.student_name, item.student_number, item.student_email, item.department, item.program, item.campus, item.request_title, item.enrollment_year, item.graduation_year, item.exam_batch, item.percentile, item.review_status, item.result, formatStudentId(item.student_number)]
       .map((value) => String(value ?? '')).join(' ').toLocaleLowerCase();
     return (activeBatch === 'all' || String(item.exam_batch ?? '') === activeBatch)
       && (!boardExamQuery || searchable.includes(boardExamQuery));
