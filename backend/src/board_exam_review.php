@@ -16,7 +16,7 @@ function board_exam_review_target(array $input): array
     $id = board_exam_positive_integer($input['id'] ?? null);
     $version = board_exam_positive_integer($input['review_version'] ?? null);
     if (!$id || !$version || $version > 2147483647) {
-        throw new InvalidArgumentException('Choose a submission to review or correct.');
+        throw new InvalidArgumentException('Choose a valid board exam submission.');
     }
     return [$id, $version];
 }
@@ -53,6 +53,52 @@ function review_board_exam_submission(PDO $pdo, array $user, string $action, arr
     return $result;
 }
 
+function lock_board_exam_submission(PDO $pdo, string $departmentName, array $input): array
+{
+    [$id, $version] = board_exam_review_target($input);
+    $requestId = board_exam_positive_integer($input['request_id'] ?? null);
+    if (!$requestId) throw new InvalidArgumentException('Choose the original board exam request.');
+
+    $current = $pdo->prepare(
+        'SELECT b.id, b.request_id, b.program_id, b.campus_id, b.student_name, b.result,
+                b.enrollment_year, b.graduation_year, b.exam_batch, b.first_time, b.attempt_count,
+                b.percentile, b.review_status, b.review_version
+         FROM board_exam_records b
+         JOIN programs p ON p.id = b.program_id
+         JOIN departments d ON d.id = p.department_id
+         WHERE b.id = ? AND b.request_id = ? AND d.name = ? AND b.review_version = ?
+         FOR UPDATE OF b'
+    );
+    $current->execute([$id, $requestId, $departmentName, $version]);
+    $record = $current->fetch();
+    if (!$record) {
+        throw new BoardExamReviewConflict('This submission changed or is no longer available. Refresh the student list and try again.');
+    }
+    return $record;
+}
+
+function delete_board_exam_submission(PDO $pdo, array $user, string $departmentName, array $input): int
+{
+    $record = lock_board_exam_submission($pdo, $departmentName, $input);
+    $id = (int) $record['id'];
+    $pdo->prepare('DELETE FROM board_exam_records WHERE id = ?')->execute([$id]);
+    write_audit($pdo, $user, 'deleted', 'board_exam_record', $id, [
+        'request_id' => (int) $record['request_id'],
+        'student_name' => $record['student_name'],
+        'result' => $record['result'],
+        'review_status' => $record['review_status'],
+        'review_version' => (int) $record['review_version'],
+    ]);
+    return $id;
+}
+
+// Existing submissions can retain a value that was valid under older entry rules.
+function board_exam_unchanged_value(?array $record, string $field, mixed $value): bool
+{
+    return $record !== null && ($value === null || is_string($value) || is_int($value))
+        && (string) $value === (string) $record[$field];
+}
+
 function save_board_exam_submission(PDO $pdo, array $user, string $departmentName, string $action, array $input): array
 {
     $requestId = board_exam_positive_integer($input['request_id'] ?? null);
@@ -67,7 +113,12 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
     if (!$requestId || !$programId || !$campusId || $name === '') {
         throw new InvalidArgumentException('Choose a request, program, and campus, and enter the student name.');
     }
-    if ($outcome !== null && !in_array($outcome, ['passed', 'failed'], true)) {
+    $savedSubmission = $action === 'create' ? null : lock_board_exam_submission($pdo, $departmentName, $input);
+    if ($action === 'resubmit' && $savedSubmission['review_status'] !== 'returned') {
+        throw new BoardExamReviewConflict('This returned submission is no longer available for correction. Reload the records.');
+    }
+    if ($outcome !== null && !in_array($outcome, ['passed', 'failed'], true)
+        && !board_exam_unchanged_value($savedSubmission, 'result', $outcome)) {
         throw new InvalidArgumentException('Choose Passed or Failed.');
     }
     if ($score !== null && (!is_numeric($score) || !is_finite((float) $score) || (float) $score < 0 || (float) $score > 100)) {
@@ -80,16 +131,24 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
     if ($email !== '' && (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 254)) {
         throw new InvalidArgumentException('Enter a valid student email address.');
     }
-    $enrollmentYearInput = trim((string) ($input['enrollment_year'] ?? ''));
-    if ($enrollmentYearInput !== '' && (!ctype_digit($enrollmentYearInput) || (int) $enrollmentYearInput < 2000 || (int) $enrollmentYearInput > (int) date('Y'))) {
-        throw new InvalidArgumentException('Choose a valid year enrolled.');
+    $enrollmentYear = $input['enrollment_year'] ?? '';
+    if ($enrollmentYear !== '' && !board_exam_unchanged_value($savedSubmission, 'enrollment_year', $enrollmentYear)) {
+        $validYear = board_exam_positive_integer($enrollmentYear);
+        if ($validYear < 2000 || $validYear > (int) date('Y')) {
+            throw new InvalidArgumentException('Choose a valid year enrolled.');
+        }
     }
 
-    $batch = $input['exam_batch'] ?? null;
-    if (!in_array($batch, [1, 2, '1', '2'], true)) throw new InvalidArgumentException('Choose Batch 1 or Batch 2.');
-    $graduationYear = board_exam_positive_integer($input['graduation_year'] ?? null);
-    if ($graduationYear < 2000 || $graduationYear > (int) date('Y')) {
-        throw new InvalidArgumentException('Choose a valid year graduated.');
+    $batch = $input['exam_batch'] ?? '';
+    if (!in_array($batch, [1, 2, '1', '2'], true) && !board_exam_unchanged_value($savedSubmission, 'exam_batch', $batch)) {
+        throw new InvalidArgumentException('Choose Batch 1 or Batch 2.');
+    }
+    $graduationYear = $input['graduation_year'] ?? '';
+    if (!board_exam_unchanged_value($savedSubmission, 'graduation_year', $graduationYear)) {
+        $validYear = board_exam_positive_integer($graduationYear);
+        if ($validYear < 2000 || $validYear > (int) date('Y')) {
+            throw new InvalidArgumentException('Choose a valid year graduated.');
+        }
     }
     $examDate = $input['exam_date'] ?? '';
     if (!is_string($examDate) || ($examDate !== ''
@@ -100,8 +159,11 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
     $firstTime = filter_var($input['first_time'] ?? true, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
     if ($firstTime === null) throw new InvalidArgumentException('Choose whether this was a first-time examinee.');
     $attemptInput = trim((string) ($input['attempt_count'] ?? ''));
+    $wasRepeatExaminee = $savedSubmission !== null && !in_array($savedSubmission['first_time'], [true, 't', 1, '1', 'true'], true);
     if ($firstTime) {
         $attemptCount = 1;
+    } elseif ($wasRepeatExaminee && board_exam_unchanged_value($savedSubmission, 'attempt_count', $attemptInput)) {
+        $attemptCount = $savedSubmission['attempt_count'];
     } elseif ($attemptInput === '') {
         throw new InvalidArgumentException('Enter the total number of exam attempts for a repeat examinee.');
     } elseif (!ctype_digit($attemptInput) || (int) $attemptInput < 2 || (int) $attemptInput > 99) {
@@ -110,28 +172,8 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
         $attemptCount = (int) $attemptInput;
     }
 
-    $isResubmission = $action === 'resubmit';
-    $savedSubmission = null;
-    if ($isResubmission) {
-        [$id, $version] = board_exam_review_target($input);
-        $current = $pdo->prepare(
-            "SELECT b.request_id, b.program_id, b.campus_id, b.result FROM board_exam_records b
-             JOIN programs p ON p.id = b.program_id
-             JOIN departments d ON d.id = p.department_id
-             WHERE b.id = ? AND d.name = ? AND b.review_status = 'returned' AND b.review_version = ?
-             FOR UPDATE OF b"
-        );
-        $current->execute([$id, $departmentName, $version]);
-        $savedSubmission = $current->fetch();
-        if (!$savedSubmission) {
-            throw new BoardExamReviewConflict('This returned submission is no longer available for correction. Reload the records.');
-        }
-        if ((int) $savedSubmission['request_id'] !== $requestId) {
-            throw new InvalidArgumentException('Use the original board exam request when correcting a submission.');
-        }
-    }
     $outcome ??= $savedSubmission['result'] ?? 'passed';
-    if ($outcome === 'passed' && $score === null) {
+    if ($outcome === 'passed' && $score === null && !($savedSubmission && $savedSubmission['result'] === 'passed' && $savedSubmission['percentile'] === null)) {
         throw new InvalidArgumentException('Enter the recorded score for a passing result.');
     }
 
@@ -145,7 +187,7 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
     );
     $requestCheck->execute([$programId, $requestId]);
     $request = $requestCheck->fetch();
-    if (!$request || (!$isResubmission && $request['status'] !== 'open')) {
+    if (!$request || ($savedSubmission === null && $request['status'] !== 'open')) {
         throw new InvalidArgumentException('Choose an open board exam record request.');
     }
     if ($request['record_department'] !== $departmentName) {
@@ -168,9 +210,10 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
     }
 
     $values = [$programId, $campusId, $number === '' ? null : $number, $name, $email === '' ? null : $email,
-        $enrollmentYearInput === '' ? null : (int) $enrollmentYearInput, $graduationYear, $examDate, (int) $batch,
+        $enrollmentYear === '' ? null : (int) $enrollmentYear, $graduationYear === '' ? null : (int) $graduationYear,
+        $examDate, $batch === '' ? null : (int) $batch,
         $firstTime ? 'true' : 'false', $attemptCount, $score === null ? null : (float) $score, $outcome];
-    if ($isResubmission) {
+    if ($savedSubmission !== null) {
         $submission = $pdo->prepare(
             "UPDATE board_exam_records
              SET program_id = ?, campus_id = ?, student_number = ?, student_name = ?, student_email = ?, enrollment_year = ?, graduation_year = ?,
@@ -179,7 +222,7 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
              WHERE id = ?
              RETURNING id, review_status, review_version"
         );
-        $submission->execute([...$values, $id]);
+        $submission->execute([...$values, (int) $savedSubmission['id']]);
     } else {
         $submission = $pdo->prepare(
             "INSERT INTO board_exam_records (
@@ -191,7 +234,12 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
         $submission->execute([...$values, $requestId, (int) $user['id']]);
     }
     $result = $submission->fetch();
-    write_audit($pdo, $user, $isResubmission ? 'resubmitted' : 'created', 'board_exam_record', (int) $result['id'], [
+    $auditAction = match ($action) {
+        'resubmit' => 'resubmitted',
+        'edit' => 'updated',
+        default => 'created',
+    };
+    write_audit($pdo, $user, $auditAction, 'board_exam_record', (int) $result['id'], [
         'student_name' => $name, 'result' => $outcome, 'review_status' => 'pending', 'review_version' => (int) $result['review_version'],
     ]);
     return $result;

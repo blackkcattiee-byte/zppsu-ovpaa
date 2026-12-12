@@ -70,6 +70,9 @@ const optionList = (field, data, form = {}) => {
 
 function fieldOptions(field, data, section, form, originalRecord) {
   const options = optionList(field, data, form);
+  if (section === 'board-exams' && field[0] === 'result' && ['pending', 'absent'].includes(originalRecord?.result)) {
+    return [...options, [originalRecord.result, displayValue(originalRecord.result, 'result')]];
+  }
   if (section === 'board-exams' && field[0] === 'program_id') {
     const boardPrograms = options.filter(([id]) => {
       const program = (data.lookups?.programs || []).find((item) => String(item.id) === String(id));
@@ -195,7 +198,7 @@ function PassingRateChart({ items, demoData }) {
 const YEARS_PER_PAGE = 12;
 const YEAR_PATTERN = YEAR_OPTIONS.join('|');
 
-function YearPickerField({ name, label, required, value, onChange }) {
+function YearPickerField({ name, label, required, value, onChange, originalYear }) {
   const id = useId();
   const field = useRef(null);
   const input = useRef(null);
@@ -204,6 +207,9 @@ function YearPickerField({ name, label, required, value, onChange }) {
   const isOpen = page !== null;
   const latestYear = YEAR_OPTIONS.at(-1);
   const earliestYear = YEAR_OPTIONS[0];
+  const recordedYear = String(originalYear ?? '');
+  const pattern = /^\d+$/.test(recordedYear) && !YEAR_OPTIONS.includes(Number(recordedYear))
+    ? YEAR_PATTERN + '|' + recordedYear : YEAR_PATTERN;
   const lastYear = latestYear - (page ?? 0) * YEARS_PER_PAGE;
   const firstYear = Math.max(earliestYear, lastYear - YEARS_PER_PAGE + 1);
 
@@ -239,7 +245,7 @@ function YearPickerField({ name, label, required, value, onChange }) {
     <label htmlFor={id}>{label}{required && ' *'}</label>
     <div className="year-picker-control">
       <input ref={input} id={id} name={name} type="text" inputMode="numeric" maxLength={4}
-        required={required} pattern={YEAR_PATTERN} title={`Enter a four-digit year from ${earliestYear} to ${latestYear}.`}
+        required={required} pattern={pattern} title={`Enter a four-digit year from ${earliestYear} to ${latestYear}.`}
         placeholder="YYYY" value={value} onChange={(event) => onChange(event.target.value)} />
       <button ref={trigger} type="button" className="year-picker-trigger" aria-label={`Choose ${label.toLowerCase()}`}
         aria-expanded={isOpen} aria-controls={isOpen ? `${id}-picker` : undefined} onClick={togglePicker}>
@@ -267,7 +273,12 @@ function YearPickerField({ name, label, required, value, onChange }) {
   </div>;
 }
 
+function boardExamFirstTime(value) {
+  return [true, 't', 1, '1', 'true'].includes(value);
+}
+
 function WorkspaceFields({ fields, data, section, form, setForm, fixedRequest = false, originalRecord }) {
+  const wasRepeatExaminee = Boolean(originalRecord) && !boardExamFirstTime(originalRecord.first_time);
   const scopedBoardEntry = section === 'board-exams' && Array.isArray(data.lookups?.program_campuses);
 
   function changeField(name, value) {
@@ -291,10 +302,15 @@ function WorkspaceFields({ fields, data, section, form, setForm, fixedRequest = 
     const waitingForDepartment = name === 'program_id' && (section === 'faculty' || section === 'assignments') && !form.department_id;
     const waitingForRequest = name === 'program_id' && section === 'board-exams' && !form.request_id;
     const waitingForProgram = name === 'campus_id' && scopedBoardEntry && !form.program_id;
-    const fieldRequired = required || (name === 'attempt_count' && form.first_time === 'false')
-      || (name === 'percentile' && (!scopedBoardEntry || form.result === 'passed'));
+    const allowExistingBlank = originalRecord && originalRecord[name] == null && (
+      name === 'graduation_year' || name === 'exam_batch' || (name === 'attempt_count' && wasRepeatExaminee)
+      || (name === 'percentile' && originalRecord.result === 'passed')
+    );
+    const fieldRequired = !allowExistingBlank && (required || (name === 'attempt_count' && form.first_time === 'false')
+      || (name === 'percentile' && (!scopedBoardEntry || form.result === 'passed')));
     const value = form[name] ?? '';
-    if (type === 'year') return <YearPickerField key={name} name={name} label={label} required={fieldRequired} value={value} onChange={(year) => changeField(name, year)} />;
+    if (type === 'year') return <YearPickerField key={name} name={name} label={label} required={fieldRequired} value={value}
+      originalYear={originalRecord?.[name]} onChange={(year) => changeField(name, year)} />;
     const onChange = (event) => changeField(name, event.target.value);
     return <label key={name}>
       <span>{label}{fieldRequired && ' *'}</span>
@@ -318,7 +334,7 @@ function WorkspaceFields({ fields, data, section, form, setForm, fixedRequest = 
         name={name}
         type={type}
         required={fieldRequired}
-        min={name === 'attempt_count' ? '2' : type === 'number' ? '0' : undefined}
+        min={name === 'attempt_count' ? (wasRepeatExaminee && Number(originalRecord.attempt_count) === 1 ? '1' : '2') : type === 'number' ? '0' : undefined}
         max={name === 'attempt_count' ? '99' : name === 'percentile' ? '100' : undefined}
         step={name === 'percentile' ? '0.01' : undefined}
         value={value}
@@ -328,23 +344,27 @@ function WorkspaceFields({ fields, data, section, form, setForm, fixedRequest = 
   });
 }
 
-function SubmissionReviewDialog({ record, data, isCollege, onClose, onSave }) {
+function SubmissionReviewDialog({ record, data, isCollege, initialAction, onClose, onSave }) {
   const dialog = useRef(null);
   const [returning, setReturning] = useState(false);
-  const [correcting, setCorrecting] = useState(false);
+  const [correcting, setCorrecting] = useState(initialAction === 'edit');
+  const deleting = initialAction === 'delete';
+  const editAction = initialAction === 'edit' ? 'edit' : 'resubmit';
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [form, setForm] = useState(() => ({
     ...Object.fromEntries(MODULES['board-exams'].fields.map(([key]) => [key, String(record[key] ?? '')])),
     student_number: formatStudentId(record.student_number),
-    first_time: [true, 't', 1, '1', 'true'].includes(record.first_time) ? 'true' : 'false',
+    first_time: boardExamFirstTime(record.first_time) ? 'true' : 'false',
   }));
 
   useEffect(() => {
     const element = dialog.current;
     if (!element.open) element.showModal();
-  }, []);
+    if (initialAction === 'edit') element.querySelector('[name="student_name"]')?.focus();
+    if (initialAction === 'delete') element.querySelector('.submission-actions .outline-button')?.focus();
+  }, [initialAction]);
 
   const requestData = {
     ...data,
@@ -364,26 +384,26 @@ function SubmissionReviewDialog({ record, data, isCollege, onClose, onSave }) {
     ['Year graduated', record.graduation_year],
     ['Exam date', record.exam_date],
     ['Exam batch', displayValue(record.exam_batch, 'exam_batch')],
-    ['First-time examinee', [true, 't', 1, '1', 'true'].includes(record.first_time) ? 'Yes' : 'No'],
-    ['Exam attempts', record.attempt_count || ([true, 't', 1, '1', 'true'].includes(record.first_time) ? 1 : null)],
+    ['First-time examinee', boardExamFirstTime(record.first_time) ? 'Yes' : 'No'],
+    ['Exam attempts', record.attempt_count || (boardExamFirstTime(record.first_time) ? 1 : null)],
     ['Exam outcome', displayValue(record.result, 'result')],
     ['Score', displayValue(record.percentile, 'percentile')],
     [record.review_status === 'pending' ? 'Previous reviewer' : 'Reviewed by', record.reviewed_by_name],
     [record.review_status === 'pending' ? 'Previous review' : 'Reviewed at', formattedReviewDate],
   ];
   const canReview = !isCollege && record.review_status === 'pending';
-  const canCorrect = isCollege && record.review_status === 'returned';
+  const canCorrect = isCollege && !deleting && (initialAction === 'edit' || record.review_status === 'returned');
 
   async function save(action) {
     if (saving) return;
     setSaving(true);
     setError('');
     try {
-      const fields = action === 'resubmit' ? {
+      const fields = action === 'resubmit' || action === 'edit' ? {
         ...form,
         student_number: form.student_number === formatStudentId(record.student_number)
           ? String(record.student_number ?? '') : form.student_number,
-      } : { review_note: action === 'return' ? note.trim() : '' };
+      } : action === 'delete' ? { request_id: record.request_id } : { review_note: action === 'return' ? note.trim() : '' };
       await onSave({ ...fields, action, id: record.id, review_version: record.review_version });
     } catch (reason) {
       setError(reason.message || 'Could not update this submission.');
@@ -403,22 +423,29 @@ function SubmissionReviewDialog({ record, data, isCollege, onClose, onSave }) {
   >
     <div className="submission-dialog-header">
       <div>
-        <span className="panel-kicker">BOARD EXAM SUBMISSION</span>
-        <h2 id="submission-dialog-title">{record.student_name}</h2>
+        <span className="panel-kicker">{initialAction === 'edit' ? 'EDIT BOARD EXAM SUBMISSION' : 'BOARD EXAM SUBMISSION'}</span>
+        <h2 id="submission-dialog-title">{deleting ? 'Delete student submission?' : record.student_name}</h2>
         <SubmissionStatus status={record.review_status} />
       </div>
       <button type="button" className="outline-button" disabled={saving} onClick={onClose}>Close</button>
     </div>
-    {!correcting && <dl className="submission-details">
+    {!correcting && !deleting && <dl className="submission-details">
       {details.filter(([, value]) => value != null && value !== '').map(([label, value]) => <div key={label}>
         <dt>{label}</dt><dd>{value}</dd>
       </div>)}
     </dl>}
-    {record.review_note && <div className="submission-note">
+    {!deleting && record.review_note && <div className="submission-note">
       <strong>{record.review_status === 'pending' ? 'Previous return reason' : 'Return reason'}</strong>
       <p>{record.review_note}</p>
     </div>}
     {error && <div className="dashboard-error" role="alert">{error}</div>}
+    {deleting && <form onSubmit={(event) => { event.preventDefault(); save('delete'); }}>
+      <p>Delete <strong>{record.student_name}</strong> from this request? This also removes any attached evidence.</p>
+      <div className="submission-actions">
+        <button type="button" className="outline-button" disabled={saving} onClick={onClose}>Cancel</button>
+        <button type="submit" className="submit-button" disabled={saving}>{saving ? 'Deleting…' : 'Delete submission'}</button>
+      </div>
+    </form>}
     {canReview && (returning ? <form onSubmit={(event) => { event.preventDefault(); save('return'); }}>
       <label className="submission-reason">
         <span>Reason for return *</span>
@@ -432,13 +459,13 @@ function SubmissionReviewDialog({ record, data, isCollege, onClose, onSave }) {
       <button type="button" className="submit-button" disabled={saving} onClick={() => save('approve')}>{saving ? 'Approving…' : 'Approve submission'}</button>
       <button type="button" className="outline-button" disabled={saving} onClick={() => { setReturning(true); setError(''); }}>Return for correction</button>
     </div>)}
-    {canCorrect && (correcting ? <form onSubmit={(event) => { event.preventDefault(); save('resubmit'); }}>
-      <div className="workspace-fields">
+    {canCorrect && (correcting ? <form onSubmit={(event) => { event.preventDefault(); save(editAction); }}>
+      <fieldset className="workspace-fields" disabled={saving}>
         <WorkspaceFields fields={MODULES['board-exams'].fields} data={requestData} section="board-exams" form={form} setForm={setForm} fixedRequest originalRecord={record} />
-      </div>
+      </fieldset>
       <div className="submission-actions">
-        <button type="submit" className="submit-button" disabled={saving}>{saving ? 'Submitting…' : 'Resubmit for review'}</button>
-        <button type="button" className="outline-button" disabled={saving} onClick={() => { setCorrecting(false); setError(''); }}>Back to details</button>
+        <button type="submit" className="submit-button" disabled={saving}>{saving ? 'Saving…' : editAction === 'edit' ? 'Save and send for review' : 'Resubmit for review'}</button>
+        <button type="button" className="outline-button" disabled={saving} onClick={initialAction === 'edit' ? onClose : () => { setCorrecting(false); setError(''); }}>{initialAction === 'edit' ? 'Cancel' : 'Back to details'}</button>
       </div>
     </form> : <div className="submission-actions">
       <button type="button" className="submit-button" onClick={() => setCorrecting(true)}>Correct this submission</button>
@@ -484,6 +511,37 @@ const requestStudentColumns = [
   ['exam_batch', 'Batch'], ['result', 'Exam outcome'], ['percentile', 'Score (%)'], ['review_status', 'Review status'],
 ];
 
+function BoardRequestStudentActions({ student, disabled, onChoose }) {
+  const id = useId();
+  const trigger = useRef(null);
+  const menu = useRef(null);
+  const label = 'Actions for ' + student.student_name;
+
+  function positionMenu() {
+    const bounds = trigger.current.getBoundingClientRect();
+    const above = window.innerHeight - bounds.bottom < 100;
+    menu.current.style.right = Math.max(8, document.documentElement.clientWidth - bounds.right) + 'px';
+    menu.current.style.top = above ? 'auto' : (bounds.bottom + 4) + 'px';
+    menu.current.style.bottom = above ? (window.innerHeight - bounds.top + 4) + 'px' : 'auto';
+  }
+
+  function choose(action) {
+    menu.current.hidePopover();
+    onChoose(student, action, trigger.current);
+  }
+
+  return <td className="board-request-action-cell">
+    <button ref={trigger} type="button" className="board-request-action-trigger"
+      aria-label={label} popovertarget={id} disabled={disabled} onClick={positionMenu}>
+      <span aria-hidden="true">⋯</span>
+    </button>
+    <div ref={menu} className="board-request-row-menu" id={id} popover="auto" role="group" aria-label={label}>
+      <button type="button" onClick={() => choose('edit')}>Edit</button>
+      <button type="button" onClick={() => choose('delete')}>Delete</button>
+    </div>
+  </td>;
+}
+
 function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -499,6 +557,7 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
   const entryForm = useRef(null);
   const addButton = useRef(null);
   const reviewTrigger = useRef(null);
+  const refreshButton = useRef(null);
   const request = data?.request;
   const students = data?.students || [];
   const columns = isCollege ? requestStudentColumns.filter(([key]) => key !== 'department') : requestStudentColumns;
@@ -567,21 +626,54 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
     requestAnimationFrame(() => entryForm.current?.querySelector('[name="student_name"]')?.focus());
   }
 
-  function closeReview() {
-    setReviewRecord(null);
-    requestAnimationFrame(() => reviewTrigger.current?.focus());
+  function openReview(student, action, trigger) {
+    reviewTrigger.current = trigger;
+    setReviewRecord({ student, action });
   }
 
-  async function resubmitStudent(fields) {
+  function closeReview() {
+    setReviewRecord(null);
+    requestAnimationFrame(() => {
+      const trigger = reviewTrigger.current;
+      if (trigger?.isConnected) trigger.focus();
+      else refreshButton.current?.focus();
+    });
+  }
+
+  async function saveStudentChange(fields) {
+    let result;
     try {
-      await saveBoardExamOutcome(fields);
+      result = await saveBoardExamOutcome(fields);
     } catch (reason) {
-      if (reason.status === 409) reload();
+      if (reason.status === 409) {
+        reload();
+        throw new Error('This submission changed. Close the dialog and open the row again.');
+      }
       throw reason;
     }
+    if (String(result.id) !== String(fields.id)) {
+      reload();
+      throw new Error('The change could not be confirmed. Check the student list.');
+    }
     closeReview();
-    setMessage('Corrected submission sent to VPAA for review.');
-    reload();
+    if (fields.action === 'delete') {
+      setData((current) => ({
+        ...current,
+        students: current.students.filter((student) => String(student.id) !== String(fields.id)),
+      }));
+      setMessage('Student submission deleted.');
+    } else {
+      const record = result.record;
+      if (String(record?.id) === String(fields.id) && String(record.request_id) === String(requestId)) {
+        setData((current) => ({
+          ...current,
+          students: current.students.map((student) => String(student.id) === String(fields.id) ? record : student),
+        }));
+      } else reload();
+      setMessage(fields.action === 'edit'
+        ? 'Changes saved and sent to VPAA for review.'
+        : 'Corrected submission sent to VPAA for review.');
+    }
   }
 
   return <section className="board-request-detail" aria-labelledby="board-request-detail-title">
@@ -616,21 +708,23 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
       <section className="managed-scorecards workspace-table" aria-labelledby="request-students-title" aria-busy={loading}>
         <div className="managed-heading"><strong id="request-students-title" role="heading" aria-level={3}>Students submitted for this request</strong>
           <span>{students.length} {students.length === 1 ? 'student' : 'students'}</span>
-          <button type="button" className="outline-button" onClick={reload} disabled={saving || loading}>Refresh list</button>
+          <button type="button" className="outline-button" ref={refreshButton} onClick={reload} disabled={saving || loading}>Refresh list</button>
         </div>
         {students.length > 0 ? <div className="scorecard-table-wrap" role="region" aria-label="Submitted students" tabIndex={0}>
           <table className="scorecard-table">
-            <thead><tr>{columns.map(([key, label]) => <th scope="col" key={key}>{label}</th>)}</tr></thead>
-            <tbody>{students.map((student) => <tr key={student.id}>{columns.map(([key]) => <td key={key}>
-              {isCollege && key === 'student_name' ? <button type="button" className="panel-link board-request-link" onClick={(event) => {
-                reviewTrigger.current = event.currentTarget;
-                setReviewRecord(student);
-              }}>{student.student_name}</button> : key === 'review_status' ? <SubmissionStatus status={student.review_status} /> : displayValue(student[key], key)}
-            </td>)}</tr>)}</tbody>
+            <thead><tr>{columns.map(([key, label]) => <th scope="col" key={key}>{label}</th>)}{isCollege && <th scope="col" aria-label="Actions" />}</tr></thead>
+            <tbody>{students.map((student) => <tr key={student.id}>
+              {columns.map(([key]) => <td key={key}>
+                {isCollege && key === 'student_name' ? <button type="button" className="panel-link board-request-link"
+                  onClick={(event) => openReview(student, null, event.currentTarget)}>{student.student_name}</button>
+                  : key === 'review_status' ? <SubmissionStatus status={student.review_status} /> : displayValue(student[key], key)}
+              </td>)}
+              {isCollege && <BoardRequestStudentActions student={student} disabled={saving || loading} onChoose={openReview} />}
+            </tr>)}</tbody>
           </table>
         </div> : !loadError && <div className="managed-empty">{loading ? 'Loading students…' : 'No students have been submitted for this request.'}</div>}
       </section>
-      {reviewRecord && <SubmissionReviewDialog record={reviewRecord} data={data} isCollege onClose={closeReview} onSave={resubmitStudent} />}
+      {reviewRecord && <SubmissionReviewDialog record={reviewRecord.student} data={data} isCollege initialAction={reviewRecord.action} onClose={closeReview} onSave={saveStudentChange} />}
     </>}
   </section>;
 }

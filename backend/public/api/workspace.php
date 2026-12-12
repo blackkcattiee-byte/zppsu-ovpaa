@@ -419,7 +419,7 @@ if ($section === 'board-exams' && !$canPerformBoardAction) {
     http_response_code(403);
     echo json_encode(['error' => $isBoardReview
         ? 'Only VPAA accounts can review board examination submissions.'
-        : 'Only CET and CTE accounts can enter or correct board examination submissions.']);
+        : 'Only CET and CTE accounts can manage board examination submissions.']);
     exit;
 }
 
@@ -541,6 +541,11 @@ try {
             write_audit($pdo,$user,$action,'faculty',$id,['full_name'=>$name]);
             break;
         case 'board-exams':
+            if ($boardAction === 'delete') {
+                $id = delete_board_exam_submission($pdo, $user, $departmentName, $input);
+                $responseCode = 200;
+                break;
+            }
             if (in_array($boardAction, ['update-student-details', 'upload-student-photo', 'add-student-evidence'], true)) {
                 $recordId = filter_var($input['record_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
                 if (!$recordId) throw new InvalidArgumentException('Choose a student outcome to update.');
@@ -554,7 +559,7 @@ try {
                 $id = $recordId;
                 $responseCode = 200;
             } else {
-                if (!in_array($boardAction, ['create', 'approve', 'return', 'resubmit'], true)) {
+                if (!in_array($boardAction, ['create', 'approve', 'return', 'resubmit', 'edit'], true)) {
                     throw new InvalidArgumentException('Choose a valid board examination action.');
                 }
                 $reviewResult = $isBoardReview
@@ -562,7 +567,7 @@ try {
                     : save_board_exam_submission($pdo, $user, $departmentName, $boardAction, $input);
                 $id = (int) $reviewResult['id'];
                 $responseCode = $boardAction === 'create' ? 201 : 200;
-                if ($boardAction === 'create') {
+                if (in_array($boardAction, ['create', 'edit', 'resubmit'], true)) {
                     [$scope, $params] = board_exam_directory_scope(null, $departmentName, passingOnly: false, publishedOnly: false);
                     $records = board_exam_workspace_records($pdo, $scope . ' AND b.id = ?', [...$params, $id]);
                     $savedOutcome = $records[0] ?? throw new RuntimeException('Could not read the saved board exam outcome.');

@@ -26,6 +26,52 @@
 .board-request-error { margin: 12px 0 0; }
 .board-request-closed { margin: 0; color: var(--portal-muted); }
 
+.board-request-action-cell { width: 1%; }
+.board-request-action-trigger {
+  display: grid;
+  min-width: 40px;
+  min-height: 38px;
+  padding: 0;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--maroon);
+  font: inherit;
+  font-size: 1.375rem;
+  line-height: 1;
+}
+
+.board-request-row-menu {
+  position: fixed;
+  inset: auto;
+  min-width: 120px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid #e9dfe2;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 5px 16px rgb(39 19 25 / 15%);
+  color: #51484a;
+}
+
+.board-request-row-menu button {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.board-request-row-menu button:last-child { color: var(--maroon); }
+.board-request-action-trigger:hover:not(:disabled), .board-request-row-menu button:hover { background: #f7eef0; }
+.board-request-action-trigger:disabled { opacity: .45; }
+
 .year-picker-field {
   display: flex;
   min-width: 0;

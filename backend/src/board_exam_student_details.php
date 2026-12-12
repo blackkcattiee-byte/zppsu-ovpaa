@@ -43,7 +43,7 @@ function board_exam_student_profile_update(PDO $pdo, array $user, int $recordId,
     $update = $pdo->prepare(
         "UPDATE board_exam_records
          SET student_email=NULLIF(?,''), enrollment_year=NULLIF(?, '')::smallint,
-             attempt_count=NULLIF(?, '')::smallint, first_time=?
+             attempt_count=NULLIF(?, '')::smallint, first_time=?, review_version=review_version + 1
          WHERE id=?"
     );
     $update->execute([$email, $enrollmentYear, $attemptCount, $firstTime, $recordId]);
