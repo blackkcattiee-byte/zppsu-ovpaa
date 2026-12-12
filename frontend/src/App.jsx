@@ -561,7 +561,6 @@ export default function App() {
           <div className="overview-heading"><div><h2>{collegeCode} dashboard</h2><p>Student requests and board exam submissions for the {collegeName}.</p></div><YearSelect selectedYear={dashboardYear} onChange={setDashboardYear} /></div>
           <BoardExamRequestDashboard requests={overview?.open_board_exam_requests} loading={overviewLoading}
             error={overviewError} onOpen={() => navigate('assignments')} />
-          <StudentRequestDashboard endpoint={STUDENT_REQUESTS_API} onOpen={openStudentRequests} />
           {overviewError && <div className="dashboard-error load-error" role="alert"><span>{overviewError}</span><button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div>}
           <div className="summary-grid">
             <article className="summary-card"><div className="summary-top"><span>Reported board exam outcomes</span><span className="summary-icon blush"><PortalIcon name="board-exams" /></span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.board_exam_records || 0)}</strong><small>Approved and historical {collegeCode} records</small></article>
