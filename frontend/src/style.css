@@ -810,6 +810,35 @@ body { min-width: 0; }
 .student-request-footer .dashboard-error { margin: 0 0 10px; }
 .student-request-form .dashboard-error { margin: 8px 0 0; }
 
+/* Keep the full faculty directory visible on desktop without horizontal scrolling. */
+.faculty-directory .faculty-directory-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  white-space: normal;
+}
+
+.faculty-directory .faculty-directory-table th,
+.faculty-directory .faculty-directory-table td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.faculty-directory .faculty-directory-table th:nth-child(1),
+.faculty-directory .faculty-directory-table td:nth-child(1) { width: 14%; }
+.faculty-directory .faculty-directory-table th:nth-child(2),
+.faculty-directory .faculty-directory-table td:nth-child(2) { width: 20%; }
+.faculty-directory .faculty-directory-table th:nth-child(3),
+.faculty-directory .faculty-directory-table td:nth-child(3) { width: 25%; }
+.faculty-directory .faculty-directory-table th:nth-child(4),
+.faculty-directory .faculty-directory-table td:nth-child(4) { width: 16%; }
+.faculty-directory .faculty-directory-table th:nth-child(5),
+.faculty-directory .faculty-directory-table td:nth-child(5) { width: 8%; }
+.faculty-directory .faculty-directory-table th:nth-child(6),
+.faculty-directory .faculty-directory-table td:nth-child(6) { width: 8%; }
+.faculty-directory .faculty-directory-table th:nth-child(7),
+.faculty-directory .faculty-directory-table td:nth-child(7) { width: 9%; }
+
 /* On phones, turn wide record tables into labeled rows so long names and campus
    values wrap instead of being hidden beyond the viewport edge. */
 @media (max-width: 600px) {
