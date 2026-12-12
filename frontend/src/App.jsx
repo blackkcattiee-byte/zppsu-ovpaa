@@ -546,7 +546,7 @@ export default function App() {
           </div>
           <section className="scorecard-panel dashboard-shortcuts">
             <div className="panel-heading"><div><span className="panel-kicker">{collegeCode} DATA ENTRY</span><h2>Manage board exam submissions</h2><p>Submit student outcomes against an open board exam request, track VPAA review, and open {collegeCode} reports.</p></div></div>
-            <div className="shortcut-actions"><button type="button" className="outline-button" onClick={() => navigate('board-exams')}>Open board exam records</button><button type="button" className="outline-button" onClick={() => navigate('assignments')}>View board exam requests</button><button type="button" className="outline-button" onClick={() => navigate('reports')}>View reports</button></div>
+            <div className="shortcut-actions"><button type="button" className="outline-button" onClick={() => navigate('board-exams')}>Open board exam records</button><button type="button" className="outline-button" onClick={() => navigate('assignments')}>View board exam requests</button></div>
           </section>
         </div> : currentSection === 'dashboard' ? <div className="dashboard-content">
           <div className="overview-heading performance-heading">
