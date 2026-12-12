@@ -1,6 +1,12 @@
 <?php
 declare(strict_types=1);
 
+// Reviewed submissions follow the request year. Historical rows retain their recorded year.
+const BOARD_EXAM_REPORTING_YEAR_SQL = "COALESCE(
+    CASE WHEN b.review_status <> 'legacy' THEN SUBSTRING(r.academic_year FROM '\\m[0-9]{4}\\M')::int END,
+    b.graduation_year
+)";
+
 function board_exam_directory_scope(
     ?int $year,
     ?string $department = null,
@@ -32,7 +38,7 @@ function board_exam_directory_scope(
         $params[] = $programId;
     }
     if ($year !== null) {
-        $conditions[] = '(b.graduation_year = ? OR EXTRACT(YEAR FROM b.exam_date) = ?)';
+        $conditions[] = '(' . BOARD_EXAM_REPORTING_YEAR_SQL . ' = ? OR EXTRACT(YEAR FROM b.exam_date) = ?)';
         array_push($params, $year, $year);
     }
 

@@ -127,9 +127,9 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
     $pdo = db();
     if ($isDepartmentAccount) {
         $department = $departmentName;
-        $boardYearCondition = $selectedYear === null ? '' : ' AND (b.graduation_year=' . $selectedYear . ' OR EXTRACT(YEAR FROM b.exam_date)=' . $selectedYear . ')';
-        $count = $pdo->prepare("SELECT COUNT(*) FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id WHERE d.name=? AND b.review_status IN ('legacy','approved')" . $boardYearCondition);
-        $count->execute([$department]);
+        [$boardScope, $boardParams] = board_exam_directory_scope($selectedYear, $department, passingOnly: false);
+        $count = $pdo->prepare('SELECT COUNT(*)' . $boardScope);
+        $count->execute($boardParams);
         $records = (int) $count->fetchColumn();
         $programs = $pdo->prepare('SELECT COUNT(*) FROM programs p JOIN departments d ON d.id=p.department_id WHERE d.name=? AND p.board_exam=TRUE');
         $programs->execute([$department]);

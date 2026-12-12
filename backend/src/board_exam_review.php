@@ -87,9 +87,9 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
 
     $batch = $input['exam_batch'] ?? null;
     if (!in_array($batch, [1, 2, '1', '2'], true)) throw new InvalidArgumentException('Choose Batch 1 or Batch 2.');
-    $year = board_exam_positive_integer($input['graduation_year'] ?? null);
-    if ($year < 2000 || $year > (int) date('Y')) {
-        throw new InvalidArgumentException('Choose the year specified by the record request.');
+    $graduationYear = board_exam_positive_integer($input['graduation_year'] ?? null);
+    if ($graduationYear < 2000 || $graduationYear > (int) date('Y')) {
+        throw new InvalidArgumentException('Choose a valid year graduated.');
     }
     $examDate = $input['exam_date'] ?? '';
     if (!is_string($examDate) || ($examDate !== ''
@@ -136,7 +136,7 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
     }
 
     $requestCheck = $pdo->prepare(
-        'SELECT r.status, r.department_id, r.program_id, r.academic_year,
+        'SELECT r.status, r.department_id, r.program_id,
                 p.department_id AS record_department_id, d.name AS record_department
          FROM kpi_requests r
          JOIN programs p ON p.id = ? AND p.board_exam = TRUE
@@ -157,9 +157,6 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
     if ($request['program_id'] !== null && (int) $request['program_id'] !== $programId) {
         throw new InvalidArgumentException('Choose the program specified by this record request.');
     }
-    if (preg_match('/\b\d{4}\b/', $request['academic_year'], $requestedYear) && $year !== (int) $requestedYear[0]) {
-        throw new InvalidArgumentException('Enter student outcomes for the year specified by this record request.');
-    }
     $sameOffering = $savedSubmission && (int) $savedSubmission['program_id'] === $programId
         && (int) $savedSubmission['campus_id'] === $campusId;
     if (!$sameOffering) {
@@ -171,7 +168,7 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
     }
 
     $values = [$programId, $campusId, $number === '' ? null : $number, $name, $email === '' ? null : $email,
-        $enrollmentYearInput === '' ? null : (int) $enrollmentYearInput, $year, $examDate, (int) $batch,
+        $enrollmentYearInput === '' ? null : (int) $enrollmentYearInput, $graduationYear, $examDate, (int) $batch,
         $firstTime ? 'true' : 'false', $attemptCount, $score === null ? null : (float) $score, $outcome];
     if ($isResubmission) {
         $submission = $pdo->prepare(

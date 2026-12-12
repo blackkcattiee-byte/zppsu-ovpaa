@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import DecisionSupport from './DecisionSupport.jsx';
 import { PROGRAM_CATALOG } from './programCatalog';
 import PortalIcon from './PortalIcon.jsx';
@@ -34,8 +34,8 @@ const MODULES = {
   },
   'board-exams': {
     title: 'Board Exam Records', description: 'Review exam scores for students who passed and request records from the responsible department.',
-    fields: [['request_id','Board exam request','select',true,'requests'],['program_id','Board exam program','select',true,'programs'],['campus_id','Campus','select',true,'campuses'],['student_name','Student name','text',true],['student_number','Student ID number','text'],['student_email','Student email','email'],['enrollment_year','Year enrolled','select',false,'years'],['graduation_year','Year graduated','select',true,'years'],['exam_date','Date taken','date'],['exam_batch','Exam batch','select',true,BOARD_EXAM_BATCHES],['first_time','First-time examinee','select',true,[['true','Yes'],['false','No']]],['attempt_count','Total exam attempts','number'],['result','Exam outcome','select',true,[['passed','Passed'],['failed','Failed']]],['percentile','Score (%)','number']],
-    columns: [['student_name','Student'],['department','Department'],['program','Program'],['campus','Campus'],['request_title','Request'],['graduation_year','Year'],['exam_batch','Batch'],['percentile','Score (%)']],
+    fields: [['request_id','Board exam request','select',true,'requests'],['program_id','Board exam program','select',true,'programs'],['campus_id','Campus','select',true,'campuses'],['student_name','Student name','text',true],['student_number','Student ID number','text'],['student_email','Student email','email'],['enrollment_year','Year enrolled','year'],['graduation_year','Year graduated','select',true,'years'],['exam_date','Date taken','date'],['exam_batch','Exam batch','select',true,BOARD_EXAM_BATCHES],['first_time','First-time examinee','select',true,[['true','Yes'],['false','No']]],['attempt_count','Total exam attempts','number'],['result','Exam outcome','select',true,[['passed','Passed'],['failed','Failed']]],['percentile','Score (%)','number']],
+    columns: [['student_name','Student'],['department','Department'],['program','Program'],['campus','Campus'],['request_title','Request'],['graduation_year','Year graduated'],['exam_batch','Batch'],['percentile','Score (%)']],
   },
   accreditation: {
     title: 'IQA Accreditation', description: 'Track accreditation level, status, validity, and evidence by campus and program.',
@@ -80,11 +80,6 @@ function fieldOptions(field, data, section, form, originalRecord) {
       if (selectedRequest?.program_id) return boardPrograms.filter(([id]) => String(id) === String(selectedRequest.program_id));
     }
     return boardPrograms;
-  }
-  if (section === 'board-exams' && field[0] === 'graduation_year' && form.request_id) {
-    const selectedRequest = (data.requests || []).find((request) => String(request.id) === String(form.request_id));
-    const requestYear = String(selectedRequest?.academic_year || '').match(/\b\d{4}\b/)?.[0];
-    if (requestYear) return [[requestYear, requestYear]];
   }
   if (section === 'board-exams' && field[0] === 'campus_id' && Array.isArray(data.lookups?.program_campuses)) {
     const allowed = data.lookups.program_campuses.filter(({ program_id }) => String(program_id) === form.program_id);
@@ -197,6 +192,81 @@ function PassingRateChart({ items, demoData }) {
   </section>;
 }
 
+const YEARS_PER_PAGE = 12;
+const YEAR_PATTERN = YEAR_OPTIONS.join('|');
+
+function EnrollmentYearField({ name, label, value, onChange }) {
+  const id = useId();
+  const field = useRef(null);
+  const input = useRef(null);
+  const trigger = useRef(null);
+  const [page, setPage] = useState(null);
+  const isOpen = page !== null;
+  const latestYear = YEAR_OPTIONS.at(-1);
+  const earliestYear = YEAR_OPTIONS[0];
+  const lastYear = latestYear - (page ?? 0) * YEARS_PER_PAGE;
+  const firstYear = Math.max(earliestYear, lastYear - YEARS_PER_PAGE + 1);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    function dismissOutside(event) {
+      if (!field.current?.contains(event.target)) setPage(null);
+    }
+    document.addEventListener('pointerdown', dismissOutside);
+    return () => document.removeEventListener('pointerdown', dismissOutside);
+  }, [isOpen]);
+
+  function togglePicker() {
+    if (isOpen) {
+      setPage(null);
+      return;
+    }
+    const selectedYear = YEAR_OPTIONS.includes(Number(value)) ? Number(value) : latestYear;
+    trigger.current?.focus();
+    setPage(Math.floor((latestYear - selectedYear) / YEARS_PER_PAGE));
+  }
+
+  return <div ref={field} className="enrollment-year-field"
+    onBlur={(event) => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setPage(null);
+    }}
+    onKeyDown={(event) => {
+      if (event.key !== 'Escape' || !isOpen) return;
+      event.preventDefault();
+      trigger.current?.focus();
+      setPage(null);
+    }}>
+    <label htmlFor={id}>{label}</label>
+    <div className="enrollment-year-control">
+      <input ref={input} id={id} name={name} type="text" inputMode="numeric" maxLength={4}
+        pattern={YEAR_PATTERN} title={`Enter a four-digit year from ${earliestYear} to ${latestYear}.`}
+        placeholder="YYYY" value={value} onChange={(event) => onChange(event.target.value)} />
+      <button ref={trigger} type="button" className="enrollment-year-trigger" aria-label={`Choose ${label.toLowerCase()}`}
+        aria-expanded={isOpen} aria-controls={isOpen ? `${id}-picker` : undefined} onClick={togglePicker}>
+        <PortalIcon name="calendar" />
+      </button>
+      {isOpen && <div id={`${id}-picker`} className="enrollment-year-picker" role="group" aria-label="Choose an enrollment year">
+        <div className="enrollment-year-navigation">
+          <button type="button" aria-label="Earlier years" aria-disabled={firstYear === earliestYear}
+            onClick={() => { if (firstYear > earliestYear) setPage(page + 1); }}>‹</button>
+          <span aria-live="polite">{firstYear}–{lastYear}</span>
+          <button type="button" aria-label="Later years" aria-disabled={page === 0}
+            onClick={() => { if (page > 0) setPage(page - 1); }}>›</button>
+        </div>
+        <div className="enrollment-year-options">
+          {YEAR_OPTIONS.slice(firstYear - earliestYear, lastYear - earliestYear + 1).map((year) => <button
+            type="button" key={year} aria-pressed={String(year) === value}
+            onClick={() => {
+              onChange(String(year));
+              input.current?.focus();
+              setPage(null);
+            }}>{year}</button>)}
+        </div>
+      </div>}
+    </div>
+  </div>;
+}
+
 function WorkspaceFields({ fields, data, section, form, setForm, fixedRequest = false, originalRecord }) {
   const scopedBoardEntry = section === 'board-exams' && Array.isArray(data.lookups?.program_campuses);
 
@@ -224,6 +294,7 @@ function WorkspaceFields({ fields, data, section, form, setForm, fixedRequest = 
     const fieldRequired = required || (name === 'attempt_count' && form.first_time === 'false')
       || (name === 'percentile' && (!scopedBoardEntry || form.result === 'passed'));
     const value = form[name] ?? '';
+    if (type === 'year') return <EnrollmentYearField key={name} name={name} label={label} value={value} onChange={(year) => changeField(name, year)} />;
     const onChange = (event) => changeField(name, event.target.value);
     return <label key={name}>
       <span>{label}{fieldRequired && ' *'}</span>
@@ -290,7 +361,7 @@ function SubmissionReviewDialog({ record, data, isCollege, onClose, onSave }) {
     ['Program', record.program],
     ['Campus', record.campus],
     ['Board exam request', record.request_title],
-    ['Year', record.graduation_year],
+    ['Year graduated', record.graduation_year],
     ['Exam date', record.exam_date],
     ['Exam batch', displayValue(record.exam_batch, 'exam_batch')],
     ['First-time examinee', [true, 't', 1, '1', 'true'].includes(record.first_time) ? 'Yes' : 'No'],

@@ -162,7 +162,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 $rankingConditions = ["d.name IN ('College of Engineering and Technology', 'College of Teacher Education')", "p.board_exam=TRUE", "b.result IN ('passed','failed')", "b.review_status IN ('legacy', 'approved')"];
                 $rankingParams = [];
                 if ($selectedYear !== null) {
-                    $rankingConditions[] = '(b.graduation_year = ? OR EXTRACT(YEAR FROM b.exam_date) = ?)';
+                    $rankingConditions[] = '(' . BOARD_EXAM_REPORTING_YEAR_SQL . ' = ? OR EXTRACT(YEAR FROM b.exam_date) = ?)';
                     array_push($rankingParams, $selectedYear, $selectedYear);
                 }
                 if ($isDepartmentAccount) {
@@ -170,12 +170,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                     $rankingParams[] = $departmentName;
                 }
                 $rankingWhere = ' WHERE ' . implode(' AND ', $rankingConditions);
+                $rankingFrom = ' FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id JOIN kpi_requests r ON r.id=b.request_id';
                 $departmentRankings = $pdo->prepare(
-                    "SELECT d.id,d.name AS label,COUNT(*) FILTER (WHERE b.result='passed')::int AS passers,COUNT(*)::int AS total_examinees,COUNT(*) FILTER (WHERE b.result='failed')::int AS failures,ROUND(100.0*COUNT(*) FILTER (WHERE b.result='passed')/NULLIF(COUNT(*),0),2) AS pass_rate,COUNT(DISTINCT p.id)::int AS program_count FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id{$rankingWhere} GROUP BY d.id,d.name ORDER BY passers DESC,pass_rate DESC NULLS LAST,d.name"
+                    "SELECT d.id,d.name AS label,COUNT(*) FILTER (WHERE b.result='passed')::int AS passers,COUNT(*)::int AS total_examinees,COUNT(*) FILTER (WHERE b.result='failed')::int AS failures,ROUND(100.0*COUNT(*) FILTER (WHERE b.result='passed')/NULLIF(COUNT(*),0),2) AS pass_rate,COUNT(DISTINCT p.id)::int AS program_count{$rankingFrom}{$rankingWhere} GROUP BY d.id,d.name ORDER BY passers DESC,pass_rate DESC NULLS LAST,d.name"
                 );
                 $departmentRankings->execute($rankingParams);
                 $programRankings = $pdo->prepare(
-                    "SELECT p.id,p.name AS label,d.name AS department,COUNT(*) FILTER (WHERE b.result='passed')::int AS passers,COUNT(*)::int AS total_examinees,COUNT(*) FILTER (WHERE b.result='failed')::int AS failures,ROUND(100.0*COUNT(*) FILTER (WHERE b.result='passed')/NULLIF(COUNT(*),0),2) AS pass_rate FROM board_exam_records b JOIN programs p ON p.id=b.program_id JOIN departments d ON d.id=p.department_id{$rankingWhere} GROUP BY p.id,p.name,d.name ORDER BY passers DESC,pass_rate DESC NULLS LAST,p.name"
+                    "SELECT p.id,p.name AS label,d.name AS department,COUNT(*) FILTER (WHERE b.result='passed')::int AS passers,COUNT(*)::int AS total_examinees,COUNT(*) FILTER (WHERE b.result='failed')::int AS failures,ROUND(100.0*COUNT(*) FILTER (WHERE b.result='passed')/NULLIF(COUNT(*),0),2) AS pass_rate{$rankingFrom}{$rankingWhere} GROUP BY p.id,p.name,d.name ORDER BY passers DESC,pass_rate DESC NULLS LAST,p.name"
                 );
                 $programRankings->execute($rankingParams);
                 $rankings = ['departments' => $departmentRankings->fetchAll(), 'programs' => $programRankings->fetchAll()];
@@ -313,7 +314,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 }
                 $demoData = getenv('APP_DEMO_DATA') === '1';
                 $outcomeScope = board_exam_outcome_scope();
-                $yearCondition = $selectedYear === null ? '' : 'AND b.graduation_year = ?';
+                $yearCondition = $selectedYear === null ? '' : 'AND ' . BOARD_EXAM_REPORTING_YEAR_SQL . ' = ?';
                 $departmentCondition = $isDepartmentAccount ? 'AND d.name = ?' : '';
                 $report = $pdo->prepare(
                     "WITH outcomes AS (

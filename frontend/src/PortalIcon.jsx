@@ -5,6 +5,7 @@ const paths = {
   accreditation: 'm12 2 8 3v6c0 5-3.5 8-8 11-4.5-3-8-6-8-11V5l8-3Z m-3 10 2 2 4-4',
   scorecards: 'M3 12h5l3-7 3 14 3-7h4',
   assignments: 'M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h4',
+  calendar: 'M4 5h16v15H4z M4 10h16 M8 3v4 M16 3v4 M8 14h2 M14 14h2 M8 17h2',
   'my-account': 'M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20Z M15 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z M5.5 19a7 7 0 0 1 13 0',
   'student-requests': 'M11 21H5V3h14v10 M8 7h8 M8 11h8 M8 15h3 M17 16v6 M14 19h6',
   'ai-support': 'M12 2c0 6-4 10-10 10 6 0 10 4 10 10 0-6 4-10 10-10-6 0-10-4-10-10Z',
