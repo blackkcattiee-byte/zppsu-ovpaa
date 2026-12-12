@@ -28,6 +28,7 @@ $departmentFilterId = isset($_GET['department_id']) && ctype_digit((string) $_GE
 $programFilterId = isset($_GET['program_id']) && ctype_digit((string) $_GET['program_id']) ? (int) $_GET['program_id'] : 0;
 $recordId = isset($_GET['record_id']) && ctype_digit((string) $_GET['record_id']) ? (int) $_GET['record_id'] : 0;
 $attachmentId = isset($_GET['attachment_id']) && ctype_digit((string) $_GET['attachment_id']) ? (int) $_GET['attachment_id'] : 0;
+$facultyPhotoId = isset($_GET['photo_id']) && ctype_digit((string) $_GET['photo_id']) ? (int) $_GET['photo_id'] : 0;
 $isDepartmentAccount = in_array(($user['role'] ?? ''), ['cet_dean', 'cet_chair', 'cte_dean', 'cte_chair'], true);
 $isIqaAccount = ($user['role'] ?? '') === 'iqa';
 $iqaSections = ['dashboard', 'faculty', 'accreditation', 'reports'];
@@ -74,6 +75,23 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && $section === 'board-exams' &
     header("Content-Disposition: attachment; filename*=UTF-8''" . rawurlencode($attachment['file_name']));
     header('X-Content-Type-Options: nosniff');
     echo $bytes;
+    exit;
+}
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && $section === 'faculty' && $facultyPhotoId > 0) {
+    $photoQuery = $pdo->prepare("SELECT encode(photo_data, 'base64') AS photo_base64, photo_mime FROM faculty WHERE id=? AND photo_data IS NOT NULL");
+    $photoQuery->execute([$facultyPhotoId]);
+    $photo = $photoQuery->fetch();
+    $photoBytes = $photo ? base64_decode((string) $photo['photo_base64'], true) : false;
+    if (!$photo || $photoBytes === false) {
+        http_response_code(404);
+        echo json_encode(['error' => 'Faculty photo was not found.']);
+        exit;
+    }
+    header('Content-Type: ' . $photo['photo_mime']);
+    header('Cache-Control: private, max-age=300');
+    header('X-Content-Type-Options: nosniff');
+    echo $photoBytes;
     exit;
 }
 
@@ -410,6 +428,23 @@ try {
     $responseCode = 201;
     switch ($section) {
         case 'faculty':
+            if (($input['action'] ?? '') === 'upload-photo') {
+                $responseCode = 200;
+                $facultyId = filter_var($input['record_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                if (!$facultyId) throw new InvalidArgumentException('Choose a faculty record for this photo.');
+                [$encodedPhoto, $photoBytes, $photoMime, $photoName] = board_exam_decode_upload(
+                    $input['file_base64'] ?? null,
+                    is_string($input['file_name'] ?? null) ? $input['file_name'] : 'faculty-photo',
+                    ['image/jpeg', 'image/png', 'image/webp'],
+                    'photo'
+                );
+                $photoUpdate = $pdo->prepare("UPDATE faculty SET photo_data=decode(?, 'base64'), photo_mime=?, photo_name=? WHERE id=? RETURNING id");
+                $photoUpdate->execute([$encodedPhoto, $photoMime, $photoName, $facultyId]);
+                $id = (int) $photoUpdate->fetchColumn();
+                if (!$id) throw new InvalidArgumentException('Faculty record was not found.');
+                write_audit($pdo, $user, 'uploaded', 'faculty_photo', $id, ['file_name' => $photoName, 'mime_type' => $photoMime, 'size_bytes' => strlen($photoBytes)]);
+                break;
+            }
             $name = trim((string) ($input['full_name'] ?? ''));
             $departmentId = (int) ($input['department_id'] ?? 0);
             $appointment = (string) ($input['appointment_type'] ?? '');

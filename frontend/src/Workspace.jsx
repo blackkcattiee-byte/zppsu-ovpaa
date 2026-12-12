@@ -568,6 +568,75 @@ function fileAsBase64(file) {
   });
 }
 
+function FacultyProfileDialog({ faculty, isIqa, onClose, onEdit, onPhotoUploaded }) {
+  const dialog = useRef(null);
+  const [savingPhoto, setSavingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+  const [photoVersion, setPhotoVersion] = useState(0);
+  const photoUrl = `${WORKSPACE_API}?section=faculty&photo_id=${encodeURIComponent(faculty.id)}&v=${photoVersion}`;
+  const [hasPhoto, setHasPhoto] = useState(true);
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (element && !element.open) element.showModal();
+    return () => { if (element?.open) element.close(); };
+  }, [faculty.id]);
+
+  async function uploadPhoto(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setPhotoError('');
+    if (file.size > 5 * 1024 * 1024) {
+      setPhotoError('Choose a photo that is 5 MB or smaller.');
+      return;
+    }
+    setSavingPhoto(true);
+    try {
+      const response = await fetch(`${WORKSPACE_API}?section=faculty`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'upload-photo', record_id: faculty.id, file_name: file.name, file_base64: await fileAsBase64(file) }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not upload the faculty photo.');
+      setHasPhoto(true);
+      setPhotoVersion((version) => version + 1);
+      onPhotoUploaded();
+    } catch (reason) {
+      setPhotoError(reason.message || 'Could not read the selected photo.');
+    } finally {
+      setSavingPhoto(false);
+    }
+  }
+
+  return <dialog ref={dialog} className="submission-dialog faculty-profile-dialog" aria-labelledby="faculty-profile-title" onCancel={(event) => { event.preventDefault(); if (!savingPhoto) onClose(); }} onClick={(event) => { if (event.target === dialog.current && !savingPhoto) onClose(); }}>
+    <div className="submission-dialog-header faculty-profile-dialog-heading">
+      <div><span className="panel-kicker">FACULTY PROFILE</span><h2 id="faculty-profile-title">{faculty.full_name}</h2><span className="faculty-entry-status">{faculty.appointment_type === 'regular' ? 'Regular' : 'Visiting Lecturer (VL)'}</span></div>
+      <div className="faculty-profile-actions">{isIqa && <button type="button" className="outline-button" onClick={() => onEdit(faculty)}>Edit record</button>}<button type="button" className="outline-button" disabled={savingPhoto} onClick={onClose}>Close</button></div>
+    </div>
+    <section className="faculty-profile-hero">
+      {hasPhoto ? <img className="faculty-profile-photo" src={photoUrl} alt={`${faculty.full_name}`} onError={() => setHasPhoto(false)} /> : <div className="faculty-profile-photo faculty-profile-photo-placeholder" aria-label="No faculty photo">{String(faculty.full_name || 'F').trim().charAt(0).toUpperCase()}</div>}
+      <div className="faculty-profile-summary"><h3>{faculty.full_name}</h3><p>{faculty.academic_rank || 'Rank not recorded'}{faculty.department ? ` · ${faculty.department}` : ''}</p><p>{faculty.program || 'Program not recorded'}</p>
+        {isIqa && <div className="faculty-photo-control"><label className="student-file-picker"><span>{savingPhoto ? 'Uploading…' : hasPhoto ? 'Replace photo' : 'Add faculty photo'}<input type="file" accept="image/jpeg,image/png,image/webp" disabled={savingPhoto} onChange={uploadPhoto} /></span></label><small>JPG, PNG, or WebP · up to 5 MB</small>{photoError && <p className="dashboard-error" role="alert">{photoError}</p>}</div>}
+      </div>
+    </section>
+    <dl className="faculty-profile-details">
+      <div><dt>University number</dt><dd>{displayValue(faculty.employee_no)}</dd></div>
+      <div><dt>Employment status</dt><dd>{faculty.appointment_type === 'regular' ? 'Regular' : 'Visiting Lecturer (VL)'}</dd></div>
+      <div><dt>Department</dt><dd>{displayValue(faculty.department)}</dd></div>
+      <div><dt>Program</dt><dd>{displayValue(faculty.program)}</dd></div>
+      <div><dt>Campus</dt><dd>{displayValue(faculty.campus)}</dd></div>
+      <div><dt>Rank</dt><dd>{displayValue(faculty.academic_rank)}</dd></div>
+      <div><dt>Highest educational attainment</dt><dd>{highestEducationSummary(faculty.highest_education_detail) || attainmentLabels(faculty.attainment_levels).join(' · ') || 'Not recorded'}</dd></div>
+      <div><dt>Graduate studies in progress</dt><dd>{facultyStudyLevels.filter(([key]) => Number(faculty[key]) === 1).map(([, label]) => label).join(' · ') || 'None recorded'}</dd></div>
+      <div className="faculty-profile-detail-wide"><dt>Qualifications</dt><dd>{displayValue(faculty.qualification_details || faculty.qualifications)}</dd></div>
+      <div><dt>Date of application</dt><dd>{displayValue(faculty.application_date)}</dd></div>
+    </dl>
+  </dialog>;
+}
+
 function StudentOutcomeDialog({ record, isCollege, canUpload, onClose, onSaved }) {
   const dialog = useRef(null);
   const [details, setDetails] = useState(record);
@@ -1039,7 +1108,6 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
     if (editingFaculty) setForm({});
     setEditingFaculty(false);
     setSelectedFaculty(faculty);
-    requestAnimationFrame(() => document.getElementById('faculty-profile')?.focus());
   }
   const ownDepartmentName = collegeCode === 'CTE' ? 'College of Teacher Education' : 'College of Engineering and Technology';
   const boardDepartments = (data.lookups?.departments || []).filter((department) => BOARD_EXAM_DEPARTMENTS.includes(department.name) && (!isCollege || department.name === ownDepartmentName));
@@ -1133,12 +1201,10 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
           >{shownFaculty >= filteredFaculty.length ? 'Show less' : `See more (${filteredFaculty.length - shownFaculty} remaining)`}</button>
         </div>}
         <div className="scorecard-table-wrap"><table id="faculty-directory-table" className="scorecard-table faculty-directory-table"><thead><tr><th>FACULTY MEMBER</th><th>DEPARTMENT</th><th>PROGRAM</th><th>CAMPUS</th><th>STATUS</th><th>RANK</th><th>EDUCATION</th></tr></thead><tbody>{filteredFaculty.slice(0, shownFaculty).map((faculty) => <tr key={faculty.id} className={selectedFaculty?.id === faculty.id ? 'selected' : ''} tabIndex={0} aria-label={`View ${faculty.full_name}'s faculty profile`} onClick={() => { openFacultyProfile(faculty); }} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openFacultyProfile(faculty); } }}>
-          <td data-label="Faculty member"><strong>{faculty.full_name}</strong></td><td data-label="Department">{displayValue(faculty.department)}</td><td data-label="Program">{displayValue(faculty.program)}</td><td data-label="Campus">{displayValue(faculty.campus)}</td><td data-label="Status"><span className="faculty-entry-status">{faculty.appointment_type === 'regular' ? 'Regular' : 'VL'}</span></td><td data-label="Rank">{displayValue(faculty.academic_rank)}</td><td data-label="Education">{attainmentLabels(faculty.attainment_levels).join(' · ') || '—'}</td>
+          <td data-label="Faculty member"><button type="button" className="faculty-name-trigger" onClick={(event) => { event.stopPropagation(); openFacultyProfile(faculty); }} aria-haspopup="dialog">{faculty.full_name}</button></td><td data-label="Department">{displayValue(faculty.department)}</td><td data-label="Program">{displayValue(faculty.program)}</td><td data-label="Campus">{displayValue(faculty.campus)}</td><td data-label="Status"><span className="faculty-entry-status">{faculty.appointment_type === 'regular' ? 'Regular' : 'VL'}</span></td><td data-label="Rank">{displayValue(faculty.academic_rank)}</td><td data-label="Education">{attainmentLabels(faculty.attainment_levels).join(' · ') || '—'}</td>
         </tr>)}</tbody></table></div>
       </div>}
-      {!loading && !loadError && selectedFaculty && filteredFaculty.some((record) => record.id === selectedFaculty.id) && <article id="faculty-profile" className="faculty-detail" tabIndex={-1}><div className="faculty-detail-heading"><div><span className="panel-kicker">FACULTY PROFILE</span><h3>{selectedFaculty.full_name}</h3></div>{isIqa && <button type="button" className="outline-button" onClick={() => startEdit(selectedFaculty)}>Edit record</button>}</div><dl>
-        <div><dt>Name</dt><dd>{selectedFaculty.full_name}</dd></div><div><dt>University number</dt><dd>{displayValue(selectedFaculty.employee_no)}</dd></div><div><dt>Employment status</dt><dd>{selectedFaculty.appointment_type === 'regular' ? 'Regular' : 'Visiting Lecturer (VL)'}</dd></div><div><dt>Department</dt><dd>{displayValue(selectedFaculty.department)}</dd></div><div><dt>Program</dt><dd>{displayValue(selectedFaculty.program)}</dd></div><div><dt>Rank</dt><dd>{displayValue(selectedFaculty.academic_rank)}</dd></div><div><dt>Highest educational attainment</dt><dd>{highestEducationSummary(selectedFaculty.highest_education_detail) || attainmentLabels(selectedFaculty.attainment_levels).join(' · ') || 'Not recorded'}</dd></div><div><dt>Graduate studies in progress</dt><dd>{facultyStudyLevels.filter(([key]) => Number(selectedFaculty[key]) === 1).map(([, label]) => label).join(' · ') || 'None recorded'}</dd></div><div><dt>Qualifications</dt><dd>{displayValue(selectedFaculty.qualification_details || selectedFaculty.qualifications)}</dd></div><div><dt>Date of application</dt><dd>{displayValue(selectedFaculty.application_date)}</dd></div>
-      </dl></article>}
+      {!loading && !loadError && !editingFaculty && selectedFaculty && filteredFaculty.some((record) => record.id === selectedFaculty.id) && <FacultyProfileDialog key={selectedFaculty.id} faculty={selectedFaculty} isIqa={isIqa} onClose={() => setSelectedFaculty(null)} onEdit={(faculty) => startEdit(faculty)} onPhotoUploaded={() => setRefresh((value) => value + 1)} />}
     </section> : section === 'assignments' ? (boardRequestId ? <BoardExamRequestDetail key={boardRequestId} requestId={boardRequestId} onBack={() => {
       setBoardRequestId(null);
       setRefresh((value) => value + 1);

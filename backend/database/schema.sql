@@ -76,6 +76,9 @@ CREATE TABLE IF NOT EXISTS faculty (
     studying_masters BOOLEAN NOT NULL DEFAULT FALSE,
     studying_doctorate BOOLEAN NOT NULL DEFAULT FALSE,
     studying_post_doctorate BOOLEAN NOT NULL DEFAULT FALSE,
+    photo_data BYTEA,
+    photo_mime VARCHAR(40),
+    photo_name VARCHAR(255),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
