@@ -1133,7 +1133,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
           >{shownFaculty >= filteredFaculty.length ? 'Show less' : `See more (${filteredFaculty.length - shownFaculty} remaining)`}</button>
         </div>}
         <div className="scorecard-table-wrap"><table id="faculty-directory-table" className="scorecard-table faculty-directory-table"><thead><tr><th>FACULTY MEMBER</th><th>DEPARTMENT</th><th>PROGRAM</th><th>CAMPUS</th><th>STATUS</th><th>RANK</th><th>EDUCATION</th></tr></thead><tbody>{filteredFaculty.slice(0, shownFaculty).map((faculty) => <tr key={faculty.id} className={selectedFaculty?.id === faculty.id ? 'selected' : ''} tabIndex={0} aria-label={`View ${faculty.full_name}'s faculty profile`} onClick={() => { openFacultyProfile(faculty); }} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openFacultyProfile(faculty); } }}>
-          <td><strong>{faculty.full_name}</strong></td><td>{displayValue(faculty.department)}</td><td>{displayValue(faculty.program)}</td><td>{displayValue(faculty.campus)}</td><td><span className="faculty-entry-status">{faculty.appointment_type === 'regular' ? 'Regular' : 'VL'}</span></td><td>{displayValue(faculty.academic_rank)}</td><td>{attainmentLabels(faculty.attainment_levels).join(' · ') || '—'}</td>
+          <td data-label="Faculty member"><strong>{faculty.full_name}</strong></td><td data-label="Department">{displayValue(faculty.department)}</td><td data-label="Program">{displayValue(faculty.program)}</td><td data-label="Campus">{displayValue(faculty.campus)}</td><td data-label="Status"><span className="faculty-entry-status">{faculty.appointment_type === 'regular' ? 'Regular' : 'VL'}</span></td><td data-label="Rank">{displayValue(faculty.academic_rank)}</td><td data-label="Education">{attainmentLabels(faculty.attainment_levels).join(' · ') || '—'}</td>
         </tr>)}</tbody></table></div>
       </div>}
       {!loading && !loadError && selectedFaculty && filteredFaculty.some((record) => record.id === selectedFaculty.id) && <article id="faculty-profile" className="faculty-detail" tabIndex={-1}><div className="faculty-detail-heading"><div><span className="panel-kicker">FACULTY PROFILE</span><h3>{selectedFaculty.full_name}</h3></div>{isIqa && <button type="button" className="outline-button" onClick={() => startEdit(selectedFaculty)}>Edit record</button>}</div><dl>
@@ -1181,9 +1181,9 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
             onClick={isBoardExam ? (event) => { studentTrigger.current = event.currentTarget; setSelectedStudent(item); } : undefined}
             onKeyDown={isBoardExam ? (event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); studentTrigger.current = event.currentTarget; setSelectedStudent(item); } } : undefined}>
             {isBoardReport && item.total_examinees == null ? <>
-              <td>{item.program}</td><td>{item.campus}</td>
-              <td colSpan={4}>No results reported</td>
-            </> : tableColumns.map(([key]) => key === 'review_status' ? <td key={key} className="submission-review-cell">
+              <td data-label="Program">{item.program}</td><td data-label="Campus">{item.campus}</td>
+              <td data-label="Results" colSpan={4}>No results reported</td>
+            </> : tableColumns.map(([key, label]) => key === 'review_status' ? <td key={key} data-label={label} className="submission-review-cell">
               <SubmissionStatus status={item.review_status} />
               {item.review_status !== 'legacy' && <button
                 type="button"
@@ -1191,7 +1191,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
                 aria-label={`${isVpaa && item.review_status === 'pending' ? 'Review' : 'View'} submission for ${item.student_name}`}
                 onClick={(event) => { event.stopPropagation(); submissionTrigger.current = event.currentTarget; setOpenSubmission(item); }}
               >{isVpaa && item.review_status === 'pending' ? 'Review' : 'View details'}</button>}
-            </td> : <td key={key}>{isBoardReport && key === 'passing_rate' && item.passing_rate == null ? 'No graded results' : displayValue(item[key], key)}</td>)}
+            </td> : <td key={key} data-label={label}>{isBoardReport && key === 'passing_rate' && item.passing_rate == null ? 'No graded results' : displayValue(item[key], key)}</td>)}
           </tr>)}</tbody>
         </table></div>}
       </section>

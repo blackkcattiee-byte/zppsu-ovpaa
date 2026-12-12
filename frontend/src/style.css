@@ -810,6 +810,78 @@ body { min-width: 0; }
 .student-request-footer .dashboard-error { margin: 0 0 10px; }
 .student-request-form .dashboard-error { margin: 8px 0 0; }
 
+/* On phones, turn wide record tables into labeled rows so long names and campus
+   values wrap instead of being hidden beyond the viewport edge. */
+@media (max-width: 600px) {
+  .workspace-table .scorecard-table-wrap,
+  .faculty-directory .scorecard-table-wrap { overflow: visible; }
+
+  .workspace-table .scorecard-table,
+  .faculty-directory .faculty-directory-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+    white-space: normal;
+  }
+
+  .workspace-table .scorecard-table thead,
+  .faculty-directory .faculty-directory-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    clip-path: inset(50%);
+  }
+
+  .workspace-table .scorecard-table tbody,
+  .faculty-directory .faculty-directory-table tbody { display: block; }
+
+  .workspace-table .scorecard-table tbody tr,
+  .faculty-directory .faculty-directory-table tbody tr {
+    display: block;
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--portal-line);
+  }
+
+  .workspace-table .scorecard-table tbody tr:last-child,
+  .faculty-directory .faculty-directory-table tbody tr:last-child { border-bottom: 0; }
+
+  .workspace-table .scorecard-table tbody td,
+  .faculty-directory .faculty-directory-table tbody td {
+    display: grid;
+    grid-template-columns: minmax(76px, .75fr) minmax(0, 1.25fr);
+    align-items: start;
+    gap: 8px;
+    min-width: 0;
+    padding: 7px 0;
+    border-top: 0;
+    color: #51484a;
+    font-size: .8125rem;
+    line-height: 1.45;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .workspace-table .scorecard-table tbody td::before,
+  .faculty-directory .faculty-directory-table tbody td::before {
+    content: attr(data-label);
+    color: var(--portal-muted);
+    font-size: .6875rem;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    overflow-wrap: normal;
+  }
+
+  .workspace-table .scorecard-table tbody td[colspan] { grid-column: 1 / -1; }
+  .workspace-table .scorecard-table tbody td[colspan]::before { content: attr(data-label); }
+  .faculty-directory .faculty-directory-table td:first-child strong { font-size: .8125rem; }
+}
+
 @media (max-width: 520px) {
   .student-request-row { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 16px; }
   .student-request-row-main { grid-column: 1 / -1; }
