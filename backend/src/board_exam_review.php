@@ -82,14 +82,46 @@ function delete_board_exam_submission(PDO $pdo, array $user, string $departmentN
     $record = lock_board_exam_submission($pdo, $departmentName, $input);
     $id = (int) $record['id'];
     $pdo->prepare('DELETE FROM board_exam_records WHERE id = ?')->execute([$id]);
-    write_audit($pdo, $user, 'deleted', 'board_exam_record', $id, [
+    $details = [
         'request_id' => (int) $record['request_id'],
-        'student_name' => $record['student_name'],
-        'result' => $record['result'],
         'review_status' => $record['review_status'],
         'review_version' => (int) $record['review_version'],
-    ]);
+    ];
+    if ($record['review_status'] !== 'draft') {
+        $details += ['student_name' => $record['student_name'], 'result' => $record['result']];
+    }
+    write_audit($pdo, $user, 'deleted', 'board_exam_record', $id, $details);
     return $id;
+}
+
+function submit_board_exam_students(PDO $pdo, array $user, string $departmentName, array $input): int
+{
+    $requestId = board_exam_positive_integer($input['request_id'] ?? null);
+    if (!$requestId) throw new InvalidArgumentException('Choose a board exam request.');
+
+    $request = $pdo->prepare('SELECT recipient.id FROM kpi_requests r'
+        . BOARD_EXAM_REQUEST_RECIPIENTS_SQL
+        . " WHERE r.id = ? AND r.status = 'open' AND recipient.name = ? AND "
+        . BOARD_EXAM_REQUEST_PROGRAM_SCOPE_SQL . ' FOR UPDATE OF r');
+    $request->execute([$requestId, $departmentName]);
+    $departmentId = $request->fetchColumn();
+    if (!$departmentId) throw new BoardExamReviewConflict('This request is no longer open for your college.');
+
+    $submit = $pdo->prepare(
+        "UPDATE board_exam_records b
+         SET review_status = 'pending', review_version = review_version + 1
+         FROM programs p
+         WHERE b.request_id = ? AND p.id = b.program_id AND p.department_id = ?
+           AND b.review_status = 'draft'"
+    );
+    $submit->execute([$requestId, $departmentId]);
+    $count = $submit->rowCount();
+    if ($count === 0) throw new BoardExamReviewConflict('There are no draft students to submit. Refresh the list.');
+
+    write_audit($pdo, $user, 'submitted', 'kpi_request', $requestId, [
+        'department' => $departmentName, 'student_count' => $count,
+    ]);
+    return $count;
 }
 
 // Existing submissions can retain a value that was valid under older entry rules.
@@ -183,7 +215,7 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
          FROM kpi_requests r
          JOIN programs p ON p.id = ? AND p.board_exam = TRUE
          JOIN departments d ON d.id = p.department_id
-         WHERE r.id = ?'
+         WHERE r.id = ?' . ($savedSubmission === null ? ' FOR UPDATE OF r' : '')
     );
     $requestCheck->execute([$programId, $requestId]);
     $request = $requestCheck->fetch();
@@ -214,22 +246,23 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
         $examDate, $batch === '' ? null : (int) $batch,
         $firstTime ? 'true' : 'false', $attemptCount, $score === null ? null : (float) $score, $outcome];
     if ($savedSubmission !== null) {
+        $status = $savedSubmission['review_status'] === 'draft' ? 'draft' : 'pending';
         $submission = $pdo->prepare(
             "UPDATE board_exam_records
              SET program_id = ?, campus_id = ?, student_number = ?, student_name = ?, student_email = ?, enrollment_year = ?, graduation_year = ?,
                  exam_date = NULLIF(?, '')::date, exam_batch = ?, first_time = ?, attempt_count = ?,
-                 percentile = ?, result = ?, review_status = 'pending', review_version = review_version + 1
+                 percentile = ?, result = ?, review_status = ?, review_version = review_version + 1
              WHERE id = ?
              RETURNING id, review_status, review_version"
         );
-        $submission->execute([...$values, (int) $savedSubmission['id']]);
+        $submission->execute([...$values, $status, (int) $savedSubmission['id']]);
     } else {
         $submission = $pdo->prepare(
             "WITH saved_outcome AS (
                 INSERT INTO board_exam_records (
                     program_id, campus_id, student_number, student_name, student_email, enrollment_year, graduation_year, exam_date,
                     exam_batch, first_time, attempt_count, percentile, result, request_id, entered_by, review_status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, '')::date, ?, ?, ?, ?, ?, ?, ?, 'pending')
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, '')::date, ?, ?, ?, ?, ?, ?, ?, 'draft')
                 RETURNING *
             ) "
             . board_exam_workspace_select(
@@ -249,9 +282,11 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
         'edit' => 'updated',
         default => 'created',
     };
-    write_audit($pdo, $user, $auditAction, 'board_exam_record', (int) $result['id'], [
-        'student_name' => $name, 'result' => $outcome, 'review_status' => 'pending', 'review_version' => (int) $result['review_version'],
-    ]);
+    $details = [
+        'request_id' => $requestId, 'review_status' => $result['review_status'], 'review_version' => (int) $result['review_version'],
+    ];
+    if ($result['review_status'] !== 'draft') $details += ['student_name' => $name, 'result' => $outcome];
+    write_audit($pdo, $user, $auditAction, 'board_exam_record', (int) $result['id'], $details);
     if ($savedSubmission === null) {
         return [
             'id' => $result['id'],

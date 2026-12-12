@@ -13,7 +13,9 @@ function decision_support_drafts(PDO $pdo, ?int $selectedYear): array
         OR EXISTS (SELECT 1 FROM faculty_qualifications q WHERE q.faculty_id = f.id AND {$qualificationYear} = {$selectedYear})
     )";
     $qualificationYearCondition = $selectedYear === null ? '' : "AND {$qualificationYear} <= {$selectedYear}";
-    $requestYearCondition = $selectedYear === null ? 'TRUE' : "academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
+    $requestYearCondition = $selectedYear === null ? 'TRUE' : "r.academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
+    $requestRecipients = BOARD_EXAM_REQUEST_RECIPIENTS_SQL;
+    $requestProgramScope = BOARD_EXAM_REQUEST_PROGRAM_SCOPE_SQL;
     $today = "(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date";
     $studentRequestYearCondition = $selectedYear === null ? ''
         : "WHERE r.created_at >= {$yearStart}::timestamp AT TIME ZONE 'Asia/Manila'
@@ -39,8 +41,8 @@ function decision_support_drafts(PDO $pdo, ?int $selectedYear): array
                 WHERE q.faculty_id = f.id {$qualificationYearCondition}
             )
         ), requests AS (
-            SELECT id, title, academic_year, due_date, status
-            FROM kpi_requests WHERE {$requestYearCondition}
+            SELECT r.id, r.title, r.academic_year, r.due_date, r.status, recipient.id AS department_id, recipient.name AS department
+            FROM kpi_requests r {$requestRecipients} WHERE {$requestProgramScope} AND {$requestYearCondition}
         ), open_requests AS (
             SELECT *, due_date < {$today} AS overdue FROM requests WHERE status = 'open'
         ), student_submissions AS (
@@ -80,11 +82,11 @@ function decision_support_drafts(PDO $pdo, ?int $selectedYear): array
             (SELECT COUNT(*) FROM open_requests) AS open_request_count,
             (SELECT COUNT(*) FROM open_requests WHERE overdue) AS overdue_request_count,
             (SELECT json_agg(preview) FROM (
-                SELECT id, title AS label,
-                    concat_ws(' · ', academic_year, CASE WHEN overdue THEN 'Overdue since ' || due_date::text
+                SELECT concat(id, ':', department_id) AS id, title AS label,
+                    concat_ws(' · ', department, academic_year, CASE WHEN overdue THEN 'Overdue since ' || due_date::text
                         ELSE COALESCE('Due ' || due_date::text, 'No due date') END) AS detail
                 FROM open_requests
-                ORDER BY due_date NULLS LAST, lower(title), id LIMIT 10
+                ORDER BY due_date NULLS LAST, lower(title), open_requests.id, department_id LIMIT 10
             ) preview) AS request_preview,
             (SELECT COUNT(*) FROM student_submissions) AS student_submission_count,
             (SELECT COUNT(*) FROM pending_submissions) AS pending_submission_count,

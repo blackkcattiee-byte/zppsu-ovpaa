@@ -56,6 +56,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && $section === 'board-exams' &
     if ($isDepartmentAccount) {
         $sql .= ' AND d.name=?';
         $params[] = $departmentName;
+    } else {
+        $sql .= " AND b.review_status <> 'draft'";
     }
     $file = $pdo->prepare($sql);
     $file->execute($params);
@@ -140,6 +142,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                     if ($isDepartmentAccount) {
                         $detailSql .= ' AND d.name=?';
                         $detailParams[] = $departmentName;
+                    } else {
+                        $detailSql .= " AND b.review_status <> 'draft'";
                     }
                     $detailStatement = $pdo->prepare($detailSql);
                     $detailStatement->execute($detailParams);
@@ -156,9 +160,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                     $selectedYear, $isDepartmentAccount ? $departmentName : null, $departmentFilterId, $programFilterId,
                     passingOnly: false, publishedOnly: false
                 );
-                $items = board_exam_workspace_records(
-                    $pdo, $scope . " AND (b.result = 'passed' OR b.review_status IN ('pending', 'returned'))", $params
-                );
+                $scope .= $isDepartmentAccount ? " AND (b.result = 'passed' OR b.review_status IN ('draft', 'pending', 'returned'))"
+                    : " AND b.review_status <> 'draft' AND (b.result = 'passed' OR b.review_status IN ('pending', 'returned'))";
+                $items = board_exam_workspace_records($pdo, $scope, $params);
                 $rankingConditions = ["d.name IN ('College of Engineering and Technology', 'College of Teacher Education')", "p.board_exam=TRUE", "b.result IN ('passed','failed')", "b.review_status IN ('legacy', 'approved')"];
                 $rankingParams = [];
                 if ($selectedYear !== null) {
@@ -181,18 +185,19 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 $programRankings->execute($rankingParams);
                 $rankings = ['departments' => $departmentRankings->fetchAll(), 'programs' => $programRankings->fetchAll()];
                 $requestConditions = [
-                    "status='open'",
-                    "(department_id IS NULL OR department_id IN (SELECT id FROM departments WHERE name IN ('College of Engineering and Technology', 'College of Teacher Education')))"
+                    "r.status='open'", BOARD_EXAM_REQUEST_PROGRAM_SCOPE_SQL,
                 ];
-                $requestConditions[] = "(program_id IS NULL OR program_id IN (SELECT p.id FROM programs p JOIN departments d ON d.id=p.department_id WHERE p.board_exam=TRUE AND d.name IN ('College of Engineering and Technology', 'College of Teacher Education')))";
-                if ($selectedYear !== null) $requestConditions[] = "academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
+                if ($selectedYear !== null) $requestConditions[] = "r.academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
                 if ($isDepartmentAccount) {
-                    $departmentIdQuery = $pdo->prepare('SELECT id FROM departments WHERE name=?');
-                    $departmentIdQuery->execute([$departmentName]);
-                    $requestConditions[] = '(department_id IS NULL OR department_id = ' . (int) $departmentIdQuery->fetchColumn() . ')';
-                } elseif ($departmentFilterId > 0) $requestConditions[] = '(department_id IS NULL OR department_id = ' . $departmentFilterId . ')';
-                if ($programFilterId > 0) $requestConditions[] = '(program_id IS NULL OR program_id = ' . $programFilterId . ')';
-                $requests = $pdo->query('SELECT id,title,academic_year,exam_name,department_id,program_id FROM kpi_requests WHERE ' . implode(' AND ', $requestConditions) . ' ORDER BY due_date NULLS LAST, created_at DESC')->fetchAll();
+                    $requestConditions[] = 'recipient.name = ' . $pdo->quote($departmentName);
+                } elseif ($departmentFilterId > 0) $requestConditions[] = 'recipient.id = ' . $departmentFilterId;
+                if ($programFilterId > 0) {
+                    $requestConditions[] = '(r.program_id IS NULL OR r.program_id = ' . $programFilterId . ')';
+                    $requestConditions[] = '(recipient.id = (SELECT department_id FROM programs WHERE id = ' . $programFilterId . '))';
+                }
+                $requests = $pdo->query('SELECT DISTINCT r.id,r.title,r.academic_year,r.exam_name,r.department_id,r.program_id,r.due_date,r.created_at
+                    FROM kpi_requests r' . BOARD_EXAM_REQUEST_RECIPIENTS_SQL . ' WHERE ' . implode(' AND ', $requestConditions)
+                    . ' ORDER BY r.due_date NULLS LAST, r.created_at DESC, r.id DESC')->fetchAll();
                 $programSql = "SELECT p.id,p.name,p.department_id,p.board_exam,d.name AS department FROM programs p JOIN departments d ON d.id=p.department_id WHERE p.board_exam=TRUE AND d.name IN ('College of Engineering and Technology', 'College of Teacher Education')";
                 if ($isDepartmentAccount) $programSql .= ' AND d.name = ' . $pdo->quote($departmentName);
                 elseif ($departmentFilterId > 0) $programSql .= ' AND d.id = ' . $departmentFilterId;
@@ -213,28 +218,19 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                         return ['error' => 'Choose a valid board exam request.'];
                     }
                 }
-                $conditions = [];
+                $conditions = [BOARD_EXAM_REQUEST_PROGRAM_SCOPE_SQL];
                 $params = [];
-                $submissionScope = '';
-                $department = "COALESCE(rd.name, pd.name, scope.departments, 'No eligible departments')";
-                $program = "COALESCE(rp.name, scope.programs, 'No eligible board exam programs')";
-                $programScope = "LEFT JOIN LATERAL (
-                    SELECT STRING_AGG(DISTINCT d.name, ' · ' ORDER BY d.name) AS departments,
-                           STRING_AGG(DISTINCT p.name, ' · ' ORDER BY p.name) AS programs
-                    FROM programs p
-                    JOIN departments d ON d.id = p.department_id
-                    WHERE p.board_exam = TRUE
-                      AND (d.id = r.department_id OR (r.department_id IS NULL AND d.name IN (
-                          'College of Engineering and Technology', 'College of Teacher Education'
-                      )))
-                ) scope ON r.program_id IS NULL";
                 if ($isDepartmentAccount) {
-                    $department = 'COALESCE(rd.name, pd.name)';
-                    $program = 'rp.name';
-                    $programScope = '';
-                    $submissionScope = ' AND d.name = ?';
-                    $conditions[] = '(r.department_id IS NULL OR rd.name = ?) AND (r.program_id IS NULL OR pd.name = ?)';
-                    array_push($params, $departmentName, $departmentName, $departmentName);
+                    $conditions[] = 'recipient.name = ?';
+                    $params[] = $departmentName;
+                }
+                if ($requestId !== null && isset($_GET['department_id'])) {
+                    if ($departmentFilterId === 0) {
+                        http_response_code(400);
+                        return ['error' => 'Choose a valid department.'];
+                    }
+                    $conditions[] = 'recipient.id = ?';
+                    $params[] = $departmentFilterId;
                 }
                 if ($selectedYear !== null) {
                     $conditions[] = 'r.academic_year ~ ?';
@@ -244,34 +240,49 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                     $conditions[] = 'r.id = ?';
                     $params[] = $requestId;
                 }
-                $where = $conditions ? 'WHERE ' . implode(' AND ', $conditions) : '';
+                $receivers = BOARD_EXAM_REQUEST_RECIPIENTS_SQL;
+                $recordVisibility = $isDepartmentAccount ? '' : "AND b.review_status <> 'draft'";
+                $where = implode(' AND ', $conditions);
                 $statement = $pdo->prepare("SELECT r.id, r.title, r.instructions, r.academic_year, r.exam_name, r.due_date, r.status,
-                        r.program_id,
-                        a.display_name AS created_by, {$department} AS department, {$program} AS program,
+                        r.program_id, recipient.id AS department_id, recipient.name AS department,
+                        a.display_name AS created_by,
+                        COALESCE(rp.name, scope.programs, 'All board exam programs') AS program,
                         submissions.records_entered,
                         CASE
-                            WHEN submissions.needs_review THEN 'current'
+                            WHEN submissions.has_returned THEN 'returned'
+                            WHEN submissions.has_pending THEN 'pending'
+                            WHEN submissions.has_draft THEN 'draft'
+                            WHEN submissions.has_approval THEN 'approved'
+                            WHEN submissions.records_entered > 0 THEN 'legacy'
+                            WHEN r.status = 'open' THEN 'awaiting_submission'
+                            ELSE 'closed'
+                        END AS submission_status,
+                        CASE
+                            WHEN submissions.has_returned OR submissions.has_pending OR submissions.has_draft THEN 'current'
                             WHEN submissions.has_approval THEN 'approved'
                             WHEN r.status = 'open' THEN 'current'
                             ELSE 'closed'
                         END AS request_group
                     FROM kpi_requests r
                     JOIN accounts a ON a.id = r.created_by
-                    LEFT JOIN departments rd ON rd.id = r.department_id
-                    LEFT JOIN programs rp ON rp.id = r.program_id
-                    LEFT JOIN departments pd ON pd.id = rp.department_id
-                    {$programScope}
+                    {$receivers}
+                    LEFT JOIN LATERAL (
+                        SELECT STRING_AGG(p.name, ' · ' ORDER BY p.name) AS programs
+                        FROM programs p
+                        WHERE p.board_exam = TRUE AND p.department_id = recipient.id
+                    ) scope ON r.program_id IS NULL
                     CROSS JOIN LATERAL (
                         SELECT COUNT(*)::int AS records_entered,
-                               BOOL_OR(b.review_status IN ('pending', 'returned')) AS needs_review,
+                               BOOL_OR(b.review_status = 'returned') AS has_returned,
+                               BOOL_OR(b.review_status = 'pending') AS has_pending,
+                               BOOL_OR(b.review_status = 'draft') AS has_draft,
                                BOOL_OR(b.review_status = 'approved') AS has_approval
                         FROM board_exam_records b
                         JOIN programs p ON p.id = b.program_id
-                        JOIN departments d ON d.id = p.department_id
-                        WHERE b.request_id = r.id{$submissionScope}
+                        WHERE b.request_id = r.id AND p.department_id = recipient.id {$recordVisibility}
                     ) submissions
-                    {$where}
-                    ORDER BY r.created_at DESC, r.id DESC");
+                    WHERE {$where}
+                    ORDER BY r.created_at DESC, r.id DESC, recipient.name");
                 $statement->execute($params);
                 if ($requestId !== null) {
                     $request = $statement->fetch();
@@ -279,11 +290,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                         http_response_code(404);
                         return ['error' => $isDepartmentAccount ? 'Board exam request not found for your college.' : 'Board exam request not found.'];
                     }
+                    if ($statement->fetch()) {
+                        http_response_code(400);
+                        return ['error' => 'Choose the department for this board exam request.'];
+                    }
                     [$scope, $recordParams] = board_exam_directory_scope(
-                        null, $isDepartmentAccount ? $departmentName : null,
-                        passingOnly: false, publishedOnly: false, requestId: $requestId
+                        null, $request['department'], passingOnly: false, publishedOnly: false, requestId: $requestId
                     );
-                    $students = board_exam_workspace_records($pdo, $scope, $recordParams);
+                    $students = board_exam_workspace_records($pdo, $scope . ' ' . $recordVisibility, $recordParams);
                     if (!$isDepartmentAccount) {
                         return ['request' => $request, 'students' => $students];
                     }
@@ -413,6 +427,7 @@ if ($section === 'assignments' && ($user['role'] ?? '') !== 'vpaa') {
 
 $input = json_input();
 $boardAction = $input['action'] ?? 'create';
+if ($boardAction === 'save-draft') $boardAction = 'create';
 $isBoardReview = in_array($boardAction, ['approve', 'return'], true);
 $canPerformBoardAction = $isBoardReview ? $user['role'] === 'vpaa' : $isDepartmentAccount;
 if ($section === 'board-exams' && !$canPerformBoardAction) {
@@ -541,6 +556,12 @@ try {
             write_audit($pdo,$user,$action,'faculty',$id,['full_name'=>$name]);
             break;
         case 'board-exams':
+            if ($boardAction === 'submit-list') {
+                $submittedCount = submit_board_exam_students($pdo, $user, $departmentName, $input);
+                $id = (int) $input['request_id'];
+                $responseCode = 200;
+                break;
+            }
             if ($boardAction === 'delete') {
                 $id = delete_board_exam_submission($pdo, $user, $departmentName, $input);
                 $responseCode = 200;
@@ -580,16 +601,35 @@ try {
             break;
         case 'assignments':
             $title=trim((string)($input['title']??'')); $year=trim((string)($input['academic_year']??'')); $exam=trim((string)($input['exam_name']??''));
-            $departmentId=(int)($input['department_id']??0); $programId=(int)($input['program_id']??0);
+            $departmentId = board_exam_positive_integer($input['department_id'] ?? null);
+            $programId = board_exam_positive_integer($input['program_id'] ?? null);
             if ($title===''||$year===''||$exam===''||!$departmentId||!$programId) throw new InvalidArgumentException('Department, program, year, request title, and board exam are required.');
             if (!ctype_digit($year) || (int)$year < 2000 || (int)$year > (int)date('Y')) throw new InvalidArgumentException('Choose a valid year.');
-            $scopeCheck=$pdo->prepare("SELECT 1 FROM programs p JOIN departments d ON d.id=p.department_id WHERE p.id=? AND p.department_id=? AND p.board_exam=TRUE AND d.name IN ('College of Engineering and Technology','College of Teacher Education')");
-            $scopeCheck->execute([$programId,$departmentId]);
-            if (!$scopeCheck->fetchColumn()) throw new InvalidArgumentException('Choose a board exam program under CET or CTE.');
+            $scopeCheck = $pdo->prepare("SELECT d.id FROM programs p JOIN departments d ON d.id=p.department_id
+                WHERE p.id=? AND p.board_exam=TRUE AND d.name IN ('College of Engineering and Technology','College of Teacher Education')");
+            $scopeCheck->execute([$programId]);
+            if ((int) $scopeCheck->fetchColumn() !== $departmentId) {
+                throw new InvalidArgumentException('Choose a board exam program under the selected department.');
+            }
+            $targets = [$departmentId => $programId];
+            if (($input['additional_program_id'] ?? '') !== '') {
+                $additionalProgram = board_exam_positive_integer($input['additional_program_id']);
+                $scopeCheck->execute([$additionalProgram]);
+                $additionalDepartment = (int) $scopeCheck->fetchColumn();
+                if (!$additionalDepartment || $additionalDepartment === $departmentId) {
+                    throw new InvalidArgumentException('Choose a board exam program under the other department.');
+                }
+                $targets[$additionalDepartment] = $additionalProgram;
+            }
             $stmt=$pdo->prepare('INSERT INTO kpi_requests (title,instructions,department_id,program_id,academic_year,exam_name,due_date,status,created_by) VALUES (?,?,?,?,?,?,NULLIF(?,\'\')::date,\'open\',?) RETURNING id');
-            $stmt->execute([$title,trim((string)($input['instructions']??''))?:null,$departmentId,$programId,$year,$exam,(string)($input['due_date']??''),(int)$user['id']]);
-            $id=(int)$stmt->fetchColumn();
-            write_audit($pdo,$user,'created','kpi_request',$id,['title'=>$title]);
+            $requestIds = [];
+            foreach ($targets as $targetDepartment => $targetProgram) {
+                $stmt->execute([$title,trim((string)($input['instructions']??''))?:null,$targetDepartment,$targetProgram,$year,$exam,(string)($input['due_date']??''),(int)$user['id']]);
+                $requestId = (int) $stmt->fetchColumn();
+                $requestIds[] = $requestId;
+                write_audit($pdo, $user, 'created', 'kpi_request', $requestId, ['title' => $title, 'department_id' => $targetDepartment]);
+            }
+            $id = $requestIds[0];
             break;
         case 'users':
             $name=trim((string)($input['display_name']??'')); $email=trim((string)($input['email']??'')); $password=(string)($input['password']??''); $role=(string)($input['role']??'');
@@ -608,6 +648,8 @@ try {
         $response['review_version'] = (int) $reviewResult['review_version'];
         if (isset($reviewResult['record'])) $response['record'] = $reviewResult['record'];
     }
+    if (isset($submittedCount)) $response['submitted_count'] = $submittedCount;
+    if (isset($requestIds)) $response['request_ids'] = $requestIds;
     $json = json_encode($response, JSON_THROW_ON_ERROR);
     $pdo->commit();
 

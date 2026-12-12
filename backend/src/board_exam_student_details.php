@@ -4,7 +4,7 @@ declare(strict_types=1);
 function board_exam_student_profile_lock(PDO $pdo, int $recordId, ?string $departmentName): array
 {
     $sql =
-        'SELECT b.first_time FROM board_exam_records b
+        'SELECT b.first_time, b.review_status FROM board_exam_records b
          JOIN programs p ON p.id=b.program_id
          JOIN departments d ON d.id=p.department_id
          WHERE b.id=? AND p.board_exam=TRUE
@@ -47,7 +47,7 @@ function board_exam_student_profile_update(PDO $pdo, array $user, int $recordId,
          WHERE id=?"
     );
     $update->execute([$email, $enrollmentYear, $attemptCount, $firstTime, $recordId]);
-    write_audit($pdo, $user, 'updated', 'board_exam_student_details', $recordId, [
+    write_audit($pdo, $user, 'updated', 'board_exam_student_details', $recordId, $current['review_status'] === 'draft' ? [] : [
         'student_email_updated' => $email !== '',
         'enrollment_year' => $enrollmentYear === '' ? null : (int) $enrollmentYear,
         'attempt_count' => $attemptCount === '' ? null : (int) $attemptCount,
@@ -74,7 +74,7 @@ function board_exam_decode_upload(mixed $encoded, string $fileName, array $allow
 
 function board_exam_student_photo_upload(PDO $pdo, array $user, int $recordId, ?string $departmentName, array $input): void
 {
-    board_exam_student_profile_lock($pdo, $recordId, $departmentName);
+    $current = board_exam_student_profile_lock($pdo, $recordId, $departmentName);
     [$encoded, $bytes, $mime, $fileName] = board_exam_decode_upload(
         $input['file_base64'] ?? null,
         is_string($input['file_name'] ?? null) ? $input['file_name'] : 'student-photo',
@@ -83,12 +83,13 @@ function board_exam_student_photo_upload(PDO $pdo, array $user, int $recordId, ?
     );
     $statement = $pdo->prepare("UPDATE board_exam_records SET student_photo_data=decode(?, 'base64'), student_photo_mime=?, student_photo_name=? WHERE id=?");
     $statement->execute([$encoded, $mime, $fileName, $recordId]);
-    write_audit($pdo, $user, 'uploaded', 'board_exam_student_photo', $recordId, ['file_name' => $fileName, 'mime_type' => $mime, 'size_bytes' => strlen($bytes)]);
+    write_audit($pdo, $user, 'uploaded', 'board_exam_student_photo', $recordId, $current['review_status'] === 'draft'
+        ? [] : ['file_name' => $fileName, 'mime_type' => $mime, 'size_bytes' => strlen($bytes)]);
 }
 
 function board_exam_student_evidence_add(PDO $pdo, array $user, int $recordId, ?string $departmentName, array $input): int
 {
-    board_exam_student_profile_lock($pdo, $recordId, $departmentName);
+    $current = board_exam_student_profile_lock($pdo, $recordId, $departmentName);
     $title = is_string($input['title'] ?? null) ? trim($input['title']) : '';
     if ($title === '' || mb_strlen($title) > 180) throw new InvalidArgumentException('Enter an evidence title of 180 characters or fewer.');
     $url = is_string($input['source_url'] ?? null) ? trim($input['source_url']) : '';
@@ -116,7 +117,7 @@ function board_exam_student_evidence_add(PDO $pdo, array $user, int $recordId, ?
         $statement->execute([$recordId, $title, $fileName, $mime, $encoded, (int) $user['id']]);
     }
     $evidenceId = (int) $statement->fetchColumn();
-    write_audit($pdo, $user, 'uploaded', 'board_exam_evidence', $evidenceId, [
+    write_audit($pdo, $user, 'uploaded', 'board_exam_evidence', $evidenceId, $current['review_status'] === 'draft' ? [] : [
         'record_id' => $recordId,
         'title' => $title,
         'source_url' => $url !== '' ? $url : null,

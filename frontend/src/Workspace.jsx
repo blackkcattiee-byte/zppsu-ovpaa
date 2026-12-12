@@ -11,6 +11,7 @@ const BOARD_EXAM_DEPARTMENTS = ['College of Engineering and Technology', 'Colleg
 export const LIST_PREVIEW_LIMIT = 5;
 const BOARD_EXAM_BATCHES = [['1', '1st Batch'], ['2', '2nd Batch']];
 const REVIEW_STATUSES = {
+  draft: 'Draft',
   pending: 'Pending review',
   approved: 'Approved',
   returned: 'Returned for correction',
@@ -43,9 +44,9 @@ const MODULES = {
     columns: [['program','Program'],['campus','Campus'],['accreditation_level','Level'],['status','Status'],['accrediting_body','Accrediting body'],['valid_until','Valid until']],
   },
   assignments: {
-    title: 'Board Exam Requests', description: 'Request board exam records from CET or CTE by department, program, and year.',
+    title: 'Board Exam Requests', description: 'Request board exam records from CET, CTE, or both by program and year.',
     fields: [['department_id','Department','select',true,'boardDepartments'],['program_id','Program','select',true,'boardPrograms'],['academic_year','Year','select',true,'years'],['title','Request title','text',true],['exam_name','Board exam','text',true],['due_date','Due date','date'],['instructions','Instructions','textarea']],
-    columns: [['title','Request'],['department','Department'],['program','Program'],['exam_name','Board exam'],['academic_year','Year'],['due_date','Due date'],['status','Request status'],['records_entered','Records entered'],['instructions','Instructions']],
+    columns: [['title','Request'],['department','Department'],['program','Program'],['exam_name','Board exam'],['academic_year','Year'],['due_date','Due date'],['submission_status','Submission status'],['records_entered','Records entered'],['instructions','Instructions']],
   },
   users: {
     title: 'User Management', description: 'Create accounts for VPAA, IQA, and college dean and chair roles.',
@@ -109,11 +110,12 @@ function displayValue(value, key) {
   return String(value);
 }
 
-function BoardExamRequestTable({ title, items, emptyMessage, loading, loadError, year, onOpen, children }) {
+function BoardExamRequestTable({ title, items, emptyMessage, loading, loadError, year, isCollege, onOpen, children }) {
   const [expanded, setExpanded] = useState(false);
   useEffect(() => { setExpanded(false); }, [year]);
   const visibleItems = expanded ? items : items.slice(0, LIST_PREVIEW_LIMIT);
-  const columns = MODULES.assignments.columns;
+  const columns = MODULES.assignments.columns.map(([key, label]) =>
+    [key, key === 'records_entered' && !isCollege ? 'Records submitted' : label]);
 
   return <section className="managed-scorecards workspace-table" aria-label={title}>
     <div className="managed-heading">
@@ -132,29 +134,30 @@ function BoardExamRequestTable({ title, items, emptyMessage, loading, loadError,
       : <div className="scorecard-table-wrap" role="region" aria-label={`${title} table`} tabIndex={0}>
         <table className="scorecard-table">
           <thead><tr>{columns.map(([key, label]) => <th key={key} scope="col">{label.toUpperCase()}</th>)}</tr></thead>
-          <tbody>{visibleItems.map((item) => <tr key={item.id}
+          <tbody>{visibleItems.map((item) => <tr key={`${item.id}:${item.department_id}`}
             className={onOpen ? 'board-student-row' : undefined}
-            onClick={onOpen ? (event) => onOpen(item.id, event.currentTarget.querySelector('button')) : undefined}>
+            onClick={onOpen ? (event) => onOpen(item, event.currentTarget.querySelector('button')) : undefined}>
             {columns.map(([key]) => <td key={key}>{onOpen && key === 'title'
               ? <button type="button" className="panel-link board-request-link">{item.title}</button>
-              : key === 'status' ? (item.status === 'open' ? 'Open' : 'Closed') : displayValue(item[key], key)}</td>)}
+              : key === 'submission_status' ? ({ awaiting_submission: 'Awaiting submission', closed: 'Closed', ...REVIEW_STATUSES })[item.submission_status]
+                : displayValue(item[key], key)}</td>)}
           </tr>)}</tbody>
         </table>
       </div>}
   </section>;
 }
 
-function BoardExamRequestTables({ items, year, onYearChange, loading, loadError, onOpen }) {
+function BoardExamRequestTables({ items, year, onYearChange, loading, loadError, onOpen, isCollege }) {
   const current = items.filter((item) => item.request_group === 'current');
   const approved = items.filter((item) => item.request_group === 'approved');
   const closed = items.filter((item) => item.request_group === 'closed');
 
   return <>
-    <BoardExamRequestTable title="Current VPAA requests" items={current} emptyMessage="No current VPAA requests for the selected year." loading={loading} loadError={loadError} year={year} onOpen={onOpen}>
+    <BoardExamRequestTable title="Current VPAA requests" items={current} emptyMessage="No current VPAA requests for the selected year." loading={loading} loadError={loadError} year={year} onOpen={onOpen} isCollege={isCollege}>
       <YearSelect selectedYear={year} onChange={onYearChange} />
     </BoardExamRequestTable>
-    <BoardExamRequestTable title="Approved requests" items={approved} emptyMessage="No approved requests for the selected year." loading={loading} loadError={loadError} year={year} onOpen={onOpen} />
-    {!loading && !loadError && closed.length > 0 && <BoardExamRequestTable title="Closed request history" items={closed} year={year} onOpen={onOpen} />}
+    <BoardExamRequestTable title="Approved requests" items={approved} emptyMessage="No approved requests for the selected year." loading={loading} loadError={loadError} year={year} onOpen={onOpen} isCollege={isCollege} />
+    {!loading && !loadError && closed.length > 0 && <BoardExamRequestTable title="Closed request history" items={closed} year={year} onOpen={onOpen} isCollege={isCollege} />}
   </>;
 }
 
@@ -289,7 +292,9 @@ function WorkspaceFields({ fields, data, section, form, setForm, fixedRequest = 
     } else if (section === 'board-exams' && name === 'program_id') {
       setForm({ ...form, program_id: value, campus_id: '' });
     } else if ((section === 'faculty' || section === 'assignments') && name === 'department_id') {
-      setForm({ ...form, department_id: value, program_id: '' });
+      const next = { ...form, department_id: value, program_id: '' };
+      if (section === 'assignments') next.additional_program_id = '';
+      setForm(next);
     } else {
       setForm({ ...form, [name]: value });
     }
@@ -464,7 +469,9 @@ function SubmissionReviewDialog({ record, data, isCollege, initialAction, onClos
         <WorkspaceFields fields={MODULES['board-exams'].fields} data={requestData} section="board-exams" form={form} setForm={setForm} fixedRequest originalRecord={record} />
       </fieldset>
       <div className="submission-actions">
-        <button type="submit" className="submit-button" disabled={saving}>{saving ? 'Saving…' : editAction === 'edit' ? 'Save and send for review' : 'Resubmit for review'}</button>
+        <button type="submit" className="submit-button" disabled={saving}>{saving ? 'Saving…'
+          : record.review_status === 'draft' ? 'Save draft'
+            : editAction === 'edit' ? 'Save and send for review' : 'Resubmit for review'}</button>
         <button type="button" className="outline-button" disabled={saving} onClick={initialAction === 'edit' ? onClose : () => { setCorrecting(false); setError(''); }}>{initialAction === 'edit' ? 'Cancel' : 'Back to details'}</button>
       </div>
     </form> : <div className="submission-actions">
@@ -493,8 +500,9 @@ async function saveBoardExamOutcome(fields) {
   return result;
 }
 
-async function loadBoardExamRequest(requestId, signal) {
-  const response = await fetch(`${WORKSPACE_API}?section=assignments&request_id=${encodeURIComponent(requestId)}`, {
+async function loadBoardExamRequest(requestId, departmentId, signal) {
+  const params = new URLSearchParams({ section: 'assignments', request_id: requestId, department_id: departmentId });
+  const response = await fetch(`${WORKSPACE_API}?${params}`, {
     credentials: 'include',
     signal,
   });
@@ -542,7 +550,7 @@ function BoardRequestStudentActions({ student, disabled, onChoose }) {
   </td>;
 }
 
-function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
+function BoardExamRequestDetail({ requestId, departmentId, isCollege, onBack }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -561,6 +569,7 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
   const refreshButton = useRef(null);
   const request = data?.request;
   const students = data?.students || [];
+  const draftCount = students.filter((student) => student.review_status === 'draft').length;
   const columns = isCollege ? requestStudentColumns.filter(([key]) => key !== 'department') : requestStudentColumns;
   const requestYear = String(request?.academic_year || '').match(/\b\d{4}\b/)?.[0] || '';
   const form = {
@@ -583,7 +592,7 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    loadBoardExamRequest(requestId, controller.signal).then((result) => {
+    loadBoardExamRequest(requestId, departmentId, controller.signal).then((result) => {
       if (!controller.signal.aborted) setData(result);
     }).catch((reason) => {
       if (!controller.signal.aborted) setLoadError(reason.message || 'Could not open this board exam request.');
@@ -591,7 +600,7 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [requestId, revision]);
+  }, [requestId, departmentId, revision]);
 
   function reload() {
     setLoading(true);
@@ -608,7 +617,7 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
     setError('');
     setMessage('');
     try {
-      const result = await saveBoardExamOutcome({ ...fields, action: 'create' });
+      const result = await saveBoardExamOutcome({ ...fields, action: 'save-draft' });
       if (!result.id) throw new Error('Could not confirm the save. Check the student list before trying again.');
       setAddedStudentId(String(result.id));
       const record = result.record;
@@ -617,13 +626,12 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
           ...current,
           students: [record, ...current.students.filter((student) => String(student.id) !== String(record.id))],
         }));
-        setMessage('Student added to the list below and sent to VPAA for review.');
       } else {
-        setMessage('Student saved and sent to VPAA for review.');
         reload();
       }
       setEnteredFields({});
       setEntering(false);
+      setMessage('Student saved as a draft.');
     } catch (reason) {
       setError(reason.message);
     } finally {
@@ -637,6 +645,24 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
     setEntering(true);
     setMessage('');
     requestAnimationFrame(() => entryForm.current?.querySelector('[name="student_name"]')?.focus());
+  }
+
+  async function submitList() {
+    if (saving || loading || loadError || !draftCount) return;
+    setSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const { submitted_count: count } = await saveBoardExamOutcome({ action: 'submit-list', request_id: requestId });
+      if (!count) throw new Error('Could not confirm submission. Refresh the student list.');
+      setMessage(`${count} ${count === 1 ? 'student' : 'students'} sent to VPAA for review.`);
+      reload();
+    } catch (reason) {
+      setError(reason.message);
+      if (reason.status === 409) reload();
+    } finally {
+      setSaving(false);
+    }
   }
 
   function openReview(student, action, trigger) {
@@ -683,9 +709,12 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
           students: current.students.map((student) => String(student.id) === String(fields.id) ? record : student),
         }));
       } else reload();
-      setMessage(fields.action === 'edit'
-        ? 'Changes saved and sent to VPAA for review.'
-        : 'Corrected submission sent to VPAA for review.');
+      setMessage({
+        approve: 'Submission approved and included in reporting.',
+        return: 'Submission returned to the college for correction.',
+        edit: record?.review_status === 'draft' ? 'Draft changes saved.' : 'Changes saved and sent to VPAA for review.',
+        resubmit: 'Corrected submission sent to VPAA for review.',
+      }[fields.action]);
     }
   }
 
@@ -696,7 +725,7 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
       <div>
         <h2 id="board-request-detail-title" tabIndex={-1} ref={heading}>{request?.title || 'Board exam request'}</h2>
         {request && <>
-          <p>{[request.exam_name, request.program, request.academic_year, request.due_date && `Due ${request.due_date}`].filter(Boolean).join(' · ')}</p>
+          <p>{[request.department, request.exam_name, request.program, request.academic_year, request.due_date && `Due ${request.due_date}`].filter(Boolean).join(' · ')}</p>
           {request.instructions && <p className="board-request-instructions">{request.instructions}</p>}
         </>}
       </div>
@@ -707,10 +736,10 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
     {!request && loading && <div className="managed-empty" role="status">Loading board exam request…</div>}
     {request && <>
       {message && <p className="scorecard-message" role="status">{message}</p>}
+      {error && <div className="dashboard-error board-request-error" role="alert">{error}</div>}
       {isCollege && (request.status === 'open' ? entering
         ? <form className="workspace-form" onSubmit={submitStudent} ref={entryForm} aria-labelledby="board-request-entry-title">
           <div className="workspace-form-heading"><strong id="board-request-entry-title">Enter board exam outcome</strong><span>Required fields are marked with *.</span></div>
-          {error && <div className="dashboard-error board-request-error" role="alert">{error}</div>}
           <fieldset className="workspace-fields" disabled={saving || loading || Boolean(loadError)}>
             <WorkspaceFields fields={boardExamEntryFields} data={{ ...data, requests: [request] }} section="board-exams" form={form} setForm={setEnteredFields} />
             <button type="submit" className="submit-button workspace-submit">{saving ? 'Saving…' : 'Add student to list'}</button>
@@ -719,24 +748,29 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
         : <div className="board-request-actions"><button type="button" className="outline-button" onClick={addAnotherStudent}>Add another student</button></div>
         : <p className="board-request-closed">This request is closed for new student entries.</p>)}
       <section className="managed-scorecards workspace-table" aria-labelledby="request-students-title" aria-busy={loading}>
-        <div className="managed-heading"><strong id="request-students-title" role="heading" aria-level={3}>Students submitted for this request</strong>
+        <div className="managed-heading"><strong id="request-students-title" role="heading" aria-level={3}>{isCollege ? 'Students for this request' : 'Students submitted for this request'}</strong>
           <span>{students.length} {students.length === 1 ? 'student' : 'students'}</span>
+          {isCollege && request.status === 'open' && draftCount > 0 && <button type="button" className="submit-button" onClick={submitList} disabled={saving || loading || Boolean(loadError)}>
+            Submit to VPAA ({draftCount})
+          </button>}
           <button type="button" className="outline-button" ref={refreshButton} onClick={reload} disabled={saving || loading}>Refresh list</button>
         </div>
-        {students.length > 0 ? <div className="scorecard-table-wrap" role="region" aria-label="Submitted students" tabIndex={0}>
+        {students.length > 0 ? <div className="scorecard-table-wrap" role="region" aria-labelledby="request-students-title" tabIndex={0}>
           <table className="scorecard-table">
             <thead><tr>{columns.map(([key, label]) => <th scope="col" key={key}>{label}</th>)}{isCollege && <th scope="col" aria-label="Actions" />}</tr></thead>
             <tbody>{students.map((student) => <tr key={student.id} tabIndex={isCollege ? -1 : undefined}
               ref={String(student.id) === addedStudentId ? addedStudentRow : null}>
               {columns.map(([key]) => <td key={key}>
-                {isCollege && key === 'student_name' ? <button type="button" className="panel-link board-request-link"
+                {key === 'student_name' ? <button type="button" className="panel-link board-request-link" disabled={loading || saving}
                   onClick={(event) => openReview(student, null, event.currentTarget)}>{student.student_name}</button>
                   : key === 'review_status' ? <SubmissionStatus status={student.review_status} /> : displayValue(student[key], key)}
               </td>)}
               {isCollege && <BoardRequestStudentActions student={student} disabled={saving || loading} onChoose={openReview} />}
             </tr>)}</tbody>
           </table>
-        </div> : !loadError && <div className="managed-empty">{loading ? 'Loading students…' : 'No students have been submitted for this request.'}</div>}
+        </div> : !loadError && <div className="managed-empty">{loading ? 'Loading students…'
+          : isCollege ? 'Add students for this request.' : request.status === 'open'
+            ? `The student list will appear after ${request.department} submits it.` : 'No students were submitted for this request.'}</div>}
       </section>
       {reviewRecord && <SubmissionReviewDialog record={reviewRecord.student} data={data} isCollege initialAction={reviewRecord.action} onClose={closeReview} onSave={saveStudentChange} />}
     </>}
@@ -1114,7 +1148,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const [boardProgramFilter, setBoardProgramFilter] = useState('');
   const [boardExamSearch, setBoardExamSearch] = useState('');
   const [boardExamBatch, setBoardExamBatch] = useState('all');
-  const [boardRequestId, setBoardRequestId] = useState(null);
+  const [activeBoardRequest, setActiveBoardRequest] = useState(null);
   const requestTrigger = useRef(null);
   const [openSubmission, setOpenSubmission] = useState(null);
   const submissionTrigger = useRef(null);
@@ -1177,8 +1211,9 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
       if (!response.ok) throw new Error(result.error || 'Could not save this record.');
       setForm({});
       setEditingFaculty(false);
+      if (section === 'assignments' && pageYear && pageYear !== form.academic_year) setPageYearOverride(form.academic_year);
       setMessage(section === 'assignments'
-        ? 'Board exam record request sent to the selected department.'
+        ? form.additional_program_id ? 'Board exam requests sent to CET and CTE.' : 'Board exam request sent to the selected department.'
         : 'Record saved successfully.');
       setRefresh((value) => value + 1);
     } catch (reason) {
@@ -1222,6 +1257,9 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   }
 
   const isVpaa = !isCollege && !isIqa;
+  const otherRequestDepartment = section === 'assignments' && form.department_id
+    ? optionList(MODULES.assignments.fields[0], data).find(([id]) => String(id) !== form.department_id)
+    : null;
   const isAccreditationReview = isVpaa && section === 'accreditation';
   const accreditationQuery = accreditationSearch.trim().toLocaleLowerCase();
   const records = data.items || [];
@@ -1315,7 +1353,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
         onClick={() => onNavigate(item)}
       >{MODULES[item].title}</button>)}
     </nav>}
-    {!boardRequestId && <header className="workspace-intro">
+    {!activeBoardRequest && <header className="workspace-intro">
       <span className="workspace-intro-icon"><PortalIcon name={section} /></span>
       <div>
         <h2 id="workspace-heading" tabIndex={-1}>{config.title}</h2>
@@ -1330,8 +1368,16 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
     </header>}
     {loadError && <div className="dashboard-error load-error" role="alert"><span>{loadError}</span><button type="button" className="outline-button" onClick={() => setRefresh((value) => value + 1)}>Try again</button></div>}
     {error && <div className="dashboard-error" role="alert">{error}</div>}
-    {config.fields && !isBoardExam && !loadError && (section !== 'accreditation' || isIqa) && (section !== 'faculty' || isIqa) && (section !== 'assignments' || (isVpaa && !boardRequestId)) && <form className="workspace-form" onSubmit={section === 'faculty' ? saveFaculty : save}><div className="workspace-form-heading"><strong>{section === 'assignments' ? 'Request board exam records' : editingFaculty ? 'Update faculty record' : 'Add a record'}</strong><span>Required fields are marked with *.</span></div><div className="workspace-fields">
+    {config.fields && !isBoardExam && !loadError && (section !== 'accreditation' || isIqa) && (section !== 'faculty' || isIqa) && (section !== 'assignments' || (isVpaa && !activeBoardRequest)) && <form className="workspace-form" onSubmit={section === 'faculty' ? saveFaculty : save}><div className="workspace-form-heading"><strong>{section === 'assignments' ? 'Request board exam records' : editingFaculty ? 'Update faculty record' : 'Add a record'}</strong><span>Required fields are marked with *.</span></div><div className="workspace-fields">
       <WorkspaceFields fields={config.fields} data={data} section={section} form={form} setForm={setForm} />
+      {otherRequestDepartment && <label>
+        <span>Also send to {otherRequestDepartment[1]}</span>
+        <select value={form.additional_program_id || ''} onChange={(event) => setForm({ ...form, additional_program_id: event.target.value })}>
+          <option value="">Select a program (optional)</option>
+          {optionList(MODULES.assignments.fields[1], data, { department_id: otherRequestDepartment[0] })
+            .map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </label>}
       {section === 'faculty' && <fieldset className="faculty-study-fields">
         <legend>Graduate studies in progress</legend>
         {facultyStudyLevels.map(([key, label]) => <label key={key}>
@@ -1390,22 +1436,24 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
       </div>}
       {!loading && !loadError && !editingFaculty && selectedFaculty && filteredFaculty.some((record) => record.id === selectedFaculty.id) && <FacultyProfileDialog key={selectedFaculty.id} faculty={selectedFaculty} isIqa={isIqa} onClose={() => setSelectedFaculty(null)} onEdit={(faculty) => startEdit(faculty)} onPhotoUploaded={() => setRefresh((value) => value + 1)} />}
     </section> : section === 'assignments' ? <>
-      <div hidden={Boolean(boardRequestId)}>
+      <div hidden={Boolean(activeBoardRequest)}>
         <BoardExamRequestTables
           items={records}
           year={pageYear}
           onYearChange={setPageYearOverride}
           loading={loading}
           loadError={loadError}
-          onOpen={isCollege || isVpaa ? (id, trigger) => {
+          isCollege={isCollege}
+          onOpen={isCollege || isVpaa ? (request, trigger) => {
             requestTrigger.current = trigger;
-            setBoardRequestId(id);
+            setActiveBoardRequest(request);
           } : undefined}
         />
       </div>
-      {boardRequestId && <BoardExamRequestDetail key={boardRequestId} requestId={boardRequestId} isCollege={isCollege} onBack={() => {
-        setBoardRequestId(null);
-        if (isCollege) setRefresh((value) => value + 1);
+      {activeBoardRequest && <BoardExamRequestDetail key={`${activeBoardRequest.id}:${activeBoardRequest.department_id}`}
+        requestId={activeBoardRequest.id} departmentId={activeBoardRequest.department_id} isCollege={isCollege} onBack={() => {
+        setActiveBoardRequest(null);
+        setRefresh((value) => value + 1);
         requestAnimationFrame(() => {
           const trigger = requestTrigger.current;
           if (!isCollege && trigger?.isConnected) trigger.focus();

@@ -7,6 +7,14 @@ const BOARD_EXAM_REPORTING_YEAR_SQL = "COALESCE(
     b.graduation_year
 )";
 
+// Older requests can target all eligible programs, or specify a program without a department.
+const BOARD_EXAM_REQUEST_RECIPIENTS_SQL = "
+    JOIN departments recipient
+      ON recipient.name IN ('College of Engineering and Technology', 'College of Teacher Education')
+     AND (r.department_id IS NULL OR r.department_id = recipient.id)
+    LEFT JOIN programs rp ON rp.id = r.program_id";
+const BOARD_EXAM_REQUEST_PROGRAM_SCOPE_SQL = '(r.program_id IS NULL OR (rp.board_exam AND rp.department_id = recipient.id))';
+
 function board_exam_directory_scope(
     ?int $year,
     ?string $department = null,

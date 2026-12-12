@@ -134,17 +134,12 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
         $programs = $pdo->prepare('SELECT COUNT(*) FROM programs p JOIN departments d ON d.id=p.department_id WHERE d.name=? AND p.board_exam=TRUE');
         $programs->execute([$department]);
         $requestYearCondition = $selectedYear === null ? '' : ' AND r.academic_year ~ ?';
-        $requestParams = [$department, $department];
+        $requestParams = [$department];
         if ($selectedYear !== null) $requestParams[] = "(^|[^0-9]){$selectedYear}([^0-9]|$)";
         $requests = $pdo->prepare(
-            "SELECT r.id, r.title, r.academic_year, r.exam_name, r.due_date, p.name AS program
-             FROM kpi_requests r
-             LEFT JOIN departments d ON d.id = r.department_id
-             LEFT JOIN programs p ON p.id = r.program_id
-             LEFT JOIN departments pd ON pd.id = p.department_id
-             WHERE r.status = 'open'
-               AND (r.department_id IS NULL OR d.name = ?)
-               AND (r.program_id IS NULL OR pd.name = ?){$requestYearCondition}
+            "SELECT r.id, r.title, r.academic_year, r.exam_name, r.due_date, rp.name AS program
+             FROM kpi_requests r" . BOARD_EXAM_REQUEST_RECIPIENTS_SQL . "
+             WHERE r.status = 'open' AND recipient.name = ? AND " . BOARD_EXAM_REQUEST_PROGRAM_SCOPE_SQL . "{$requestYearCondition}
              ORDER BY r.due_date NULLS LAST, r.created_at DESC, r.id DESC"
         );
         $requests->execute($requestParams);
@@ -173,7 +168,7 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
         ], 'faculty_education' => $facultyEducation, 'scorecards' => []];
     }
     $facultyYearCondition = $selectedYear === null ? '' : ' AND q.year_completed=' . $selectedYear;
-    $requestYearCondition = $selectedYear === null ? '' : " AND academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
+    $requestYearCondition = $selectedYear === null ? '' : " AND r.academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
     [$boardScope, $boardParams] = board_exam_directory_scope($selectedYear, departmentId: $departmentId, passingOnly: false);
     $boardStatement = $pdo->prepare(
         "SELECT CASE WHEN GROUPING(c.id) = 0 THEN 'all'
@@ -247,7 +242,8 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
         'faculty' => (int) $pdo->query('SELECT COUNT(DISTINCT f.id) FROM faculty f LEFT JOIN faculty_qualifications q ON q.faculty_id=f.id WHERE TRUE' . $facultyYearCondition)->fetchColumn(),
         'board_exam_records' => $boardOverview['passed'],
         'accredited_programs' => $currentAccreditations,
-        'open_kpi_requests' => (int) $pdo->query("SELECT COUNT(*) FROM kpi_requests WHERE status = 'open'{$requestYearCondition}")->fetchColumn(),
+        'open_kpi_requests' => (int) $pdo->query('SELECT COUNT(*) FROM kpi_requests r' . BOARD_EXAM_REQUEST_RECIPIENTS_SQL
+            . " WHERE r.status = 'open' AND " . BOARD_EXAM_REQUEST_PROGRAM_SCOPE_SQL . $requestYearCondition)->fetchColumn(),
         'programs' => (int) $programCount->fetchColumn(),
     ];
     $scorecardYearCondition = $selectedYear === null ? '' : " AND academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
