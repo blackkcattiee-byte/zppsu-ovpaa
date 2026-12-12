@@ -74,11 +74,17 @@ try {
     $pdo->exec("INSERT INTO kpi_requests (title,instructions,academic_year,exam_name,due_date,status,created_by)
         SELECT '[DEMO] Board exam KPI '||y,'Synthetic sample data for workflow testing. No real student information.',y::text,'Licensure examination',make_date(y,12,15),CASE WHEN y=2026 THEN 'open' ELSE 'closed' END,{$vpaaId}
         FROM generate_series(2000,2026) y WHERE NOT EXISTS (SELECT 1 FROM kpi_requests r WHERE r.title='[DEMO] Board exam KPI '||y)");
-    $pdo->exec("INSERT INTO board_exam_records (request_id,program_id,campus_id,student_number,student_name,graduation_year,exam_date,exam_batch,first_time,result,percentile,entered_by)
-        SELECT r.id,p.id,c.id,sample.student_number,'Demo Examinee '||sample.label,y,make_date(y,6,15),
-        1+((p.id+y+sample.campus_offset)%2),((p.id+y)%2=0),
-        CASE WHEN (p.id+y+sample.campus_offset)%5<3 THEN 'passed' ELSE 'failed' END,
-        60+((y+p.id*7+sample.campus_offset)%41),CASE WHEN d.name='College of Teacher Education' THEN {$cteChairId} ELSE {$cetChairId} END
+    $pdo->exec("WITH name_pool AS (
+        SELECT ARRAY['Christine','Maria','Jose','Juan','Ana','Miguel','Angela','Carlo','Andrea','Mark','Catherine','John','Mary','Roberto','Josephine','Antonio','Lourdes','Emmanuel','Maricel','Daniel','Kristine','Ramon','Teresa','Alejandro','Rose','Gabriel','Patricia','Francis','Liza','Benjamin','Cecilia','Rafael','Cristina','Paolo','Grace','Eduardo','Nina','Dominic','Janine','Noel','Arlene','Ferdinand','Joshua','Stephanie','Rochelle','Anthony','Mikaela','Renato','Camille','Isabel']::text[] AS given_names,
+               ARRAY['Laurente','Dela Cruz','Santos','Reyes','Garcia','Mendoza','Bautista','Ramos','Flores','Gonzales','Aquino','Castro','Villanueva','Fernandez','Cruz','Lopez','Mercado','Navarro','Perez','Morales','Santiago','Tan','Rivera','Torres','Valdez','Manalo','Padilla','Salazar','Domingo','Rosales','Pascual','Delos Reyes','Abad','Alcantara','Bernardo','Cabrera','Dizon','Estrada','Francisco','Luna']::text[] AS surnames
+    ), exam_samples AS (
+        SELECT r.id AS request_id,p.id AS program_id,c.id AS campus_id,sample.student_number,
+               ROW_NUMBER() OVER (ORDER BY y,p.id,c.id)::integer AS sample_number,y,
+               make_date(y,6,15) AS exam_date,1+((p.id+y+sample.campus_offset)%2) AS exam_batch,
+               ((p.id+y)%2=0) AS first_time,
+               CASE WHEN (p.id+y+sample.campus_offset)%5<3 THEN 'passed' ELSE 'failed' END AS result,
+               60+((y+p.id*7+sample.campus_offset)%41) AS percentile,
+               CASE WHEN d.name='College of Teacher Education' THEN {$cteChairId} ELSE {$cetChairId} END AS entered_by
         FROM generate_series(2000,2026) y JOIN kpi_requests r ON r.title='[DEMO] Board exam KPI '||y
         CROSS JOIN programs p JOIN departments d ON d.id=p.department_id
         JOIN program_campuses pc ON pc.program_id=p.id JOIN campuses c ON c.id=pc.campus_id
@@ -88,7 +94,13 @@ try {
             FROM (VALUES (CASE WHEN c.campus_type='main' THEN '' ELSE '-C'||c.id END,
                           CASE WHEN c.campus_type='main' THEN 0 ELSE c.id END)) AS campus(suffix, campus_offset)
         ) sample
-        WHERE p.board_exam=TRUE AND NOT EXISTS (SELECT 1 FROM board_exam_records b WHERE b.student_number=sample.student_number)");
+        WHERE p.board_exam=TRUE AND NOT EXISTS (SELECT 1 FROM board_exam_records b WHERE b.student_number=sample.student_number)
+    )
+    INSERT INTO board_exam_records (request_id,program_id,campus_id,student_number,student_name,graduation_year,exam_date,exam_batch,first_time,result,percentile,entered_by)
+        SELECT sample.request_id,sample.program_id,sample.campus_id,sample.student_number,
+               names.given_names[((sample.sample_number-1)%cardinality(names.given_names))+1]||' '||names.surnames[(((sample.sample_number-1)/cardinality(names.given_names))%cardinality(names.surnames))+1],
+               sample.y,sample.exam_date,sample.exam_batch,sample.first_time,sample.result,sample.percentile,sample.entered_by
+        FROM exam_samples sample CROSS JOIN name_pool names");
     $boardExamOfferingCount = (int) $pdo->query(
         'SELECT COUNT(*) FROM program_campuses pc JOIN programs p ON p.id=pc.program_id WHERE p.board_exam=TRUE'
     )->fetchColumn();
