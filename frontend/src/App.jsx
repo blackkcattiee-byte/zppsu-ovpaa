@@ -537,10 +537,16 @@ export default function App() {
             })}
           </nav>
           <div className="sidebar-account">
-            <div className="account-profile">
+            <a className="account-profile account-profile-link" href={`?section=${MY_ACCOUNT_NAV_ITEM.id}`} aria-label="Open My Account profile" onClick={(event) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              navigate(MY_ACCOUNT_NAV_ITEM.id);
+              requestAnimationFrame(() => document.getElementById('portal-page-title')?.focus({ preventScroll: true }));
+            }}>
               <AccountAvatar name={user.display_name} src={user.photo_version && `${ACCOUNT_PHOTO_API}?v=${user.photo_version}`} />
               <div className="account-meta"><strong>{user.display_name}</strong><span>{iqaAccount ? 'Institutional Quality Assurance' : collegeAccount ? collegeRole : 'Vice President for Academic Affairs'}</span></div>
-            </div>
+              <span className="account-profile-action">Profile <span aria-hidden="true">↗</span></span>
+            </a>
             <button type="button" className="sidebar-signout" onClick={handleLogout} disabled={signingOut}><PortalIcon name="logout" /><span>{signingOut ? 'Signing out…' : 'Log out'}</span></button>
           </div>
         </div>

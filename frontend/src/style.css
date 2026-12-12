@@ -731,6 +731,12 @@ body { min-width: 0; }
 }
 
 .sidebar-nav a.nav-item { text-decoration: none; }
+.account-profile-link { flex: 1; min-height: 36px; padding: 3px 5px; border-radius: 6px; color: inherit; text-decoration: none; transition: background .15s; }
+.account-profile-link:hover { background: #ffffff12; }
+.account-profile-link:focus-visible { outline: 2px solid #d6ad68; outline-offset: 2px; }
+.account-profile-link .account-meta { flex: 1; }
+.account-profile-action { flex: none; color: #e1c998; font-size: 9px; font-weight: 700; white-space: nowrap; }
+.account-profile-action span { margin-left: 3px; font-size: 11px; }
 .my-account-page { display: grid; gap: 20px; max-width: 800px; }
 .my-account-page .scorecard-panel { min-height: 0; margin: 0; }
 .account-avatar { overflow: hidden; }
