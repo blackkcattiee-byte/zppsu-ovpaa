@@ -488,7 +488,7 @@ export default function App() {
         </div>
         <div className={`sidebar-sections${menuExpanded ? ' is-expanded' : ''}`} id="sidebar-sections">
           <nav className="sidebar-nav" aria-label={iqaAccount ? 'IQA portal sections' : collegeAccount ? `${collegeCode} portal sections` : 'VPAA portal sections'}>
-            {visibleNavigation.filter(({ id }) => id !== 'student-requests' && id !== 'reports').map(({ id, label }) => {
+            {visibleNavigation.filter(({ id }) => id !== 'student-requests' && id !== 'reports' && !(collegeAccount && id === 'assignments')).map(({ id, label }) => {
               const current = sidebarSection === id ? 'page' : undefined;
               const className = `nav-item${current ? ' active' : ''}`;
               const content = <><PortalIcon name={id} className="nav-icon" /><span>{label}</span></>;
