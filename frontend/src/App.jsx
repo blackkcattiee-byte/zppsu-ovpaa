@@ -5,7 +5,7 @@ import PasswordRecovery from './PasswordRecovery.jsx';
 import PortalIcon from './PortalIcon.jsx';
 import Workspace, { BOARD_EXAM_REQUEST_STATUSES, LIST_PREVIEW_LIMIT, YearSelect } from './Workspace.jsx';
 import ScorecardEditor from './ScorecardEditor.jsx';
-import StudentRequests, { StudentRequestDashboard } from './StudentRequests.jsx';
+import StudentRequests from './StudentRequests.jsx';
 
 // Production API calls stay on the Vercel origin so mobile browsers treat the
 // PHP session cookie as first-party. frontend/vercel.json proxies /api to Render.
@@ -587,7 +587,6 @@ export default function App() {
           </div>
           <BoardExamRequestDashboard requests={overview?.open_board_exam_requests} loading={overviewLoading}
             error={overviewError} isVp onOpen={() => navigate('assignments')} />
-          <StudentRequestDashboard endpoint={STUDENT_REQUESTS_API} isVp onOpen={openStudentRequests} />
           <form className="dashboard-filters" onSubmit={(event) => {
             event.preventDefault();
             setDashboardDepartment(draftDepartment);
