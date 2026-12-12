@@ -161,10 +161,7 @@ function BoardExamHistoryChart({ history, loading, department }) {
   const plotBottom = height - 38;
   const plotHeight = plotBottom - plotTop;
   const points = Array.isArray(history) ? history : [];
-  const maxCount = Math.max(1, ...points.map(({ examinees }) => Number(examinees) || 0));
-  const countCeiling = Math.max(4, Math.ceil(maxCount / 4) * 4);
   const step = points.length > 1 ? (plotRight - plotLeft) / (points.length - 1) : 0;
-  const barWidth = Math.max(2, Math.min(14, step * 0.58));
   const xFor = (index) => plotLeft + step * index;
   const yForRate = (rate) => plotBottom - (Number(rate) / 100) * plotHeight;
   const hasResults = points.some(({ examinees }) => Number(examinees) > 0);
@@ -194,8 +191,8 @@ function BoardExamHistoryChart({ history, loading, department }) {
   return <section className="annual-board-history" aria-labelledby="annual-board-history-title">
     <div className="annual-board-history-heading">
       <div>
-        <h3 id="annual-board-history-title">Board exam results by year</h3>
-        <p>2000–2026 · Passed and failed examinees with annual passing rate{department ? ` · ${department}` : ' · All departments'}</p>
+        <h3 id="annual-board-history-title">Annual board exam passing rate</h3>
+        <p>Passing rate by year, 2000–2026{department ? ` · ${department}` : ' · All departments'}</p>
       </div>
     </div>
     {loading ? <p className="annual-board-history-empty" role="status">Loading annual results…</p>
@@ -203,51 +200,35 @@ function BoardExamHistoryChart({ history, loading, department }) {
         : !hasResults ? <p className="annual-board-history-empty" role="status">No passed or failed results are recorded from 2000 through 2026.</p>
           : <>
             <div className="annual-board-history-legend" aria-hidden="true">
-              <span><i className="annual-legend-passed" />Passed</span>
-              <span><i className="annual-legend-failed" />Failed</span>
               <span><i className="annual-legend-rate" />Passing rate</span>
             </div>
             <div className="annual-board-chart" ref={chartRef}>
               <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby="annual-board-chart-title annual-board-chart-desc">
-                <title id="annual-board-chart-title">Board exam results, 2000 to 2026</title>
-                <desc id="annual-board-chart-desc">Stacked bars compare the number of examinees who passed and failed each year. The line shows the passing rate among examinees with a recorded pass or fail result.</desc>
-                {[0, 1, 2, 3, 4].map((tick) => {
-                  const fraction = tick / 4;
-                  const y = plotBottom - fraction * plotHeight;
-                  return <g key={tick} className="annual-chart-gridline">
+                <title id="annual-board-chart-title">Annual board exam passing rate from 2000 to 2026</title>
+                <desc id="annual-board-chart-desc">A line chart with passing-rate percentages on the vertical axis and exam years on the horizontal axis. Each point includes passed and failed examinee counts.</desc>
+                {[0, 25, 50, 75, 100].map((rate) => {
+                  const y = yForRate(rate);
+                  return <g key={rate} className="annual-chart-gridline">
                     <line x1={plotLeft} x2={plotRight} y1={y} y2={y} />
-                    <text x={plotLeft - 7} y={y + 4} textAnchor="end">{formatValue(countCeiling * fraction)}</text>
-                    <text x={plotRight + 7} y={y + 4} textAnchor="start">{tick * 25}%</text>
+                    <text x={plotLeft - 8} y={y + 4} textAnchor="end">{rate}%</text>
                   </g>;
                 })}
                 {points.map((point, index) => {
-                  const passed = Number(point.passed) || 0;
-                  const failed = Number(point.failed) || 0;
-                  const passedHeight = passed / countCeiling * plotHeight;
-                  const failedHeight = failed / countCeiling * plotHeight;
                   const x = xFor(index);
                   const showYear = showEveryYear || index % 3 === 0 || index === points.length - 1;
-                  return <g key={point.year}>
-                    {passed > 0 && <rect className="annual-bar-passed" x={x - barWidth / 2} y={plotBottom - passedHeight} width={barWidth} height={passedHeight} rx="1">
-                      <title>{`${point.year}: ${passed} passed`}</title>
-                    </rect>}
-                    {failed > 0 && <rect className="annual-bar-failed" x={x - barWidth / 2} y={plotBottom - passedHeight - failedHeight} width={barWidth} height={failedHeight} rx="1">
-                      <title>{`${point.year}: ${failed} failed`}</title>
-                    </rect>}
-                    {showYear && <text className="annual-chart-year" x={x} y={height - 9} textAnchor="middle">{point.year}</text>}
-                  </g>;
+                  return showYear ? <text key={point.year} className="annual-chart-year" x={x} y={height - 9} textAnchor="middle">{point.year}</text> : null;
                 })}
                 {rateSegments.map((segment, index) => segment.length > 1 && <polyline
                   key={`rate-${index}`}
                   className="annual-rate-line"
                   points={segment.map(({ x, y }) => `${x},${y}`).join(' ')}
                 />)}
-                {rateSegments.flat().map(({ x, y, point }) => <circle key={`rate-${point.year}`} className="annual-rate-point" cx={x} cy={y} r="3">
-                  <title>{`${point.year}: ${formatValue(point.passing_rate)}% passing rate`}</title>
+                {rateSegments.flat().map(({ x, y, point }) => <circle key={`rate-${point.year}`} className="annual-rate-point" cx={x} cy={y} r="4">
+                  <title>{`${point.year}: ${formatValue(point.passing_rate)}% passing rate; ${formatValue(point.passed)} passed, ${formatValue(point.failed)} failed`}</title>
                 </circle>)}
               </svg>
             </div>
-            <p className="annual-chart-note">Bars use the left scale for examinee counts; the line uses the right scale for passing rate. Select a dashboard year to view the full year-by-year trend.</p>
+            <p className="annual-chart-note">Each point shows that year’s passing rate; point details include passed and failed examinee counts. The year-by-year trend remains visible when a dashboard year is selected.</p>
           </>}
   </section>;
 }
