@@ -181,8 +181,8 @@ function PassingRateChart({ items, demoData }) {
 
   return <section className="passing-rate-chart" aria-labelledby="passing-rate-title">
     <div className="passing-rate-heading">
-      <h3 id="passing-rate-title">{demoData ? 'Demo board exam passing rates' : 'Board exam passing rates'}</h3>
-      <p>{demoData && 'This report includes simulated exam results. '}Passing rates use passed and failed results. “No results reported” means there are no results available for the selected period.</p>
+      <h3 id="passing-rate-title">{demoData ? 'ZPPSU board exam passing rates' : 'Board exam passing rates'}</h3>
+      <p>{demoData && 'This report includes illustrative ZPPSU sample results. '}Passing rates use passed and failed results. “No results reported” means there are no results available for the selected period.</p>
     </div>
     {graded.length ? <ul className="passing-rate-grid">
       {visibleGraded.map(({ id, program, campus, passing_rate: rate }) => <li key={id ?? JSON.stringify([program, campus])}>

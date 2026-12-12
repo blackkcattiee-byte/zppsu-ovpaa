@@ -36,12 +36,12 @@ function portal_account_allowed(string $email): bool
     if (getenv('APP_DEMO_DATA') === '1') return true;
 
     return !in_array(strtolower($email), [
-        'demo.cet_chair@example.test',
-        'demo.cet_dean@example.test',
-        'demo.cte_chair@example.test',
-        'demo.cte_dean@example.test',
-        'demo.iqa@example.test',
-        'demo.vpaa@example.test',
+        'zppsu.cet_chair@example.test',
+        'zppsu.cet_dean@example.test',
+        'zppsu.cte_chair@example.test',
+        'zppsu.cte_dean@example.test',
+        'zppsu.iqa@example.test',
+        'zppsu.vpaa@example.test',
     ], true);
 }
 

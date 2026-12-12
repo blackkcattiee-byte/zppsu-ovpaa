@@ -71,7 +71,7 @@ On the sign-in page, select **Forgot password?**, enter your portal email, and s
 
 Vercel proxies API requests through the frontend origin, avoiding third-party session cookies that mobile browsers may block between `vercel.app` and `onrender.com`.
 
-Do not commit real credentials. Set secrets in Render's environment settings. The account and dashboard endpoints use session authentication; the scaffold's remaining demo endpoints still need role based authorization before they handle real student or employee data. Add schema migrations and configure backups before public launch.
+Do not commit real credentials. Set secrets in Render's environment settings. The account and dashboard endpoints use session authentication; the scaffold's remaining endpoints still need role based authorization before they handle real student or employee data. Add schema migrations and configure backups before public launch.
 
 ## AI Decision Support
 

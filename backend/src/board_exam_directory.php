@@ -82,7 +82,7 @@ function board_exam_workspace_records(PDO $pdo, string $scope, array $params): a
 function board_exam_outcome_scope(): string
 {
     return getenv('APP_DEMO_DATA') === '1' ? 'TRUE' : "NOT (
-        r.title LIKE '[DEMO] %' AND COALESCE(b.student_number, '') ~
-        '^DEMO-([0-9]{4}-[0-9]+(-C[0-9]+)?|2026-DEC-[0-9]+-[0-9]+)$'
+        r.title LIKE '[ZPPSU] %' AND COALESCE(b.student_number, '') ~
+        '^ZPPSU-SAMPLE-([0-9]{4}-[0-9]+(-C[0-9]+)?|2026-DEC-[0-9]+-[0-9]+)$'
     )";
 }
