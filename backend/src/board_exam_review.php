@@ -225,15 +225,25 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
         $submission->execute([...$values, (int) $savedSubmission['id']]);
     } else {
         $submission = $pdo->prepare(
-            "INSERT INTO board_exam_records (
-                program_id, campus_id, student_number, student_name, student_email, enrollment_year, graduation_year, exam_date,
-                exam_batch, first_time, attempt_count, percentile, result, request_id, entered_by, review_status
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, '')::date, ?, ?, ?, ?, ?, ?, ?, 'pending')
-             RETURNING id, review_status, review_version"
+            "WITH saved_outcome AS (
+                INSERT INTO board_exam_records (
+                    program_id, campus_id, student_number, student_name, student_email, enrollment_year, graduation_year, exam_date,
+                    exam_batch, first_time, attempt_count, percentile, result, request_id, entered_by, review_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, '')::date, ?, ?, ?, ?, ?, ?, ?, 'pending')
+                RETURNING *
+            ) "
+            . board_exam_workspace_select(
+                ' FROM saved_outcome b
+                  JOIN programs p ON p.id = b.program_id
+                  JOIN departments d ON d.id = p.department_id
+                  JOIN campuses c ON c.id = b.campus_id
+                  JOIN kpi_requests r ON r.id = b.request_id'
+            )
         );
         $submission->execute([...$values, $requestId, (int) $user['id']]);
     }
     $result = $submission->fetch();
+    if (!$result) throw new RuntimeException('Could not read the board exam submission from the write.');
     $auditAction = match ($action) {
         'resubmit' => 'resubmitted',
         'edit' => 'updated',
@@ -242,5 +252,13 @@ function save_board_exam_submission(PDO $pdo, array $user, string $departmentNam
     write_audit($pdo, $user, $auditAction, 'board_exam_record', (int) $result['id'], [
         'student_name' => $name, 'result' => $outcome, 'review_status' => 'pending', 'review_version' => (int) $result['review_version'],
     ]);
+    if ($savedSubmission === null) {
+        return [
+            'id' => $result['id'],
+            'review_status' => $result['review_status'],
+            'review_version' => $result['review_version'],
+            'record' => $result,
+        ];
+    }
     return $result;
 }

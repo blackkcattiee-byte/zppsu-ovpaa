@@ -567,7 +567,7 @@ try {
                     : save_board_exam_submission($pdo, $user, $departmentName, $boardAction, $input);
                 $id = (int) $reviewResult['id'];
                 $responseCode = $boardAction === 'create' ? 201 : 200;
-                $includeSavedOutcome = in_array($boardAction, ['create', 'edit', 'resubmit'], true);
+                $includeSavedOutcome = in_array($boardAction, ['edit', 'resubmit'], true);
             }
             break;
         case 'accreditation':
@@ -606,6 +606,7 @@ try {
     if ($reviewResult !== null) {
         $response['review_status'] = $reviewResult['review_status'];
         $response['review_version'] = (int) $reviewResult['review_version'];
+        if (isset($reviewResult['record'])) $response['record'] = $reviewResult['record'];
     }
     $json = json_encode($response, JSON_THROW_ON_ERROR);
     $pdo->commit();

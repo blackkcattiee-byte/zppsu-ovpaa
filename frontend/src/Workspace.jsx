@@ -553,9 +553,10 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [reviewRecord, setReviewRecord] = useState(null);
+  const [addedStudentId, setAddedStudentId] = useState(null);
   const heading = useRef(null);
   const entryForm = useRef(null);
-  const addButton = useRef(null);
+  const addedStudentRow = useRef(null);
   const reviewTrigger = useRef(null);
   const refreshButton = useRef(null);
   const request = data?.request;
@@ -570,6 +571,15 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
   };
 
   useEffect(() => { heading.current?.focus(); }, []);
+
+  useEffect(() => {
+    const row = addedStudentRow.current;
+    if (row) {
+      row.focus({ preventScroll: true });
+      row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      setAddedStudentId(null);
+    }
+  }, [addedStudentId, data]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -600,6 +610,7 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
     try {
       const result = await saveBoardExamOutcome({ ...fields, action: 'create' });
       if (!result.id) throw new Error('Could not confirm the save. Check the student list before trying again.');
+      setAddedStudentId(String(result.id));
       const record = result.record;
       if (String(record?.id) === String(result.id) && String(record.request_id) === String(requestId)) {
         setData((current) => ({
@@ -613,7 +624,6 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
       }
       setEnteredFields({});
       setEntering(false);
-      requestAnimationFrame(() => addButton.current?.focus());
     } catch (reason) {
       setError(reason.message);
     } finally {
@@ -622,6 +632,7 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
   }
 
   function addAnotherStudent() {
+    setAddedStudentId(null);
     setEnteredFields({});
     setEntering(true);
     setMessage('');
@@ -705,7 +716,7 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
             <button type="submit" className="submit-button workspace-submit">{saving ? 'Saving…' : 'Add student to list'}</button>
           </fieldset>
         </form>
-        : <div className="board-request-actions"><button type="button" className="outline-button" ref={addButton} onClick={addAnotherStudent}>Add another student</button></div>
+        : <div className="board-request-actions"><button type="button" className="outline-button" onClick={addAnotherStudent}>Add another student</button></div>
         : <p className="board-request-closed">This request is closed for new student entries.</p>)}
       <section className="managed-scorecards workspace-table" aria-labelledby="request-students-title" aria-busy={loading}>
         <div className="managed-heading"><strong id="request-students-title" role="heading" aria-level={3}>Students submitted for this request</strong>
@@ -715,7 +726,8 @@ function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
         {students.length > 0 ? <div className="scorecard-table-wrap" role="region" aria-label="Submitted students" tabIndex={0}>
           <table className="scorecard-table">
             <thead><tr>{columns.map(([key, label]) => <th scope="col" key={key}>{label}</th>)}{isCollege && <th scope="col" aria-label="Actions" />}</tr></thead>
-            <tbody>{students.map((student) => <tr key={student.id}>
+            <tbody>{students.map((student) => <tr key={student.id} tabIndex={isCollege ? -1 : undefined}
+              ref={String(student.id) === addedStudentId ? addedStudentRow : null}>
               {columns.map(([key]) => <td key={key}>
                 {isCollege && key === 'student_name' ? <button type="button" className="panel-link board-request-link"
                   onClick={(event) => openReview(student, null, event.currentTarget)}>{student.student_name}</button>
