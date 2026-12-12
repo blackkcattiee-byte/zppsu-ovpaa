@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import AccountAvatar from './AccountAvatar.jsx';
 import MyAccount from './MyAccount.jsx';
 import PasswordRecovery from './PasswordRecovery.jsx';
 import PortalIcon from './PortalIcon.jsx';
@@ -12,6 +13,7 @@ const API_BASE_URL = import.meta.env.PROD ? '' : (import.meta.env.VITE_API_BASE_
 const AUTH_API = `${API_BASE_URL}/api/auth.php`;
 const PASSWORD_RESET_API = `${API_BASE_URL}/api/password-reset.php`;
 const ACCOUNT_API = `${API_BASE_URL}/api/account.php`;
+const ACCOUNT_PHOTO_API = `${API_BASE_URL}/api/account-photo.php`;
 const DASHBOARD_API = `${API_BASE_URL}/api/dashboard.php`;
 const STUDENT_REQUESTS_API = `${API_BASE_URL}/api/student-requests.php`;
 const FACULTY_RECORDS_API = `${API_BASE_URL}/api/workspace.php?section=faculty`;
@@ -20,6 +22,7 @@ const facultyStudyFields = {
   doctorate: 'studying_doctorate',
   post_doctorate: 'studying_post_doctorate',
 };
+const MY_ACCOUNT_NAV_ITEM = { id: 'my-account', label: 'My Account' };
 const NAVIGATION = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'faculty', label: 'Faculty Records' },
@@ -31,8 +34,8 @@ const NAVIGATION = [
   { id: 'reports', label: 'Reports' },
   { id: 'users', label: 'User Management' },
   { id: 'audit', label: 'Audit Logs' },
+  MY_ACCOUNT_NAV_ITEM,
 ];
-const MY_ACCOUNT_NAV_ITEM = { id: 'my-account', label: 'My Account' };
 const COLLEGE_NAVIGATION = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'board-exams', label: 'Board Exam Records' },
@@ -55,7 +58,7 @@ function sectionFromUrl() {
   if (section === 'assignments' || (section === 'board-exams' && query.get('view') === 'requests')) {
     return 'assignments';
   }
-  return section === MY_ACCOUNT_NAV_ITEM.id || NAVIGATION.some((item) => item.id === section) ? section : 'dashboard';
+  return NAVIGATION.some((item) => item.id === section) ? section : 'dashboard';
 }
 
 function studentSubmissionFromUrl() {
@@ -408,6 +411,11 @@ export default function App() {
     }
   }
 
+  function updateAccountPhoto(version) {
+    const accountId = user.id;
+    setUser((current) => current?.id === accountId ? { ...current, photo_version: version } : current);
+  }
+
   function changeAccessView(nextView, message = '') {
     setView(nextView);
     setNotice(message);
@@ -505,7 +513,13 @@ export default function App() {
               }}>{content}</a> : <button key={id} type="button" className={className} aria-current={current} onClick={openSection}>{content}</button>;
             })}
           </nav>
-          <div className="sidebar-account"><div className="account-profile"><span className="account-avatar" aria-hidden="true">{user.display_name?.slice(0, 1) || 'V'}</span><div className="account-meta"><strong>{user.display_name}</strong><span>{iqaAccount ? 'Institutional Quality Assurance' : collegeAccount ? collegeRole : 'Vice President for Academic Affairs'}</span></div></div><button type="button" className="sidebar-signout" onClick={handleLogout} disabled={signingOut}><PortalIcon name="logout" /><span>{signingOut ? 'Signing out…' : 'Log out'}</span></button></div>
+          <div className="sidebar-account">
+            <div className="account-profile">
+              <AccountAvatar name={user.display_name} src={user.photo_version && `${ACCOUNT_PHOTO_API}?v=${user.photo_version}`} />
+              <div className="account-meta"><strong>{user.display_name}</strong><span>{iqaAccount ? 'Institutional Quality Assurance' : collegeAccount ? collegeRole : 'Vice President for Academic Affairs'}</span></div>
+            </div>
+            <button type="button" className="sidebar-signout" onClick={handleLogout} disabled={signingOut}><PortalIcon name="logout" /><span>{signingOut ? 'Signing out…' : 'Log out'}</span></button>
+          </div>
         </div>
       </aside>
       <main className="portal-main" id="portal-content" tabIndex={-1}>
@@ -649,7 +663,8 @@ export default function App() {
           <div className="managed-scorecards"><div className="managed-heading"><strong>{scorecardsYear ? `Measures for ${scorecardsYear}` : 'Current measures'}</strong><span>{overviewLoading ? 'Loading…' : overviewError ? 'Unavailable' : `${visibleScorecards.length} of ${scorecards.length} shown`}</span>{!overviewLoading && !overviewError && scorecards.length > LIST_PREVIEW_LIMIT && <button type="button" className="outline-button" aria-expanded={showAllScorecards} onClick={() => setShowAllScorecards((showing) => !showing)}>{showAllScorecards ? 'Show less' : `See more (${scorecards.length - visibleScorecards.length} remaining)`}</button>}<YearSelect selectedYear={scorecardsYear} onChange={(year) => { setShowAllScorecards(false); setScorecardsYear(year); }} /></div>
             {overviewLoading ? <div className="managed-empty" role="status">Loading KPI scorecards…</div> : overviewError ? <div className="managed-empty" role="alert">{overviewError} <button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div> : scorecards.length === 0 ? <div className="managed-empty">{scorecardsYear ? `No institutional measures for ${scorecardsYear}.` : 'No institutional measures have been added yet.'}</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th>{user.role === 'vpaa' && <th>ACTIONS</th>}</tr></thead><tbody>{visibleScorecards.map((item) => <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(item.target_value)} {item.unit}</td><td>{item.actual_value === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(item.actual_value)} ${item.unit}`}</td>{user.role === 'vpaa' && <td><button type="button" className="outline-button" aria-label={`Edit ${item.indicator}, ${item.academic_year}`} onClick={() => openMeasureEditor(item)}>Edit</button></td>}</tr>)}</tbody></table></div>}
           </div>
-        </div> : currentSection === MY_ACCOUNT_NAV_ITEM.id ? <MyAccount endpoint={ACCOUNT_API} /> : currentSection === 'student-requests' ? <StudentRequests
+        </div> : currentSection === MY_ACCOUNT_NAV_ITEM.id ? <MyAccount key={user.id} endpoint={ACCOUNT_API}
+          photoEndpoint={ACCOUNT_PHOTO_API} onPhotoSaved={updateAccountPhoto} /> : currentSection === 'student-requests' ? <StudentRequests
           endpoint={STUDENT_REQUESTS_API}
           submissionId={studentSubmission}
           isVp={user.role === 'vpaa'}

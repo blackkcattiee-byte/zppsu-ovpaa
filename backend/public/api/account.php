@@ -20,7 +20,9 @@ respond(function (): array {
     }
 
     $pdo = db();
-    $query = $pdo->prepare('SELECT display_name, email, role, password_hash FROM accounts WHERE id = ? AND active = TRUE');
+    $query = $pdo->prepare('SELECT a.display_name, a.email, a.role, a.password_hash, p.version AS photo_version
+        FROM accounts a LEFT JOIN account_photos p ON p.account_id = a.id
+        WHERE a.id = ? AND a.active = TRUE');
     $query->execute([$user['id']]);
     $account = $query->fetch();
     if (!$account || !portal_account_allowed($account['email'])) {
@@ -34,12 +36,9 @@ respond(function (): array {
         'cte_dean' => 'CTE Dean',
         'cte_chair' => 'CTE Chair',
         'iqa' => 'Institutional Quality Assurance',
-        default => null,
+        'vpaa' => 'Vice President for Academic Affairs',
+        default => $account['role'],
     };
-    if ($roleLabel === null) {
-        http_response_code(403);
-        return ['error' => 'My Account is available to CET, CTE, and IQA users.'];
-    }
 
     if ($method === 'GET') {
         return ['profile' => [
@@ -47,6 +46,7 @@ respond(function (): array {
             'username' => $account['email'],
             'email' => $account['email'],
             'role_label' => $roleLabel,
+            'photo_version' => $account['photo_version'],
         ], 'minimum_password_length' => PORTAL_MIN_PASSWORD_LENGTH];
     }
 

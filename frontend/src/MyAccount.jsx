@@ -1,4 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import AccountAvatar from './AccountAvatar.jsx';
+
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
 
 const PASSWORD_FIELDS = [
   { name: 'current_password', label: 'Current Password', autoComplete: 'current-password' },
@@ -6,7 +10,89 @@ const PASSWORD_FIELDS = [
   { name: 'confirm_password', label: 'Confirm New Password', autoComplete: 'new-password' },
 ];
 
-export default function MyAccount({ endpoint }) {
+function AccountPhotoForm({ profile, endpoint, onSaved }) {
+  const input = useRef(null);
+  const [selection, setSelection] = useState(null);
+  const [previewReady, setPreviewReady] = useState(false);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const previewUrl = selection?.url;
+  const savedUrl = profile.photo_version && `${endpoint}?v=${profile.photo_version}`;
+
+  useEffect(() => {
+    if (previewUrl) return () => URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
+
+  function selectPhoto(event) {
+    const file = event.currentTarget.files?.[0];
+    setSelection(null);
+    setPreviewReady(false);
+    setError('');
+    setSaved(false);
+    if (!file) return;
+    if ((file.type && !PHOTO_TYPES.includes(file.type)) || file.size === 0 || file.size > MAX_PHOTO_BYTES) {
+      event.currentTarget.value = '';
+      setError(file.size > MAX_PHOTO_BYTES ? 'Choose a picture that is 4 MB or smaller.' : 'Choose a valid JPEG, PNG, or WebP picture.');
+      return;
+    }
+    setSelection({ file, url: URL.createObjectURL(file) });
+  }
+
+  function clearSelection() {
+    if (input.current) input.current.value = '';
+    setSelection(null);
+    setPreviewReady(false);
+    setError('');
+  }
+
+  async function savePhoto(event) {
+    event.preventDefault();
+    if (!previewReady || !selection || saving) return;
+    setError('');
+    setSaving(true);
+    try {
+      const response = await fetch(endpoint, {
+        method: 'PATCH',
+        credentials: 'include',
+        body: selection.file,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.photo_version) throw new Error(data.error || 'Could not save your profile picture.');
+      onSaved(data.photo_version);
+      clearSelection();
+      setSaved(true);
+    } catch (failure) {
+      setError(failure instanceof TypeError ? 'Could not connect to save your profile picture.' : failure.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <form className="account-photo-form" onSubmit={savePhoto}>
+    <AccountAvatar className="account-photo-preview" name={profile.display_name} src={previewUrl || savedUrl}
+      onLoad={previewUrl ? () => setPreviewReady(true) : undefined}
+      onError={previewUrl ? () => {
+        clearSelection();
+        setError('Choose a picture that can be opened.');
+      } : undefined} />
+    <div className="account-photo-controls">
+      <label htmlFor="account-photo">Profile picture</label>
+      <p id="account-photo-hint" className="account-field-feedback">JPEG, PNG, or WebP, up to 4 MB.</p>
+      <input id="account-photo" type="file" accept={PHOTO_TYPES.join(',')} ref={input}
+        disabled={saving} aria-describedby={error ? 'account-photo-hint account-photo-error' : 'account-photo-hint'}
+        onChange={selectPhoto} />
+      <div className="account-photo-actions">
+        <button type="submit" className="submit-button" disabled={!previewReady || saving}>{saving ? 'Saving picture…' : 'Save picture'}</button>
+        {selection && <button type="button" className="outline-button" onClick={clearSelection} disabled={saving}>Cancel</button>}
+      </div>
+      {error && <p id="account-photo-error" className="account-field-feedback" role="alert">{error}</p>}
+      {saved && <p className="account-success" role="status">Your profile picture has been updated.</p>}
+    </div>
+  </form>;
+}
+
+export default function MyAccount({ endpoint, photoEndpoint, onPhotoSaved }) {
   const [account, setAccount] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -76,6 +162,10 @@ export default function MyAccount({ endpoint }) {
   return <div className="dashboard-content my-account-page">
     <section className="scorecard-panel" aria-labelledby="account-profile-heading">
       <div className="panel-heading"><h2 id="account-profile-heading">Profile</h2></div>
+      <AccountPhotoForm profile={profile} endpoint={photoEndpoint} onSaved={(version) => {
+        setAccount((current) => ({ ...current, profile: { ...current.profile, photo_version: version } }));
+        onPhotoSaved(version);
+      }} />
       <dl className="account-details">
         <div><dt>Full Name</dt><dd>{profile.display_name}</dd></div>
         <div><dt>Username</dt><dd>{profile.username}</dd></div>
@@ -106,7 +196,7 @@ export default function MyAccount({ endpoint }) {
           })}
         </fieldset>
         {saveError && <p className="dashboard-error" role="alert">{saveError}</p>}
-        {saved && <p className="account-password-success" role="status">Your password has been changed.</p>}
+        {saved && <p className="account-success" role="status">Your password has been changed.</p>}
         <button type="submit" className="submit-button" disabled={saving}>{saving ? 'Changing password…' : 'Change Password'}</button>
       </form>
     </section>

@@ -16,10 +16,16 @@ session_set_cookie_params([
 session_start();
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-    $user = portal_session_user();
-    http_response_code($user ? 200 : 401);
-    echo json_encode($user ? ['user' => $user] : ['error' => 'Not signed in.']);
-    exit;
+    respond(function (): array {
+        $user = portal_session_user();
+        if (!$user) {
+            http_response_code(401);
+            return ['error' => 'Not signed in.'];
+        }
+        $query = db()->prepare('SELECT version FROM account_photos WHERE account_id = ?');
+        $query->execute([$user['id']]);
+        return ['user' => $user + ['photo_version' => $query->fetchColumn() ?: null]];
+    });
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -59,7 +65,10 @@ if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') {
 }
 
 respond(function () use ($email, $password): array {
-    $query = db()->prepare('SELECT id, display_name, email, role, password_hash, password_reset_version FROM accounts WHERE email = :email AND active = TRUE');
+    $query = db()->prepare('SELECT a.id, a.display_name, a.email, a.role, a.password_hash,
+            a.password_reset_version, p.version AS photo_version
+        FROM accounts a LEFT JOIN account_photos p ON p.account_id = a.id
+        WHERE a.email = :email AND a.active = TRUE');
     $query->execute(['email' => $email]);
     $account = $query->fetch();
     if (!$account || !portal_account_allowed($account['email']) || !password_verify($password, $account['password_hash'])) {
@@ -75,5 +84,5 @@ respond(function () use ($email, $password): array {
         'email' => $account['email'],
         'role' => $account['role'],
     ];
-    return ['user' => $_SESSION['user']];
+    return ['user' => $_SESSION['user'] + ['photo_version' => $account['photo_version']]];
 });
