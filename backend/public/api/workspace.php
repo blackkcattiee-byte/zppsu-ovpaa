@@ -206,10 +206,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
             case 'assignments':
                 $requestId = null;
                 if (isset($_GET['request_id'])) {
-                    if (!$isDepartmentAccount) {
-                        http_response_code(403);
-                        return ['error' => 'Only college accounts can open board exam request entry.'];
-                    }
                     $requestId = board_exam_positive_integer($_GET['request_id']);
                     if (!$requestId) {
                         http_response_code(400);
@@ -280,10 +276,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                     $request = $statement->fetch();
                     if (!$request) {
                         http_response_code(404);
-                        return ['error' => 'Board exam request not found for your college.'];
+                        return ['error' => $isDepartmentAccount ? 'Board exam request not found for your college.' : 'Board exam request not found.'];
                     }
-                    [$scope, $recordParams] = board_exam_directory_scope(null, $departmentName, passingOnly: false, publishedOnly: false);
-                    $students = board_exam_workspace_records($pdo, $scope . ' AND b.request_id = ?', [...$recordParams, $requestId]);
+                    [$scope, $recordParams] = board_exam_directory_scope(
+                        null, $isDepartmentAccount ? $departmentName : null,
+                        passingOnly: false, publishedOnly: false, requestId: $requestId
+                    );
+                    $students = board_exam_workspace_records($pdo, $scope, $recordParams);
+                    if (!$isDepartmentAccount) {
+                        return ['request' => $request, 'students' => $students];
+                    }
                     $lookups['programs'] = array_values(array_filter(
                         $lookups['programs'], static fn (array $program) => $program['department'] === $departmentName
                     ));

@@ -7,12 +7,19 @@ function board_exam_directory_scope(
     int $departmentId = 0,
     int $programId = 0,
     bool $passingOnly = true,
-    bool $publishedOnly = true
+    bool $publishedOnly = true,
+    ?int $requestId = null
 ): array {
-    $conditions = ["d.name IN ('College of Engineering and Technology', 'College of Teacher Education')"];
+    $conditions = [];
+    $params = [];
+    if ($requestId !== null) {
+        $conditions[] = 'b.request_id = ?';
+        $params[] = $requestId;
+    } else {
+        $conditions[] = "d.name IN ('College of Engineering and Technology', 'College of Teacher Education')";
+    }
     if ($passingOnly) $conditions[] = "b.result = 'passed'";
     if ($publishedOnly) $conditions[] = "b.review_status IN ('legacy', 'approved')";
-    $params = [];
     if ($department !== null) {
         $conditions[] = 'd.name = ?';
         $params[] = $department;

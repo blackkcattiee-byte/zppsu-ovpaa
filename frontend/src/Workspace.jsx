@@ -134,12 +134,9 @@ function BoardExamRequestTable({ title, items, emptyMessage, loading, loadError,
           <thead><tr>{columns.map(([key, label]) => <th key={key} scope="col">{label.toUpperCase()}</th>)}</tr></thead>
           <tbody>{visibleItems.map((item) => <tr key={item.id}
             className={onOpen ? 'board-student-row' : undefined}
-            onClick={onOpen ? () => onOpen(item.id) : undefined}>
+            onClick={onOpen ? (event) => onOpen(item.id, event.currentTarget.querySelector('button')) : undefined}>
             {columns.map(([key]) => <td key={key}>{onOpen && key === 'title'
-              ? <button type="button" className="panel-link board-request-link" onClick={(event) => {
-                event.stopPropagation();
-                onOpen(item.id);
-              }}>{item.title}</button>
+              ? <button type="button" className="panel-link board-request-link">{item.title}</button>
               : key === 'status' ? (item.status === 'open' ? 'Open' : 'Closed') : displayValue(item[key], key)}</td>)}
           </tr>)}</tbody>
         </table>
@@ -405,11 +402,11 @@ async function loadBoardExamRequest(requestId, signal) {
 
 const boardExamEntryFields = MODULES['board-exams'].fields.filter(([key]) => key !== 'request_id');
 const requestStudentColumns = [
-  ['student_name', 'Student'], ['student_number', 'Student ID'], ['program', 'Program'], ['campus', 'Campus'],
+  ['student_name', 'Student'], ['student_number', 'Student ID'], ['department', 'Department'], ['program', 'Program'], ['campus', 'Campus'],
   ['exam_batch', 'Batch'], ['result', 'Exam outcome'], ['percentile', 'Score (%)'], ['review_status', 'Review status'],
 ];
 
-function BoardExamRequestDetail({ requestId, onBack }) {
+function BoardExamRequestDetail({ requestId, isCollege, onBack }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -426,6 +423,7 @@ function BoardExamRequestDetail({ requestId, onBack }) {
   const reviewTrigger = useRef(null);
   const request = data?.request;
   const students = data?.students || [];
+  const columns = isCollege ? requestStudentColumns.filter(([key]) => key !== 'department') : requestStudentColumns;
   const requestYear = String(request?.academic_year || '').match(/\b\d{4}\b/)?.[0] || '';
   const form = {
     program_id: String(request?.program_id || ''),
@@ -526,7 +524,7 @@ function BoardExamRequestDetail({ requestId, onBack }) {
     {!request && loading && <div className="managed-empty" role="status">Loading board exam request…</div>}
     {request && <>
       {message && <p className="scorecard-message" role="status">{message}</p>}
-      {request.status === 'open' ? entering
+      {isCollege && (request.status === 'open' ? entering
         ? <form className="workspace-form" onSubmit={submitStudent} ref={entryForm} aria-labelledby="board-request-entry-title">
           <div className="workspace-form-heading"><strong id="board-request-entry-title">Enter board exam outcome</strong><span>Required fields are marked with *.</span></div>
           {error && <div className="dashboard-error board-request-error" role="alert">{error}</div>}
@@ -536,7 +534,7 @@ function BoardExamRequestDetail({ requestId, onBack }) {
           </fieldset>
         </form>
         : <div className="board-request-actions"><button type="button" className="outline-button" ref={addButton} onClick={addAnotherStudent}>Add another student</button></div>
-        : <p className="board-request-closed">This request is closed for new student entries.</p>}
+        : <p className="board-request-closed">This request is closed for new student entries.</p>)}
       <section className="managed-scorecards workspace-table" aria-labelledby="request-students-title" aria-busy={loading}>
         <div className="managed-heading"><strong id="request-students-title" role="heading" aria-level={3}>Students submitted for this request</strong>
           <span>{students.length} {students.length === 1 ? 'student' : 'students'}</span>
@@ -544,9 +542,9 @@ function BoardExamRequestDetail({ requestId, onBack }) {
         </div>
         {students.length > 0 ? <div className="scorecard-table-wrap" role="region" aria-label="Submitted students" tabIndex={0}>
           <table className="scorecard-table">
-            <thead><tr>{requestStudentColumns.map(([key, label]) => <th scope="col" key={key}>{label}</th>)}</tr></thead>
-            <tbody>{students.map((student) => <tr key={student.id}>{requestStudentColumns.map(([key]) => <td key={key}>
-              {key === 'student_name' ? <button type="button" className="panel-link board-request-link" onClick={(event) => {
+            <thead><tr>{columns.map(([key, label]) => <th scope="col" key={key}>{label}</th>)}</tr></thead>
+            <tbody>{students.map((student) => <tr key={student.id}>{columns.map(([key]) => <td key={key}>
+              {isCollege && key === 'student_name' ? <button type="button" className="panel-link board-request-link" onClick={(event) => {
                 reviewTrigger.current = event.currentTarget;
                 setReviewRecord(student);
               }}>{student.student_name}</button> : key === 'review_status' ? <SubmissionStatus status={student.review_status} /> : displayValue(student[key], key)}
@@ -931,6 +929,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
   const [boardExamSearch, setBoardExamSearch] = useState('');
   const [boardExamBatch, setBoardExamBatch] = useState('all');
   const [boardRequestId, setBoardRequestId] = useState(null);
+  const requestTrigger = useRef(null);
   const [openSubmission, setOpenSubmission] = useState(null);
   const submissionTrigger = useRef(null);
   const [selectedStudent, setSelectedStudent] = useState(null);
@@ -1145,7 +1144,7 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
     </header>}
     {loadError && <div className="dashboard-error load-error" role="alert"><span>{loadError}</span><button type="button" className="outline-button" onClick={() => setRefresh((value) => value + 1)}>Try again</button></div>}
     {error && <div className="dashboard-error" role="alert">{error}</div>}
-    {config.fields && !isBoardExam && !loadError && (section !== 'accreditation' || isIqa) && (section !== 'faculty' || isIqa) && (section !== 'assignments' || isVpaa) && <form className="workspace-form" onSubmit={section === 'faculty' ? saveFaculty : save}><div className="workspace-form-heading"><strong>{section === 'assignments' ? 'Request board exam records' : editingFaculty ? 'Update faculty record' : 'Add a record'}</strong><span>Required fields are marked with *.</span></div><div className="workspace-fields">
+    {config.fields && !isBoardExam && !loadError && (section !== 'accreditation' || isIqa) && (section !== 'faculty' || isIqa) && (section !== 'assignments' || (isVpaa && !boardRequestId)) && <form className="workspace-form" onSubmit={section === 'faculty' ? saveFaculty : save}><div className="workspace-form-heading"><strong>{section === 'assignments' ? 'Request board exam records' : editingFaculty ? 'Update faculty record' : 'Add a record'}</strong><span>Required fields are marked with *.</span></div><div className="workspace-fields">
       <WorkspaceFields fields={config.fields} data={data} section={section} form={form} setForm={setForm} />
       {section === 'faculty' && <fieldset className="faculty-study-fields">
         <legend>Graduate studies in progress</legend>
@@ -1204,18 +1203,30 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
         </tr>)}</tbody></table></div>
       </div>}
       {!loading && !loadError && !editingFaculty && selectedFaculty && filteredFaculty.some((record) => record.id === selectedFaculty.id) && <FacultyProfileDialog key={selectedFaculty.id} faculty={selectedFaculty} isIqa={isIqa} onClose={() => setSelectedFaculty(null)} onEdit={(faculty) => startEdit(faculty)} onPhotoUploaded={() => setRefresh((value) => value + 1)} />}
-    </section> : section === 'assignments' ? (boardRequestId ? <BoardExamRequestDetail key={boardRequestId} requestId={boardRequestId} onBack={() => {
-      setBoardRequestId(null);
-      setRefresh((value) => value + 1);
-      requestAnimationFrame(() => document.getElementById('workspace-heading')?.focus());
-    }} /> : <BoardExamRequestTables
-        items={records}
-        year={pageYear}
-        onYearChange={setPageYearOverride}
-        loading={loading}
-        loadError={loadError}
-        onOpen={isCollege ? setBoardRequestId : undefined}
-      />) : config.columns && <>
+    </section> : section === 'assignments' ? <>
+      <div hidden={Boolean(boardRequestId)}>
+        <BoardExamRequestTables
+          items={records}
+          year={pageYear}
+          onYearChange={setPageYearOverride}
+          loading={loading}
+          loadError={loadError}
+          onOpen={isCollege || isVpaa ? (id, trigger) => {
+            requestTrigger.current = trigger;
+            setBoardRequestId(id);
+          } : undefined}
+        />
+      </div>
+      {boardRequestId && <BoardExamRequestDetail key={boardRequestId} requestId={boardRequestId} isCollege={isCollege} onBack={() => {
+        setBoardRequestId(null);
+        if (isCollege) setRefresh((value) => value + 1);
+        requestAnimationFrame(() => {
+          const trigger = requestTrigger.current;
+          if (!isCollege && trigger?.isConnected) trigger.focus();
+          else document.getElementById('workspace-heading')?.focus();
+        });
+      }} />}
+    </> : config.columns && <>
       {isBoardExam && <div className="faculty-tools board-exam-tools">
         <label className="board-exam-search"><span>Search student outcomes</span><input type="search" value={boardExamSearch} onChange={(event) => setBoardExamSearch(event.target.value)} placeholder="Student name, number, program, campus, year…" /></label>
         <label><span>Department</span><select value={boardDepartmentFilter} onChange={(event) => { setBoardDepartmentFilter(event.target.value); setBoardProgramFilter(''); setShowAllRecords(false); }}><option value="">{isCollege ? ownDepartmentName : 'All departments'}</option>{!isCollege && boardDepartments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label>
