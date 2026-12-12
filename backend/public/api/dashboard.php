@@ -275,6 +275,7 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
         'faculty_overview' => array_map('intval', $facultyOverview),
         'faculty_education' => $facultyEducation,
         'board_exam_overview' => $boardOverview,
+        'open_board_exam_requests' => board_exam_request_rows($pdo, openPreviewLimit: 5),
         'departments' => $departments,
         'accreditation_attention' => $accreditationAttention,
     ];

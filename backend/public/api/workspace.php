@@ -218,82 +218,24 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                         return ['error' => 'Choose a valid board exam request.'];
                     }
                 }
-                $conditions = [BOARD_EXAM_REQUEST_PROGRAM_SCOPE_SQL];
-                $params = [];
-                if ($isDepartmentAccount) {
-                    $conditions[] = 'recipient.name = ?';
-                    $params[] = $departmentName;
+                $recipientId = $requestId === null ? 0 : $departmentFilterId;
+                if ($requestId !== null && isset($_GET['department_id']) && $recipientId === 0) {
+                    http_response_code(400);
+                    return ['error' => 'Choose a valid department.'];
                 }
-                if ($requestId !== null && isset($_GET['department_id'])) {
-                    if ($departmentFilterId === 0) {
-                        http_response_code(400);
-                        return ['error' => 'Choose a valid department.'];
-                    }
-                    $conditions[] = 'recipient.id = ?';
-                    $params[] = $departmentFilterId;
-                }
-                if ($selectedYear !== null) {
-                    $conditions[] = 'r.academic_year ~ ?';
-                    $params[] = "(^|[^0-9]){$selectedYear}([^0-9]|$)";
-                }
+                $department = $isDepartmentAccount ? $departmentName : null;
+                $requests = board_exam_request_rows($pdo, $department, $selectedYear, $requestId, $recipientId);
                 if ($requestId !== null) {
-                    $conditions[] = 'r.id = ?';
-                    $params[] = $requestId;
-                }
-                $receivers = BOARD_EXAM_REQUEST_RECIPIENTS_SQL;
-                $recordVisibility = $isDepartmentAccount ? '' : "AND b.review_status <> 'draft'";
-                $where = implode(' AND ', $conditions);
-                $statement = $pdo->prepare("SELECT r.id, r.title, r.instructions, r.academic_year, r.exam_name, r.due_date, r.status,
-                        r.program_id, recipient.id AS department_id, recipient.name AS department,
-                        a.display_name AS created_by,
-                        COALESCE(rp.name, scope.programs, 'All board exam programs') AS program,
-                        submissions.records_entered,
-                        CASE
-                            WHEN submissions.has_returned THEN 'returned'
-                            WHEN submissions.has_pending THEN 'pending'
-                            WHEN submissions.has_draft THEN 'draft'
-                            WHEN submissions.has_approval THEN 'approved'
-                            WHEN submissions.records_entered > 0 THEN 'legacy'
-                            WHEN r.status = 'open' THEN 'awaiting_submission'
-                            ELSE 'closed'
-                        END AS submission_status,
-                        CASE
-                            WHEN submissions.has_returned OR submissions.has_pending OR submissions.has_draft THEN 'current'
-                            WHEN submissions.has_approval THEN 'approved'
-                            WHEN r.status = 'open' THEN 'current'
-                            ELSE 'closed'
-                        END AS request_group
-                    FROM kpi_requests r
-                    JOIN accounts a ON a.id = r.created_by
-                    {$receivers}
-                    LEFT JOIN LATERAL (
-                        SELECT STRING_AGG(p.name, ' · ' ORDER BY p.name) AS programs
-                        FROM programs p
-                        WHERE p.board_exam = TRUE AND p.department_id = recipient.id
-                    ) scope ON r.program_id IS NULL
-                    CROSS JOIN LATERAL (
-                        SELECT COUNT(*)::int AS records_entered,
-                               BOOL_OR(b.review_status = 'returned') AS has_returned,
-                               BOOL_OR(b.review_status = 'pending') AS has_pending,
-                               BOOL_OR(b.review_status = 'draft') AS has_draft,
-                               BOOL_OR(b.review_status = 'approved') AS has_approval
-                        FROM board_exam_records b
-                        JOIN programs p ON p.id = b.program_id
-                        WHERE b.request_id = r.id AND p.department_id = recipient.id {$recordVisibility}
-                    ) submissions
-                    WHERE {$where}
-                    ORDER BY r.created_at DESC, r.id DESC, recipient.name");
-                $statement->execute($params);
-                if ($requestId !== null) {
-                    $request = $statement->fetch();
+                    $request = $requests[0] ?? null;
                     if (!$request) {
                         http_response_code(404);
                         return ['error' => $isDepartmentAccount ? 'Board exam request not found for your college.' : 'Board exam request not found.'];
                     }
-                    if ($statement->fetch()) {
+                    if (count($requests) > 1) {
                         http_response_code(400);
                         return ['error' => 'Choose the department for this board exam request.'];
                     }
+                    $recordVisibility = $isDepartmentAccount ? '' : "AND b.review_status <> 'draft'";
                     [$scope, $recordParams] = board_exam_directory_scope(
                         null, $request['department'], passingOnly: false, publishedOnly: false, requestId: $requestId
                     );
@@ -310,7 +252,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                     $lookups['program_campuses'] = $programCampuses->fetchAll();
                     return ['request' => $request, 'students' => $students, 'lookups' => $lookups];
                 }
-                return ['items' => $statement->fetchAll(), 'lookups' => $lookups];
+                return ['items' => $requests, 'lookups' => $lookups];
             case 'users':
                 $yearCondition = $selectedYear === null ? '' : ' WHERE EXTRACT(YEAR FROM created_at) = ' . $selectedYear;
                 $items = $pdo->query('SELECT id,display_name,email,role,active,created_at FROM accounts' . $yearCondition . ' ORDER BY display_name')->fetchAll();

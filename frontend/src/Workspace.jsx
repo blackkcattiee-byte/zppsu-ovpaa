@@ -17,6 +17,7 @@ const REVIEW_STATUSES = {
   returned: 'Returned for correction',
   legacy: 'Historical',
 };
+export const BOARD_EXAM_REQUEST_STATUSES = { awaiting_submission: 'Awaiting submission', closed: 'Closed', ...REVIEW_STATUSES };
 const YEAR_OPTIONS = Array.from({ length: Math.max(1, new Date().getFullYear() - 1999) }, (_, index) => 2000 + index);
 
 export function YearSelect({ selectedYear, onChange, label = 'Year' }) {
@@ -139,7 +140,7 @@ function BoardExamRequestTable({ title, items, emptyMessage, loading, loadError,
             onClick={onOpen ? (event) => onOpen(item, event.currentTarget.querySelector('button')) : undefined}>
             {columns.map(([key]) => <td key={key}>{onOpen && key === 'title'
               ? <button type="button" className="panel-link board-request-link">{item.title}</button>
-              : key === 'submission_status' ? ({ awaiting_submission: 'Awaiting submission', closed: 'Closed', ...REVIEW_STATUSES })[item.submission_status]
+              : key === 'submission_status' ? BOARD_EXAM_REQUEST_STATUSES[item.submission_status]
                 : displayValue(item[key], key)}</td>)}
           </tr>)}</tbody>
         </table>

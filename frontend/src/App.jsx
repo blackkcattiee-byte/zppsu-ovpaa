@@ -3,7 +3,7 @@ import AccountAvatar from './AccountAvatar.jsx';
 import MyAccount from './MyAccount.jsx';
 import PasswordRecovery from './PasswordRecovery.jsx';
 import PortalIcon from './PortalIcon.jsx';
-import Workspace, { LIST_PREVIEW_LIMIT, YearSelect } from './Workspace.jsx';
+import Workspace, { BOARD_EXAM_REQUEST_STATUSES, LIST_PREVIEW_LIMIT, YearSelect } from './Workspace.jsx';
 import ScorecardEditor from './ScorecardEditor.jsx';
 import StudentRequests, { StudentRequestDashboard } from './StudentRequests.jsx';
 
@@ -172,23 +172,25 @@ function KpiStatusChart({ total, onTrack, belowTarget }) {
   </section>;
 }
 
-function BoardExamRequestDashboard({ requests, loading, error, onOpen }) {
+function BoardExamRequestDashboard({ requests, loading, error, isVp = false, onOpen }) {
   return <section className="scorecard-panel board-request-panel" aria-labelledby="board-request-dashboard-heading">
     <div className="panel-heading">
-      <h2 id="board-request-dashboard-heading">Open VPAA board exam requests</h2>
+      <h2 id="board-request-dashboard-heading">{isVp ? 'Current VPAA board exam requests' : 'Open VPAA board exam requests'}</h2>
       <button type="button" className="panel-link" onClick={onOpen}>View board exam requests <span aria-hidden="true">→</span></button>
     </div>
     {loading ? <div className="managed-empty" role="status">Loading board exam requests…</div>
-      : error ? <div className="managed-empty">Board exam requests are unavailable.</div>
-      : !requests?.length ? <div className="managed-empty" role="status">No open board exam requests.</div>
+      : error || !Array.isArray(requests) ? <div className="managed-empty">Board exam requests are unavailable.</div>
+      : requests.length === 0 ? <div className="managed-empty" role="status">No open board exam requests.</div>
       : <div className="scorecard-table-wrap" role="region" aria-labelledby="board-request-dashboard-heading" tabIndex={0}>
         <table className="scorecard-table">
-          <thead><tr><th scope="col">Request</th><th scope="col">Board exam</th><th scope="col">Year</th><th scope="col">Due date</th></tr></thead>
-          <tbody>{requests.map((request) => <tr key={request.id}>
+          <thead><tr><th scope="col">Request</th>{isVp && <th scope="col">Department</th>}<th scope="col">Board exam</th><th scope="col">Year</th><th scope="col">Due date</th>{isVp && <th scope="col">Submission status</th>}</tr></thead>
+          <tbody>{requests.map((request) => <tr key={`${request.id}:${request.department_id ?? ''}`}>
             <td><strong>{request.title}</strong></td>
+            {isVp && <td>{request.department}</td>}
             <td>{request.exam_name}{request.program && <small>{request.program}</small>}</td>
             <td>{request.academic_year}</td>
             <td>{request.due_date ? <time dateTime={request.due_date}>{request.due_date}</time> : '—'}</td>
+            {isVp && <td>{BOARD_EXAM_REQUEST_STATUSES[request.submission_status]}</td>}
           </tr>)}</tbody>
         </table>
       </div>}
@@ -583,6 +585,8 @@ export default function App() {
             <div><h2>Institutional overview</h2><p>Academic records, board exam results, accreditation, and KPI performance.</p></div>
             <span className="reporting-year">Reporting year <strong>{dashboardYear || 'All years'}</strong></span>
           </div>
+          <BoardExamRequestDashboard requests={overview?.open_board_exam_requests} loading={overviewLoading}
+            error={overviewError} isVp onOpen={() => navigate('assignments')} />
           <StudentRequestDashboard endpoint={STUDENT_REQUESTS_API} isVp onOpen={openStudentRequests} />
           <form className="dashboard-filters" onSubmit={(event) => {
             event.preventDefault();

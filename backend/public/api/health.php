@@ -9,6 +9,7 @@ respond(function () {
     $pdo->query('SELECT status, version FROM vp_student_submissions LIMIT 0');
     $features = ['board_exam_review', 'board_exam_reporting', 'board_exam_request_groups', 'board_exam_request_entry', 'board_exam_request_save', 'board_exam_save_readback', 'board_exam_save_returns_row', 'board_exam_graduation_year', 'board_exam_row_actions', 'kpi_scorecard_edit', 'kpi_scorecard_choices', 'vp_student_requests', 'vpaa_decision_support', 'vpaa_decision_reporting_periods'];
     $features[] = 'board_exam_department_submissions';
+    $features[] = 'vpaa_board_exam_request_dashboard';
     if (decision_support_ai_available()) $features[] = 'vpaa_ai_briefings';
     return [
         'status' => 'ok',

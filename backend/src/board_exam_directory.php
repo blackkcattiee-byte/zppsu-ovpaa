@@ -15,6 +15,81 @@ const BOARD_EXAM_REQUEST_RECIPIENTS_SQL = "
     LEFT JOIN programs rp ON rp.id = r.program_id";
 const BOARD_EXAM_REQUEST_PROGRAM_SCOPE_SQL = '(r.program_id IS NULL OR (rp.board_exam AND rp.department_id = recipient.id))';
 
+function board_exam_request_rows(
+    PDO $pdo,
+    ?string $department = null,
+    ?int $year = null,
+    ?int $requestId = null,
+    int $recipientId = 0,
+    ?int $openPreviewLimit = null
+): array {
+    $conditions = [BOARD_EXAM_REQUEST_PROGRAM_SCOPE_SQL];
+    $params = [];
+    if ($department !== null) {
+        $conditions[] = 'recipient.name = ?';
+        $params[] = $department;
+    }
+    if ($year !== null) {
+        $conditions[] = 'r.academic_year ~ ?';
+        $params[] = "(^|[^0-9]){$year}([^0-9]|$)";
+    }
+    if ($requestId !== null) {
+        $conditions[] = 'r.id = ?';
+        $params[] = $requestId;
+    }
+    if ($recipientId > 0) {
+        $conditions[] = 'recipient.id = ?';
+        $params[] = $recipientId;
+    }
+    if ($openPreviewLimit !== null) $conditions[] = "r.status = 'open'";
+    $receivers = BOARD_EXAM_REQUEST_RECIPIENTS_SQL;
+    $recordVisibility = $department === null ? "AND b.review_status <> 'draft'" : '';
+    $where = implode(' AND ', $conditions);
+    $previewLimit = $openPreviewLimit === null ? '' : ' LIMIT ' . $openPreviewLimit;
+    $statement = $pdo->prepare("SELECT r.id, r.title, r.instructions, r.academic_year, r.exam_name, r.due_date, r.status,
+            r.program_id, recipient.id AS department_id, recipient.name AS department,
+            a.display_name AS created_by,
+            COALESCE(rp.name, scope.programs, 'All board exam programs') AS program,
+            submissions.records_entered,
+            CASE
+                WHEN submissions.has_returned THEN 'returned'
+                WHEN submissions.has_pending THEN 'pending'
+                WHEN submissions.has_draft THEN 'draft'
+                WHEN submissions.has_approval THEN 'approved'
+                WHEN submissions.records_entered > 0 THEN 'legacy'
+                WHEN r.status = 'open' THEN 'awaiting_submission'
+                ELSE 'closed'
+            END AS submission_status,
+            CASE
+                WHEN submissions.has_returned OR submissions.has_pending OR submissions.has_draft THEN 'current'
+                WHEN submissions.has_approval THEN 'approved'
+                WHEN r.status = 'open' THEN 'current'
+                ELSE 'closed'
+            END AS request_group
+        FROM kpi_requests r
+        JOIN accounts a ON a.id = r.created_by
+        {$receivers}
+        LEFT JOIN LATERAL (
+            SELECT STRING_AGG(p.name, ' · ' ORDER BY p.name) AS programs
+            FROM programs p
+            WHERE p.board_exam = TRUE AND p.department_id = recipient.id
+        ) scope ON r.program_id IS NULL
+        CROSS JOIN LATERAL (
+            SELECT COUNT(*)::int AS records_entered,
+                   BOOL_OR(b.review_status = 'returned') AS has_returned,
+                   BOOL_OR(b.review_status = 'pending') AS has_pending,
+                   BOOL_OR(b.review_status = 'draft') AS has_draft,
+                   BOOL_OR(b.review_status = 'approved') AS has_approval
+            FROM board_exam_records b
+            JOIN programs p ON p.id = b.program_id
+            WHERE b.request_id = r.id AND p.department_id = recipient.id {$recordVisibility}
+        ) submissions
+        WHERE {$where}
+        ORDER BY r.created_at DESC, r.id DESC, recipient.name" . $previewLimit);
+    $statement->execute($params);
+    return $statement->fetchAll();
+}
+
 function board_exam_directory_scope(
     ?int $year,
     ?string $department = null,

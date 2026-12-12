@@ -116,14 +116,14 @@ export function StudentRequestDashboard({ endpoint, isVp, onOpen }) {
   return <section className="scorecard-panel student-request-panel" aria-labelledby="student-request-dashboard-heading">
     <div className="panel-heading">
       <div>
-        <h2 id="student-request-dashboard-heading">{isVp ? 'VP Student Requests' : 'VP Student Request notifications'}</h2>
-        <p>{isVp ? 'Send requests and review college submissions.' : 'Requests from the VP and updates on your submissions.'}</p>
+        <h2 id="student-request-dashboard-heading">{isVp ? 'Student list requests' : 'VP Student Request notifications'}</h2>
+        <p>{isVp ? 'Request a list of students from existing board exam records.' : 'Requests from the VP and updates on your submissions.'}</p>
       </div>
-      <button type="button" className="panel-link" onClick={() => onOpen()}>View all requests <span aria-hidden="true">→</span></button>
+      <button type="button" className="panel-link" onClick={() => onOpen()}>{isVp ? 'View student list requests' : 'View all requests'} <span aria-hidden="true">→</span></button>
     </div>
     {error && <RequestLoadError error={error} onRetry={reload} />}
     {data?.items?.length ? <RequestRows items={data.items} isVp={isVp} onOpen={onOpen} />
-      : !error && <div className="managed-empty" role="status">{loading ? 'Loading student requests…' : 'No student requests yet.'}</div>}
+      : !error && (loading || !isVp) && <div className="managed-empty" role="status">{loading ? 'Loading student requests…' : 'No student requests yet.'}</div>}
   </section>;
 }
 
