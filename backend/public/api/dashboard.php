@@ -128,6 +128,7 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
     if ($isDepartmentAccount) {
         $department = $departmentName;
         [$boardScope, $boardParams] = board_exam_directory_scope($selectedYear, $department, passingOnly: false);
+        $boardScope .= ' AND ' . board_exam_outcome_scope();
         $count = $pdo->prepare('SELECT COUNT(*)' . $boardScope);
         $count->execute($boardParams);
         $records = (int) $count->fetchColumn();
@@ -170,6 +171,7 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
     $facultyYearCondition = $selectedYear === null ? '' : ' AND q.year_completed=' . $selectedYear;
     $requestYearCondition = $selectedYear === null ? '' : " AND r.academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
     [$boardScope, $boardParams] = board_exam_directory_scope($selectedYear, departmentId: $departmentId, passingOnly: false);
+    $boardScope .= ' AND ' . board_exam_outcome_scope();
     $boardStatement = $pdo->prepare(
         "SELECT CASE WHEN GROUPING(c.id) = 0 THEN 'all'
                      WHEN GROUPING(d.id) = 0 THEN 'department'
@@ -199,6 +201,38 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
         ];
     }
     $boardOverview['passing_breakdown'] = $passingBreakdown;
+
+    // Preserve the full board-exam timeline even when the dashboard is filtered
+    // to a single reporting year. The selected department still applies.
+    [$historyScope, $historyParams] = board_exam_directory_scope(null, departmentId: $departmentId, passingOnly: false);
+    $historyScope .= ' AND ' . board_exam_outcome_scope();
+    $historyStatement = $pdo->prepare(
+        'SELECT ' . BOARD_EXAM_REPORTING_YEAR_SQL . " AS reporting_year,
+                COUNT(*) FILTER (WHERE b.result = 'passed') AS passed,
+                COUNT(*) FILTER (WHERE b.result = 'failed') AS failed"
+        . $historyScope . ' GROUP BY reporting_year ORDER BY reporting_year'
+    );
+    $historyStatement->execute($historyParams);
+    $historyByYear = [];
+    foreach (range(2000, 2026) as $year) {
+        $historyByYear[$year] = ['year' => $year, 'passed' => 0, 'failed' => 0, 'examinees' => 0, 'passing_rate' => null];
+    }
+    foreach ($historyStatement as $row) {
+        $year = (int) ($row['reporting_year'] ?? 0);
+        if (!isset($historyByYear[$year])) continue;
+        $passed = (int) $row['passed'];
+        $failed = (int) $row['failed'];
+        $examinees = $passed + $failed;
+        $historyByYear[$year] = [
+            'year' => $year,
+            'passed' => $passed,
+            'failed' => $failed,
+            'examinees' => $examinees,
+            'passing_rate' => $examinees > 0 ? round($passed * 100 / $examinees, 1) : null,
+        ];
+    }
+    $boardOverview['annual_history'] = array_values($historyByYear);
+
     $departments = $pdo->query('SELECT id, name FROM departments ORDER BY name')->fetchAll();
     $portfolioParams = $departmentId > 0 ? [$departmentId] : [];
     $programScope = $departmentId > 0 ? ' WHERE p.department_id = ?' : '';

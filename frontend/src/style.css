@@ -84,6 +84,28 @@
 .board-passing-legend tfoot { font-weight: 700; }
 .board-passing-swatch { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; }
 @media (max-width: 700px) { .board-passing-content { grid-template-columns: 1fr; } }
+.annual-board-history { padding: 18px 21px; border-top: 1px solid #f0edec; }
+.annual-board-history-heading h3 { margin: 0; color: #453b3e; font-size: 15px; }
+.annual-board-history-heading p { margin: 5px 0 0; color: #71696b; font-size: 12px; line-height: 1.5; }
+.annual-board-history-legend { display: flex; flex-wrap: wrap; gap: 16px; margin: 17px 0 7px; color: #5e5558; font-size: 11px; }
+.annual-board-history-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.annual-board-history-legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; }
+.annual-legend-passed, .annual-bar-passed { fill: #7b1a30; background: #7b1a30; }
+.annual-legend-failed, .annual-bar-failed { fill: #d8b46f; background: #d8b46f; }
+.annual-legend-rate { height: 3px!important; border-radius: 0!important; background: #32816c; }
+.annual-board-chart { width: 100%; min-width: 0; }
+.annual-board-chart svg { display: block; width: 100%; height: 320px; overflow: visible; }
+.annual-chart-gridline line { stroke: #eee8e9; stroke-width: 1; }
+.annual-chart-gridline text, .annual-chart-year { fill: #877d80; font-family: inherit; font-size: 10px; }
+.annual-chart-year { fill: #665c5f; }
+.annual-rate-line { fill: none; stroke: #32816c; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.annual-rate-point { fill: #fff; stroke: #32816c; stroke-width: 2; }
+.annual-chart-note, .annual-board-history-empty { margin: 4px 0 0; color: #81777a; font-size: 11px; line-height: 1.5; }
+@media (max-width: 700px) {
+  .annual-board-history { padding: 15px 12px; }
+  .annual-board-chart svg { height: 280px; }
+  .annual-board-history-legend { gap: 10px; font-size: 10px; }
+}
 .faculty-overview h2 { margin: 0; font-size: 19px; }
 .faculty-overview > p { margin: 5px 0 0; color: #71696b; font-size: 12px; }
 .faculty-overview h3 { margin: 0; padding: 14px 18px; font-size: 14px; }
