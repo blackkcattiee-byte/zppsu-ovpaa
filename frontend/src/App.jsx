@@ -172,6 +172,29 @@ function KpiStatusChart({ total, onTrack, belowTarget }) {
   </section>;
 }
 
+function BoardExamRequestDashboard({ requests, loading, error, onOpen }) {
+  return <section className="scorecard-panel board-request-panel" aria-labelledby="board-request-dashboard-heading">
+    <div className="panel-heading">
+      <h2 id="board-request-dashboard-heading">Open VPAA board exam requests</h2>
+      <button type="button" className="panel-link" onClick={onOpen}>View board exam requests <span aria-hidden="true">→</span></button>
+    </div>
+    {loading ? <div className="managed-empty" role="status">Loading board exam requests…</div>
+      : error ? <div className="managed-empty">Board exam requests are unavailable.</div>
+      : !requests?.length ? <div className="managed-empty" role="status">No open board exam requests.</div>
+      : <div className="scorecard-table-wrap" role="region" aria-labelledby="board-request-dashboard-heading" tabIndex={0}>
+        <table className="scorecard-table">
+          <thead><tr><th scope="col">Request</th><th scope="col">Board exam</th><th scope="col">Year</th><th scope="col">Due date</th></tr></thead>
+          <tbody>{requests.map((request) => <tr key={request.id}>
+            <td><strong>{request.title}</strong></td>
+            <td>{request.exam_name}{request.program && <small>{request.program}</small>}</td>
+            <td>{request.academic_year}</td>
+            <td>{request.due_date ? <time dateTime={request.due_date}>{request.due_date}</time> : '—'}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
+  </section>;
+}
+
 export default function App() {
   const [view, setView] = useState('login');
   const [showPassword, setShowPassword] = useState(false);
@@ -536,6 +559,8 @@ export default function App() {
           <section className="scorecard-panel dashboard-shortcuts"><div className="panel-heading"><div><span className="panel-kicker">IQA RECORDS</span><h2>Maintain university quality records</h2><p>Record accreditation levels per program and campus, and maintain faculty appointment and qualification details.</p></div></div><div className="shortcut-actions"><button type="button" className="outline-button" onClick={() => navigate('accreditation')}>Open accreditation records</button><button type="button" className="outline-button" onClick={() => navigate('faculty')}>Open faculty records</button></div></section>
         </div> : currentSection === 'dashboard' && collegeAccount ? <div className="dashboard-content" aria-busy={overviewLoading}>
           <div className="overview-heading"><div><h2>{collegeCode} dashboard</h2><p>Student requests and board exam submissions for the {collegeName}.</p></div><YearSelect selectedYear={dashboardYear} onChange={setDashboardYear} /></div>
+          <BoardExamRequestDashboard requests={overview?.open_board_exam_requests} loading={overviewLoading}
+            error={overviewError} onOpen={() => navigate('assignments')} />
           <StudentRequestDashboard endpoint={STUDENT_REQUESTS_API} onOpen={openStudentRequests} />
           {overviewError && <div className="dashboard-error load-error" role="alert"><span>{overviewError}</span><button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div>}
           <div className="summary-grid">

@@ -804,9 +804,11 @@ body { min-width: 0; }
   .account-photo-form { grid-template-columns: minmax(0, 1fr); }
 }
 
-.student-request-panel { min-height: 0; margin-top: 0; }
-.dashboard-content > .student-request-panel { margin: 0 0 24px; }
-.student-request-panel .panel-heading { flex-wrap: wrap; gap: 12px 20px; }
+.student-request-panel, .board-request-panel { min-height: 0; margin-top: 0; }
+.dashboard-content > :is(.student-request-panel, .board-request-panel) { margin: 0 0 24px; }
+:is(.student-request-panel, .board-request-panel) .panel-heading { flex-wrap: wrap; gap: 12px 20px; }
+.board-request-panel .scorecard-table td { white-space: normal; overflow-wrap: anywhere; }
+.board-request-panel time { white-space: nowrap; }
 .student-request-panel .panel-heading h2 { overflow-wrap: anywhere; }
 .student-request-panel .panel-heading p { margin-bottom: 0; }
 .student-request-panel > .load-error { margin: 16px 20px; }

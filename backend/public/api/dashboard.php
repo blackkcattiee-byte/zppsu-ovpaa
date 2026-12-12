@@ -133,19 +133,28 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
         $records = (int) $count->fetchColumn();
         $programs = $pdo->prepare('SELECT COUNT(*) FROM programs p JOIN departments d ON d.id=p.department_id WHERE d.name=? AND p.board_exam=TRUE');
         $programs->execute([$department]);
-        $requestYearCondition = $selectedYear === null ? '' : " AND academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
-        $openRequestCount = $pdo->prepare(
-            "SELECT COUNT(*) FROM kpi_requests r LEFT JOIN departments d ON d.id = r.department_id
-             WHERE r.status = 'open' AND (r.department_id IS NULL OR d.name = ?){$requestYearCondition}"
+        $requestYearCondition = $selectedYear === null ? '' : ' AND r.academic_year ~ ?';
+        $requestParams = [$department, $department];
+        if ($selectedYear !== null) $requestParams[] = "(^|[^0-9]){$selectedYear}([^0-9]|$)";
+        $requests = $pdo->prepare(
+            "SELECT r.id, r.title, r.academic_year, r.exam_name, r.due_date, p.name AS program
+             FROM kpi_requests r
+             LEFT JOIN departments d ON d.id = r.department_id
+             LEFT JOIN programs p ON p.id = r.program_id
+             LEFT JOIN departments pd ON pd.id = p.department_id
+             WHERE r.status = 'open'
+               AND (r.department_id IS NULL OR d.name = ?)
+               AND (r.program_id IS NULL OR pd.name = ?){$requestYearCondition}
+             ORDER BY r.due_date NULLS LAST, r.created_at DESC, r.id DESC"
         );
-        $openRequestCount->execute([$department]);
-        $openRequests = (int) $openRequestCount->fetchColumn();
+        $requests->execute($requestParams);
+        $openRequests = $requests->fetchAll();
         return ['counts' => [
             'board_exam_records' => $records,
             'passed' => count_board_exam_directory_records($pdo, $selectedYear, $department),
-            'open_kpi_requests' => $openRequests,
+            'open_kpi_requests' => count($openRequests),
             'programs' => (int) $programs->fetchColumn(),
-        ], 'scorecards' => []];
+        ], 'open_board_exam_requests' => $openRequests, 'scorecards' => []];
     }
     $facultyEducation = $pdo->query(
         "SELECT COUNT(DISTINCT f.id) FILTER (WHERE q.degree_level = 'masters') AS masters,
