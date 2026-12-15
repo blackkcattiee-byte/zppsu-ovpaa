@@ -129,8 +129,19 @@ function complete_password_reset(array $input): array
             return ['error' => $invalidCode];
         }
 
-        $update = $pdo->prepare('UPDATE accounts SET password_hash = ?, password_reset_version = password_reset_version + 1 WHERE id = ?');
-        $update->execute([password_hash($password, PASSWORD_DEFAULT), $account['id']]);
+        if (password_verify($password, $account['password_hash'])) {
+            $pdo->rollBack();
+            http_response_code(422);
+            return ['error' => 'Choose a password different from your current password.'];
+        }
+
+        $passwordHash = password_hash($password, PASSWORD_DEFAULT);
+        $update = $pdo->prepare('UPDATE accounts SET password_hash = ?, password_reset_version = password_reset_version + 1
+            WHERE id = ? RETURNING password_hash');
+        $update->execute([$passwordHash, $account['id']]);
+        if ($update->fetchColumn() !== $passwordHash) {
+            throw new RuntimeException('Password reset update did not store the new password hash.');
+        }
         $delete = $pdo->prepare('DELETE FROM password_reset_codes WHERE account_id = ?');
         $delete->execute([$account['id']]);
         write_audit($pdo, $account, 'password_reset', 'account', (int) $account['id']);

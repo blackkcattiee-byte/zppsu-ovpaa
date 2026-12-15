@@ -4,17 +4,19 @@ import PortalIcon from './PortalIcon.jsx';
 export default function PasswordRecovery({ api, email, onEmailChange, onBack, onReset }) {
   const [challenge, setChallenge] = useState('');
   const [code, setCode] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [pendingAction, setPendingAction] = useState('');
   const resetting = challenge !== '';
 
-  async function submit(action) {
+  async function submit(action, form) {
     setError('');
     if (action === 'request') setMessage('');
-    if (action === 'reset' && password !== confirmation) {
+    const fields = new FormData(form);
+    const newPassword = fields.get('new-password');
+    const confirmation = fields.get('confirm-password');
+    const requestedEmail = fields.get('email');
+    if (action === 'reset' && newPassword !== confirmation) {
       setError('The new passwords do not match.');
       return;
     }
@@ -26,8 +28,8 @@ export default function PasswordRecovery({ api, email, onEmailChange, onBack, on
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(action === 'reset'
-          ? { action, challenge, code, new_password: password, confirm_password: confirmation }
-          : { action, email }),
+          ? { action, challenge, code: fields.get('code'), new_password: newPassword, confirm_password: confirmation }
+          : { action, email: requestedEmail }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -37,6 +39,7 @@ export default function PasswordRecovery({ api, email, onEmailChange, onBack, on
       } else if (action === 'reset' && data.ok) {
         onReset();
       } else if (action === 'request' && data.challenge && data.message) {
+        onEmailChange(requestedEmail);
         setChallenge(data.challenge);
         setCode('');
         setMessage(data.message);
@@ -53,29 +56,28 @@ export default function PasswordRecovery({ api, email, onEmailChange, onBack, on
   function editEmail() {
     setChallenge('');
     setCode('');
-    setPassword('');
-    setConfirmation('');
     setError('');
     setMessage('');
   }
 
-  return <form className="auth-form" onSubmit={(event) => {
+  return <form id="password-recovery-form" className="auth-form" onSubmit={(event) => {
     event.preventDefault();
-    if (!pendingAction) void submit(resetting ? 'reset' : 'request');
+    if (!pendingAction) void submit(resetting ? 'reset' : 'request', event.currentTarget);
   }}>
     {error && <div className="notice" role="alert"><span className="notice-mark" aria-hidden="true">!</span>{error}</div>}
     {message && <div className="notice" role="status"><span className="notice-mark" aria-hidden="true">i</span>{message}</div>}
     {resetting ? <>
+      <input type="hidden" name="email" autoComplete="username" value={email} />
       <div className="form-field">
         <div className="label-row">
           <label htmlFor="recovery-code">Six-digit code</label>
-          <button className="text-button" type="button" disabled={Boolean(pendingAction)} onClick={() => submit('request')}>
+          <button className="text-button" type="button" disabled={Boolean(pendingAction)} onClick={(event) => submit('request', event.currentTarget.form)}>
             {pendingAction === 'request' ? 'Requesting…' : 'Resend code'}
           </button>
         </div>
         <div className="input-wrap">
           <span className="field-icon"><PortalIcon name="email" /></span>
-          <input id="recovery-code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}"
+          <input id="recovery-code" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}"
             maxLength={6} autoFocus required value={code} onChange={(event) => setCode(event.target.value.replace(/[^0-9]/g, ''))} />
         </div>
         <div className="label-row recovery-email-row">
@@ -87,8 +89,8 @@ export default function PasswordRecovery({ api, email, onEmailChange, onBack, on
         <label htmlFor="reset-password">New password</label>
         <div className="input-wrap">
           <span className="field-icon"><PortalIcon name="lock" /></span>
-          <input id="reset-password" type="password" autoComplete="new-password" minLength={8}
-            aria-describedby="reset-password-hint" required value={password} onChange={(event) => setPassword(event.target.value)} />
+          <input id="reset-password" name="new-password" type="password" autoComplete="new-password" minLength={8}
+            aria-describedby="reset-password-hint" required />
         </div>
         <span className="field-hint" id="reset-password-hint">Use at least 8 characters.</span>
       </div>
@@ -96,16 +98,15 @@ export default function PasswordRecovery({ api, email, onEmailChange, onBack, on
         <label htmlFor="reset-confirmation">Confirm new password</label>
         <div className="input-wrap">
           <span className="field-icon"><PortalIcon name="lock" /></span>
-          <input id="reset-confirmation" type="password" autoComplete="new-password" required
-            value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
+          <input id="reset-confirmation" name="confirm-password" type="password" autoComplete="new-password" required />
         </div>
       </div>
     </> : <div className="form-field">
       <label htmlFor="recovery-email">University email</label>
       <div className="input-wrap">
         <span className="field-icon"><PortalIcon name="email" /></span>
-        <input id="recovery-email" type="email" autoComplete="username" placeholder="name@zppsu.edu.ph"
-          maxLength={254} autoFocus required value={email} onChange={(event) => onEmailChange(event.target.value)} />
+        <input id="recovery-email" name="email" type="email" autoComplete="username" placeholder="name@zppsu.edu.ph"
+          maxLength={254} autoFocus required defaultValue={email} onChange={(event) => onEmailChange(event.target.value)} />
       </div>
     </div>}
     <button className="submit-button" type="submit" disabled={Boolean(pendingAction)}>

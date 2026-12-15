@@ -164,7 +164,6 @@ export default function App() {
   const [showPassword, setShowPassword] = useState(false);
   const [notice, setNotice] = useState('');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [user, setUser] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [checkingSession, setCheckingSession] = useState(true);
@@ -345,6 +344,7 @@ export default function App() {
 
   async function handleLogin(event) {
     event.preventDefault();
+    const credentials = new FormData(event.currentTarget);
     setNotice('');
     setSubmitting(true);
     try {
@@ -352,12 +352,11 @@ export default function App() {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: credentials.get('email'), password: credentials.get('password') }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Sign-in could not be completed.');
       setUser(data.user);
-      setPassword('');
       setShowPassword(false);
       requestAnimationFrame(() => {
         window.scrollTo(0, 0);
@@ -382,7 +381,6 @@ export default function App() {
       });
       if (!response.ok) throw new Error('Sign-out failed.');
       setUser(null);
-      setPassword('');
       setDashboardYear('');
       setDashboardDepartment('');
       setScorecardsYear('');
@@ -406,7 +404,6 @@ export default function App() {
   function changeAccessView(nextView, message = '') {
     setView(nextView);
     setNotice(message);
-    setPassword('');
     setShowPassword(false);
   }
 
@@ -694,14 +691,20 @@ export default function App() {
 
           {notice && <div className="notice" role="status"><span className="notice-mark">i</span>{notice}</div>}
 
-          {checkingSession ? <p role="status">Checking your session…</p> : view === 'login' ? <form className="auth-form" onSubmit={handleLogin}>
+          {checkingSession ? <p role="status">Checking your session…</p> : view === 'login' ? <form id="sign-in-form" className="auth-form" onSubmit={handleLogin}>
             <div className="form-field">
               <label htmlFor="email">University email</label>
-              <div className="input-wrap"><span className="field-icon"><PortalIcon name="email" /></span><input id="email" type="email" autoComplete="username" placeholder="name@zppsu.edu.ph" required value={email} onChange={(event) => setEmail(event.target.value)} /></div>
+              <div className="input-wrap"><span className="field-icon"><PortalIcon name="email" /></span><input id="email" name="email" type="email" autoComplete="username" placeholder="name@zppsu.edu.ph" required defaultValue={email} onChange={(event) => setEmail(event.target.value)} /></div>
             </div>
             <div className="form-field">
-              <div className="label-row"><label htmlFor="password">Password</label><button className="text-button" type="button" disabled={submitting} onClick={() => changeAccessView('forgot')}>Forgot password?</button></div>
-              <div className="input-wrap"><span className="field-icon"><PortalIcon name="lock" /></span><input id="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="Enter your password" required value={password} onChange={(event) => setPassword(event.target.value)} /><button className="show-password" type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? 'HIDE' : 'SHOW'}</button></div>
+              <div className="label-row">
+                <label htmlFor="password">Password</label>
+                <button className="text-button" type="button" disabled={submitting} onClick={(event) => {
+                  setEmail(new FormData(event.currentTarget.form).get('email'));
+                  changeAccessView('forgot');
+                }}>Forgot password?</button>
+              </div>
+              <div className="input-wrap"><span className="field-icon"><PortalIcon name="lock" /></span><input id="password" name="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="Enter your password" required /><button className="show-password" type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? 'HIDE' : 'SHOW'}</button></div>
             </div>
             <button className="submit-button" type="submit" disabled={submitting}>{submitting ? 'Signing in…' : 'Sign in'}</button>
           </form> : <PasswordRecovery api={PASSWORD_RESET_API} email={email}
