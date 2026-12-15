@@ -671,12 +671,18 @@ body { min-width: 0; }
 .decision-chart-flagged { background: #7b2447; }
 .decision-chart-count { color: #66555c; font-size: .8125rem; }
 .decision-briefing-heading { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 10px; }
+.decision-briefing-findings { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; }
+.decision-briefing-findings legend { margin-bottom: 6px; color: #403639; font-size: .875rem; font-weight: 700; }
+.decision-briefing-findings label { display: flex; align-items: baseline; gap: 6px; color: #403639; font-size: .875rem; }
+.decision-briefing-findings input { accent-color: #671d3b; }
 .decision-briefing .decision-briefing-source { margin: 14px 0 6px; color: #671d3b; font-weight: 700; }
+.decision-briefing-summary h4 { margin: 12px 0 6px; color: #403639; font-size: .9375rem; }
 .decision-briefing-actions { display: grid; gap: 12px; margin: 0; padding-left: 24px; }
 .decision-briefing-actions li { padding: 10px 12px; border: 1px solid #e9dce2; border-radius: 8px; }
 .decision-briefing-actions li::marker { color: #671d3b; font-weight: 700; }
 .decision-briefing-actions h4 { margin: 0 0 4px; color: #403639; font-size: .9375rem; }
 .decision-briefing-actions .decision-briefing-evidence { margin: 5px 0 9px; }
+.decision-briefing-actions button { margin-top: 6px; }
 .decision-briefing [role="alert"] { margin-top: 10px; }
 .decision-queue-heading {
   display: flex;

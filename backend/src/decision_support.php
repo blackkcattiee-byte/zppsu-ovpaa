@@ -117,7 +117,7 @@ function decision_support_drafts(PDO $pdo, ?int $selectedYear): array
 
     $qualificationFinding = $selectedYear === null
         ? "{$qualificationGaps} of {$facultyCount} faculty profiles have no recorded qualification."
-        : "{$qualificationGaps} of {$facultyCount} faculty profiles documented in {$selectedYear} have no confirmed qualification by the end of that year.";
+        : "{$qualificationGaps} of {$facultyCount} faculty profiles documented in {$selectedYear} have no qualification with a completion year on or before {$selectedYear}.";
 
     return [
         [
@@ -165,7 +165,7 @@ function decision_support_drafts(PDO $pdo, ?int $selectedYear): array
                 : "{$openRequests} of {$requestCount} board exam requests remain open. {$overdueRequests} are overdue.",
             'action' => $overdueRequests > 0
                 ? 'Check the oldest overdue request for received records, then follow up with its assigned college if records are still outstanding.'
-                : 'Check upcoming due dates and confirm the status of submissions with the assigned colleges.',
+                : 'Check the open assignments for due dates and confirm submission status with the assigned colleges.',
             'records' => json_decode($summary['request_preview'] ?? '[]', true, flags: JSON_THROW_ON_ERROR),
         ],
         [
@@ -181,7 +181,7 @@ function decision_support_drafts(PDO $pdo, ?int $selectedYear): array
                 ? ($selectedYear === null ? 'No program offerings by campus are recorded.' : "No campus offerings are documented by accreditation or board exam records for {$selectedYear}.")
                 : ($selectedYear === null
                     ? "{$accreditationGaps} of {$offeringCount} campus offerings have no current or dated historical accreditation on file."
-                    : "{$accreditationGaps} of {$offeringCount} campus offerings documented in {$selectedYear} have no qualifying accreditation covering that year."),
+                    : "{$accreditationGaps} of {$offeringCount} campus offerings documented in {$selectedYear} have no qualifying accreditation dated within or overlapping that year."),
             'action' => 'Confirm the affected program and campus records with IQA before reporting accreditation status.',
             'records' => json_decode($summary['accreditation_preview'] ?? '[]', true, flags: JSON_THROW_ON_ERROR),
         ],
@@ -212,7 +212,7 @@ function decision_support_recommendations(array $drafts): array
     return $recommendations;
 }
 
-function decision_support_parse_briefing(string $raw, array $recommendations): ?array
+function decision_support_parse_briefing(string $raw, array $recommendations, array $actions): ?array
 {
     $candidate = json_decode($raw, true)['candidates'][0] ?? [];
     if (($candidate['finishReason'] ?? '') !== 'STOP') return null;
@@ -221,38 +221,69 @@ function decision_support_parse_briefing(string $raw, array $recommendations): ?
     foreach ($candidate['content']['parts'] ?? [] as $part) {
         if (empty($part['thought']) && is_string($part['text'] ?? null)) $text .= $part['text'];
     }
-    $steps = json_decode($text, true);
-    if (!is_array($steps) || !array_is_list($steps) || !$steps || count($steps) > 3) return null;
+    $choices = json_decode($text);
+    if (!$choices instanceof stdClass || count(get_object_vars($choices)) !== count($recommendations) + 1) {
+        return null;
+    }
+    $lead = $choices->lead_finding ?? null;
+    if (!is_string($lead) || !isset($recommendations[$lead])) return null;
 
     $briefing = [];
-    foreach ($steps as $step) {
-        $id = $step['rule_id'] ?? null;
-        $action = is_string($step['action'] ?? null) ? trim($step['action']) : '';
-        if (!is_string($id) || !isset($recommendations[$id]) || isset($briefing[$id])
-            || $action === '' || mb_strlen($action, 'UTF-8') > 360) return null;
-        $briefing[$id] = [...$recommendations[$id], 'action' => $action];
+    foreach ($recommendations as $id => $recommendation) {
+        $choice = $choices->{$id} ?? null;
+        if (!is_string($choice) || !isset($actions[$id][$choice])) {
+            return null;
+        }
+        $briefing[] = [...$recommendation, 'action' => $actions[$id][$choice]];
     }
-    return array_values($briefing);
+    $summaryOrder = [$recommendations[$lead]];
+    foreach ($recommendations as $id => $recommendation) {
+        if ($id !== $lead) $summaryOrder[] = $recommendation;
+    }
+    return [
+        'summary' => implode(' ', array_column($summaryOrder, 'evidence')),
+        'recommendations' => $briefing,
+    ];
 }
 
-function decision_support_briefing(array $recommendations, ?int $selectedYear): ?array
+function decision_support_briefing(array $drafts, array $recommendations, ?int $selectedYear): ?array
 {
-    $instructions = 'Prepare an action list for a university Vice President for Academic Affairs. '
-        . 'Return up to three actions in priority order, each tied to a different supplied rule_id. '
-        . 'Use the observations as the sole evidence. Prioritize submissions ready for VPAA review and overdue requests. '
-        . 'For each item, write one or two short sentences stating who should do what and what records to check. '
-        . 'Treat missing records as verification tasks. Suggest human review only and leave approval decisions to the VPAA. '
-        . 'Do not repeat counts or invent facts, deadlines, trends, institutions, or names. Use no Markdown.';
+    $instructions = 'Prepare a briefing on the findings selected by university staff for the reporting period. '
+        . 'Set lead_finding to the selected finding that should open the summary. Give priority to pending VPAA reviews and overdue requests. '
+        . 'For each selected finding, choose one suggested check from its supplied action options. '
+        . 'Prefer checking individual records for isolated issues and checking the workflow for larger backlogs, when applicable. '
+        . 'Respect the distinction between a current review queue and a historical record check. '
+        . 'University staff verify source records and make official decisions.';
+
+    $observations = [];
+    $actions = [];
+    $properties = ['lead_finding' => ['type' => 'string', 'enum' => array_keys($recommendations)]];
+    foreach ($drafts as $draft) {
+        $id = $draft['id'];
+        if (!isset($recommendations[$id])) continue;
+
+        $options = ['review-record' => $draft['action']];
+        $options['check-coverage'] = match ($id) {
+            'student-submissions' => 'Group pending submissions by college and check each against the request instructions. Record missing items before making review decisions.',
+            'kpi-requests' => ($draft['overdue_count'] ?? 0) > 0
+                ? 'Compare overdue assignments with the records already received. Follow up with the responsible colleges on assignments that still need records.'
+                : 'Group open assignments by college. Verify received records and confirm due dates for assignments with missing deadlines.',
+            'faculty-qualifications' => 'Ask IQA to reconcile the flagged profiles with verified qualification records and confirm any missing completion years.',
+            'accreditation' => 'Ask IQA to reconcile the flagged program and campus pairs with accreditation documents and check the recorded validity dates.',
+        };
+        $actions[$id] = $options;
+        $properties[$id] = ['type' => 'string', 'enum' => array_keys($options)];
+        $observations[$id] = array_intersect_key($draft, array_flip([
+            'title', 'finding', 'scope', 'affected_count', 'total_count', 'overdue_count',
+        ])) + ['action_options' => $options];
+    }
 
     $model = trim((string) getenv('GEMINI_MODEL')) ?: 'gemini-3.1-flash-lite';
+    if (str_starts_with($model, 'models/')) $model = substr($model, strlen('models/'));
     $url = 'https://generativelanguage.googleapis.com/v1beta/models/' . rawurlencode($model) . ':generateContent';
     $request = curl_init($url);
     if ($request === false) return null;
 
-    $observations = array_values(array_map(
-        static fn (array $step): array => array_intersect_key($step, array_flip(['rule_id', 'title', 'evidence', 'action'])),
-        $recommendations
-    ));
     curl_setopt_array($request, [
         CURLOPT_POST => true,
         CURLOPT_RETURNTRANSFER => true,
@@ -275,17 +306,10 @@ function decision_support_briefing(array $recommendations, ?int $selectedYear): 
                 'maxOutputTokens' => 2048,
                 'responseMimeType' => 'application/json',
                 'responseJsonSchema' => [
-                    'type' => 'array',
-                    'minItems' => 1,
-                    'maxItems' => 3,
-                    'items' => [
-                        'type' => 'object',
-                        'properties' => [
-                            'rule_id' => ['type' => 'string', 'enum' => array_keys($recommendations)],
-                            'action' => ['type' => 'string'],
-                        ],
-                        'required' => ['rule_id', 'action'],
-                    ],
+                    'type' => 'object',
+                    'properties' => $properties,
+                    'required' => array_keys($properties),
+                    'additionalProperties' => false,
                 ],
             ],
         ], JSON_THROW_ON_ERROR),
@@ -293,11 +317,14 @@ function decision_support_briefing(array $recommendations, ?int $selectedYear): 
 
     $raw = curl_exec($request);
     $status = curl_getinfo($request, CURLINFO_HTTP_CODE);
+    $curlError = curl_errno($request);
     curl_close($request);
     if (!is_string($raw) || $status !== 200) {
-        error_log('Decision support Gemini request failed (HTTP ' . $status . ').');
+        error_log("Decision support Gemini request failed (HTTP {$status}, cURL {$curlError}).");
         return null;
     }
 
-    return decision_support_parse_briefing($raw, $recommendations);
+    $briefing = decision_support_parse_briefing($raw, $recommendations, $actions);
+    if ($briefing === null) error_log('Decision support Gemini response did not contain valid action choices.');
+    return $briefing;
 }

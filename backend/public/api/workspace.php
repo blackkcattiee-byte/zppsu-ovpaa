@@ -323,30 +323,52 @@ if ($section === 'ai-support') {
             http_response_code(415);
             return ['error' => 'Send the request as JSON.'];
         }
-        if (!decision_support_ai_available()) {
-            http_response_code(503);
-            return ['error' => 'AI briefing is unavailable. Configure Gemini on the backend.'];
+        $input = json_input();
+        $drafts = decision_support_drafts($pdo, $selectedYear);
+        $recommendations = decision_support_recommendations($drafts);
+        $hasSelection = array_key_exists('finding_ids', $input);
+        if ($hasSelection) {
+            $findingIds = $input['finding_ids'];
+            $knownIds = array_column($drafts, 'id');
+            if (!is_array($findingIds) || !array_is_list($findingIds) || !$findingIds
+                || count($findingIds) > count($knownIds)
+                || array_filter($findingIds, static fn ($id) => !in_array($id, $knownIds, true))) {
+                http_response_code(400);
+                return ['error' => 'Select at least one finding from the review queue.'];
+            }
+            $recommendations = array_intersect_key($recommendations, array_fill_keys($findingIds, true));
         }
-        if (time() - ($_SESSION['last_ai_briefing'] ?? 0) < 20) {
-            http_response_code(429);
-            header('Retry-After: 20');
-            return ['error' => 'Wait 20 seconds before requesting another AI briefing.'];
+        $aiAvailable = decision_support_ai_available();
+        $briefing = null;
+        if ($recommendations && $aiAvailable) {
+            $now = time();
+            $retryAfter = 20 - ($now - ($_SESSION['last_ai_briefing'] ?? 0));
+            if ($retryAfter > 0) {
+                http_response_code(429);
+                header("Retry-After: {$retryAfter}");
+                return ['error' => "Try generating another briefing in {$retryAfter} second" . ($retryAfter === 1 ? '.' : 's.')];
+            }
+            $_SESSION['last_ai_briefing'] = $now;
+            session_write_close();
+            $briefing = decision_support_briefing($drafts, $recommendations, $selectedYear);
         }
-        $_SESSION['last_ai_briefing'] = time();
-        session_write_close();
 
-        $recommendations = decision_support_recommendations(decision_support_drafts($pdo, $selectedYear));
-        if (!$recommendations) {
-            return ['briefing' => 'No follow-up actions were flagged for this reporting period.', 'recommendations' => []];
-        }
-        $briefing = decision_support_briefing($recommendations, $selectedYear);
-        if ($briefing === null) {
-            http_response_code(502);
-            return ['error' => 'Gemini could not generate the briefing. Try again shortly. If the issue persists, ask your administrator to check the API key and quota.'];
+        $actions = $briefing['recommendations'] ?? array_values($recommendations);
+        $status = '';
+        if (!$actions && $hasSelection) {
+            $status = 'The selected checks no longer flag any findings. Review the latest records below.';
+        } elseif ($briefing === null && $actions) {
+            $status = 'Gemini could not complete this briefing. The action plan has been updated using the latest record checks.';
         }
         return [
-            'briefing' => implode("\n", array_column($briefing, 'action')),
-            'recommendations' => $briefing,
+            'briefing_summary' => $briefing['summary'] ?? implode(' ', array_column($actions, 'evidence')),
+            'briefing' => $actions ? implode("\n", array_column($actions, 'action'))
+                : 'No follow-up actions were flagged for this reporting period.',
+            'recommendations' => $actions,
+            'drafts' => $drafts,
+            'ai_available' => $aiAvailable,
+            'briefing_source' => $briefing !== null ? 'gemini' : 'rules',
+            'briefing_status' => $status,
         ];
     });
 }

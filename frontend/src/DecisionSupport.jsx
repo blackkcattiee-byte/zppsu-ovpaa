@@ -11,7 +11,7 @@ const chartLabels = {
   'student-submissions': ['Student requests', 'pending review', 'college requests'],
   'faculty-qualifications': ['Faculty qualifications', 'without a documented qualification', 'faculty profiles'],
   'kpi-requests': ['Board exam requests', 'open', 'requests'],
-  accreditation: ['Accreditation', 'without recorded accreditation', 'campus offerings'],
+  accreditation: ['Accreditation', 'without a qualifying accreditation record', 'campus offerings'],
 };
 
 const ruleStates = {
@@ -44,7 +44,9 @@ function DecisionChart({ rules, year }) {
       <ul className="decision-chart-rows">
         {rules.filter((rule) => chartLabels[rule.id]).map((rule) => {
           const [label, flagged, unit] = chartLabels[rule.id];
-          const flagLabel = year && rule.id === 'faculty-qualifications' ? `without a confirmed qualification by ${year}` : flagged;
+          const flagLabel = year && rule.id === 'faculty-qualifications'
+            ? `without a qualification recorded as completed by ${year}`
+            : flagged;
           const total = rule.total_count;
           const affected = rule.affected_count;
           const overdue = rule.overdue_count || 0;

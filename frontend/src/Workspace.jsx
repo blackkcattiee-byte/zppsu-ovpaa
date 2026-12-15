@@ -1056,12 +1056,22 @@ function RankingTable({ title, kind, rows, selected, onSelect, expanded, onExpan
   </section>;
 }
 
-function DecisionBriefing({ year, available, recommendations, hasRecords, onNavigate }) {
-  const [briefing, setBriefing] = useState(null);
+function DecisionBriefing({ year, available, drafts, recommendations, summary, source, status, onUpdate, onNavigate }) {
+  const requestRef = useRef(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [excludedFindings, setExcludedFindings] = useState([]);
+  const findings = drafts.filter(({ state }) => state === 'attention');
+  const selectedIds = findings.filter(({ id }) => !excludedFindings.includes(id)).map(({ id }) => id);
+  const canSelectFindings = available && findings.length > 0;
+  const hasRecords = drafts.some(({ total_count }) => total_count > 0);
+
+  useEffect(() => () => requestRef.current?.abort(), []);
 
   async function generateBriefing() {
+    if (requestRef.current) return;
+    const request = new AbortController();
+    requestRef.current = request;
     setPending(true);
     setError('');
     const params = new URLSearchParams({ section: 'ai-support' });
@@ -1072,52 +1082,75 @@ function DecisionBriefing({ year, available, recommendations, hasRecords, onNavi
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: '{}',
+        body: JSON.stringify({ finding_ids: selectedIds }),
+        signal: request.signal,
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok || !Array.isArray(result.recommendations)) {
+      if (!response.ok || typeof result.briefing_summary !== 'string'
+        || !Array.isArray(result.recommendations) || !Array.isArray(result.drafts)) {
         throw new Error(result.error || 'The AI briefing could not be generated. Try again shortly.');
       }
-      setBriefing(result.recommendations);
+      if (!request.signal.aborted) onUpdate(result);
     } catch (reason) {
-      setError(reason.message);
+      if (!request.signal.aborted) setError(reason.message);
     } finally {
-      setPending(false);
+      requestRef.current = null;
+      if (!request.signal.aborted) setPending(false);
     }
   }
 
-  const actions = briefing ?? recommendations;
   return (
-    <article id="decision-briefing" className="insight-card decision-briefing" aria-labelledby="decision-briefing-title">
+    <article id="decision-briefing" className="insight-card decision-briefing" aria-labelledby="decision-briefing-title" aria-busy={pending}>
       <div className="decision-briefing-heading">
         <div>
           <h3 id="decision-briefing-title">VPAA action plan</h3>
-          <p>{available && recommendations.length > 0
-            ? 'Generate a briefing from aggregate counts and findings using Google Gemini.'
-            : `The action plan uses ${year ? `records for ${year}` : 'records across all years'}.`}</p>
+          <p>University staff verify findings against source records and make official decisions.</p>
         </div>
-        {available && recommendations.length > 0 && (
-          <button className="outline-button" type="button" disabled={pending} onClick={generateBriefing}>
+        {canSelectFindings && (
+          <button className="outline-button" type="button" disabled={pending || selectedIds.length === 0} onClick={generateBriefing}>
             {pending ? 'Generating briefing…' : 'Generate AI briefing'}
           </button>
         )}
       </div>
+      {canSelectFindings && (
+        <fieldset className="decision-briefing-findings" disabled={pending}>
+          <legend>Findings to include in the AI briefing</legend>
+          {findings.map(({ id, title }) => (
+            <label key={id}>
+              <input type="checkbox" checked={selectedIds.includes(id)} onChange={(event) => {
+                const checked = event.target.checked;
+                setExcludedFindings((current) => checked ? current.filter((item) => item !== id) : [...current, id]);
+              }} />
+              {title}
+            </label>
+          ))}
+        </fieldset>
+      )}
       {error && <p className="dashboard-error" role="alert">{error}</p>}
-      <p className="decision-briefing-source" role="status">{briefing?.length ? 'AI-generated suggestions' : 'Rule-based suggestions'}</p>
-      {actions.length > 0 ? (
+      <p className="decision-briefing-source" role="status">{source === 'gemini' ? 'AI briefing' : 'Rule-based suggestions'}</p>
+      {status && !pending && !error && <p role="status">{status}</p>}
+      {!available && !status && recommendations.length > 0 && <p>Gemini is unavailable for this workspace.</p>}
+      {summary && (
+        <div className="decision-briefing-summary">
+          <h4>Findings summary</h4>
+          <p>{summary}</p>
+          <h4>Suggested checks</h4>
+        </div>
+      )}
+      {recommendations.length > 0 ? (
         <ol className="decision-briefing-actions">
-          {actions.map(({ rule_id: ruleId, title, evidence, action, destination }) => (
+          {recommendations.map(({ rule_id: ruleId, title, evidence, action, destination }) => (
             <li key={ruleId}>
               <h4>{title}</h4>
               <p>{action}</p>
-              <p className="decision-briefing-evidence">{evidence}</p>
+              {!summary && <p className="decision-briefing-evidence">{evidence}</p>}
               <button type="button" className="outline-button" onClick={() => onNavigate(destination)}>
                 Open source records <span aria-hidden="true">→</span>
               </button>
             </li>
           ))}
         </ol>
-      ) : <p>{hasRecords
+      ) : !status && <p>{hasRecords
         ? 'The available records did not flag any follow-up actions. See the review queue for individual results.'
         : `No source records are available for ${year || 'the selected period'}.`}</p>}
     </article>
@@ -1392,7 +1425,17 @@ export default function Workspace({ section, isCollege = false, isIqa = false, c
     {section === 'ai-support' && !decisionReady && !loadError && <div className="managed-empty" role="status">Running record checks…</div>}
     {decisionReady && (
       <DecisionSupport key={pageYear} drafts={data.drafts || []} notice={data.notice} year={pageYear} reviewerId={reviewerId} onNavigate={onNavigate}>
-        <DecisionBriefing year={pageYear} available={data.ai_available} recommendations={data.recommendations || []} hasRecords={data.drafts?.some((rule) => rule.total_count > 0)} onNavigate={onNavigate} />
+        <DecisionBriefing
+          year={pageYear}
+          available={data.ai_available}
+          drafts={data.drafts || []}
+          recommendations={data.recommendations || []}
+          summary={data.briefing_summary}
+          source={data.briefing_source}
+          status={data.briefing_status}
+          onUpdate={(result) => setData((current) => ({ ...current, ...result }))}
+          onNavigate={onNavigate}
+        />
       </DecisionSupport>
     )}
     {isAccreditationReview && <div className="faculty-tools accreditation-tools">
