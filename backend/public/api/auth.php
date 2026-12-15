@@ -65,13 +65,8 @@ if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') {
 }
 
 respond(function () use ($email, $password): array {
-    $query = db()->prepare('SELECT a.id, a.display_name, a.email, a.role, a.password_hash,
-            a.password_reset_version, p.version AS photo_version
-        FROM accounts a LEFT JOIN account_photos p ON p.account_id = a.id
-        WHERE a.email = :email AND a.active = TRUE');
-    $query->execute(['email' => $email]);
-    $account = $query->fetch();
-    if (!$account || !portal_account_allowed($account['email']) || !password_verify($password, $account['password_hash'])) {
+    $account = portal_password_account(db(), $email, $password);
+    if (!$account) {
         http_response_code(401);
         return ['error' => 'Email or password is incorrect.'];
     }

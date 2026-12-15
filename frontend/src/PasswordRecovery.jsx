@@ -17,7 +17,7 @@ export default function PasswordRecovery({ api, email, onEmailChange, onBack, on
     const fields = new FormData(form);
     const newPassword = fields.get('new-password');
     const confirmation = fields.get('confirm-password');
-    const requestedEmail = fields.get('email');
+    const requestedEmail = resetting ? email : fields.get('email');
     if (action === 'reset' && newPassword !== confirmation) {
       setError('The new passwords do not match.');
       return;
@@ -39,7 +39,7 @@ export default function PasswordRecovery({ api, email, onEmailChange, onBack, on
           ? 'We couldn’t email a reset code right now. Please try again later.'
           : data.error || fallback);
       } else if (action === 'reset' && data.ok === true) {
-        savedCredentials.current = { email: requestedEmail, password: newPassword };
+        savedCredentials.current = { email: data.email || requestedEmail, password: newPassword };
         setChallenge('');
         setCode('');
         setResetComplete(true);

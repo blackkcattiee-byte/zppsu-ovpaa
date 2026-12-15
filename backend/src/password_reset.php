@@ -145,8 +145,18 @@ function complete_password_reset(array $input): array
         $delete = $pdo->prepare('DELETE FROM password_reset_codes WHERE account_id = ?');
         $delete->execute([$account['id']]);
         write_audit($pdo, $account, 'password_reset', 'account', (int) $account['id']);
-        $pdo->commit();
-        return ['ok' => true];
+        if (!$pdo->commit()) {
+            throw new RuntimeException('Password reset could not commit.');
+        }
+
+        $verified = portal_password_account($pdo, $account['email'], $password);
+        if (!$verified || (int) $verified['id'] !== (int) $account['id']) {
+            error_log('Password reset failed sign-in verification after commit.');
+            http_response_code(409);
+            return ['error' => 'We couldn’t verify the new password for sign-in. Request a new code and try again.'];
+        }
+
+        return ['ok' => true, 'email' => $verified['email']];
     } catch (Throwable $error) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         throw $error;
