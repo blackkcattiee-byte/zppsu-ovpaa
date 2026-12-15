@@ -5,7 +5,7 @@ import PasswordRecovery from './PasswordRecovery.jsx';
 import PortalIcon from './PortalIcon.jsx';
 import Workspace, { BOARD_EXAM_REQUEST_STATUSES, LIST_PREVIEW_LIMIT, YearSelect } from './Workspace.jsx';
 import ScorecardEditor from './ScorecardEditor.jsx';
-import StudentRequests from './StudentRequests.jsx';
+import StudentRequests, { StudentRequestDashboard } from './StudentRequests.jsx';
 
 // Production API calls stay on the Vercel origin so mobile browsers treat the
 // PHP session cookie as first-party. frontend/vercel.json proxies /api to Render.
@@ -109,127 +109,6 @@ function AccreditationAttention({ rows, visibleRows, loading, error, showAll, on
           </tr>)}</tbody>
         </table>
     </div>}
-  </section>;
-}
-
-function BoardExamPassingChart({ breakdown, loading }) {
-  const [view, setView] = useState('all');
-  const [expanded, setExpanded] = useState(false);
-  const groups = breakdown?.[view] ?? [];
-  const total = groups.reduce((sum, group) => sum + group.passed, 0);
-  let end = 0;
-  const slices = groups.map((group, index) => {
-    const start = end;
-    end += total ? group.passed / total * 100 : 0;
-    return { ...group, start, end, color: `hsl(${index * 137.508 % 360} 54% ${index % 2 === 0 ? 38 : 52}%)` };
-  });
-  const stops = slices.map(({ color, start, end }) => `${color} ${start}% ${end}%`).join(', ');
-  const visibleSlices = expanded ? slices : slices.slice(0, LIST_PREVIEW_LIMIT);
-
-  return <div className="board-passing-chart">
-    <div className="board-passing-heading">
-      <h3>Passing records by {passingViews[view][1].toLowerCase()}</h3>
-      <label>View <select value={view} onChange={(event) => { setView(event.target.value); setExpanded(false); }}>
-        {Object.entries(passingViews).map(([key, [label]]) => <option value={key} key={key}>{label}</option>)}
-      </select></label>
-    </div>
-    {loading || !breakdown || !total ? <p role="status">{loading ? 'Loading passing records…' : !breakdown ? 'Passing record breakdown is unavailable.' : 'No passing records for the selected year.'}</p> : <div className="board-passing-content">
-      <div className="board-passing-pie" aria-hidden="true" style={{ background: `conic-gradient(${stops})` }}>
-        <div className="donut-center"><strong>{formatValue(total)}</strong><span>Passed</span></div>
-      </div>
-      <table className="board-passing-legend">
-        <thead><tr><th scope="col">{passingViews[view][1]}</th><th scope="col">Passed</th><th scope="col">Share</th></tr></thead>
-        <tbody>{visibleSlices.map(({ label, passed, color }, index) => <tr key={`${label}-${index}`}>
-          <th scope="row"><span className="board-passing-swatch" aria-hidden="true" style={{ background: color }} />{label}</th>
-          <td>{formatValue(passed)}</td><td>{formatValue(100 * passed / total)}%</td>
-        </tr>)}</tbody>
-        <tfoot><tr><th scope="row">Total</th><td>{formatValue(total)}</td><td>100%</td></tr></tfoot>
-      </table>
-      {slices.length > LIST_PREVIEW_LIMIT && <button type="button" className="outline-button" aria-expanded={expanded} onClick={() => setExpanded((showing) => !showing)}>{expanded ? 'Show less' : `See more (${slices.length - visibleSlices.length} remaining)`}</button>}
-    </div>}
-  </div>;
-}
-
-function BoardExamHistoryChart({ history, loading, department }) {
-  const chartRef = useRef(null);
-  const [chartWidth, setChartWidth] = useState(1080);
-  const width = chartWidth;
-  const height = 320;
-  const plotLeft = 42;
-  const plotRight = width - 42;
-  const plotTop = 24;
-  const plotBottom = height - 38;
-  const plotHeight = plotBottom - plotTop;
-  const points = Array.isArray(history) ? history : [];
-  const step = points.length > 1 ? (plotRight - plotLeft) / (points.length - 1) : 0;
-  const xFor = (index) => plotLeft + step * index;
-  const yForRate = (rate) => plotBottom - (Number(rate) / 100) * plotHeight;
-  const hasResults = points.some(({ examinees }) => Number(examinees) > 0);
-  const showEveryYear = width >= 700;
-  const rateSegments = [];
-  let currentSegment = [];
-  points.forEach((point, index) => {
-    if (point.passing_rate == null) {
-      if (currentSegment.length) rateSegments.push(currentSegment);
-      currentSegment = [];
-      return;
-    }
-    currentSegment.push({ x: xFor(index), y: yForRate(point.passing_rate), point });
-  });
-  if (currentSegment.length) rateSegments.push(currentSegment);
-
-  useEffect(() => {
-    const element = chartRef.current;
-    if (!element || typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(([entry]) => {
-      setChartWidth(Math.max(320, Math.round(entry.contentRect.width)));
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
-  return <section className="annual-board-history" aria-labelledby="annual-board-history-title">
-    <div className="annual-board-history-heading">
-      <div>
-        <h3 id="annual-board-history-title">Annual board exam passing rate</h3>
-        <p>Passing rate by year, 2000–2026{department ? ` · ${department}` : ' · All departments'}</p>
-      </div>
-    </div>
-    {loading ? <p className="annual-board-history-empty" role="status">Loading annual results…</p>
-      : !Array.isArray(history) ? <p className="annual-board-history-empty" role="status">Annual board exam results are unavailable.</p>
-        : !hasResults ? <p className="annual-board-history-empty" role="status">No passed or failed results are recorded from 2000 through 2026.</p>
-          : <>
-            <div className="annual-board-history-legend" aria-hidden="true">
-              <span><i className="annual-legend-rate" />Passing rate</span>
-            </div>
-            <div className="annual-board-chart" ref={chartRef}>
-              <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby="annual-board-chart-title annual-board-chart-desc">
-                <title id="annual-board-chart-title">Annual board exam passing rate from 2000 to 2026</title>
-                <desc id="annual-board-chart-desc">A line chart with passing-rate percentages on the vertical axis and exam years on the horizontal axis. Each point includes passed and failed examinee counts.</desc>
-                {[0, 25, 50, 75, 100].map((rate) => {
-                  const y = yForRate(rate);
-                  return <g key={rate} className="annual-chart-gridline">
-                    <line x1={plotLeft} x2={plotRight} y1={y} y2={y} />
-                    <text x={plotLeft - 8} y={y + 4} textAnchor="end">{rate}%</text>
-                  </g>;
-                })}
-                {points.map((point, index) => {
-                  const x = xFor(index);
-                  const showYear = showEveryYear || index % 3 === 0 || index === points.length - 1;
-                  return showYear ? <text key={point.year} className="annual-chart-year" x={x} y={height - 9} textAnchor="middle">{point.year}</text> : null;
-                })}
-                {rateSegments.map((segment, index) => segment.length > 1 && <polyline
-                  key={`rate-${index}`}
-                  className="annual-rate-line"
-                  points={segment.map(({ x, y }) => `${x},${y}`).join(' ')}
-                />)}
-                {rateSegments.flat().map(({ x, y, point }) => <circle key={`rate-${point.year}`} className="annual-rate-point" cx={x} cy={y} r="4">
-                  <title>{`${point.year}: ${formatValue(point.passing_rate)}% passing rate; ${formatValue(point.passed)} passed, ${formatValue(point.failed)} failed`}</title>
-                </circle>)}
-              </svg>
-            </div>
-            <p className="annual-chart-note">Each point shows that year’s passing rate; point details include passed and failed examinee counts. The year-by-year trend remains visible when a dashboard year is selected.</p>
-          </>}
   </section>;
 }
 
@@ -579,7 +458,7 @@ export default function App() {
         ['Academic programs', metricCount(counts.programs)],
         ['University-wide faculty records', metricCount(facultyTotal)],
       ] },
-      { title: 'Board exams', target: 'board-exam-overview-title', section: 'board-exams', action: 'Open board exam records', metrics: [
+      { title: 'Board exams', section: 'board-exams', action: 'Open board exam records', metrics: [
         ['Students who passed', metricCount(boardExam?.passed)],
         ['Passing rate', boardExam ? passingRate : '—'],
         ['Open requests', metricCount(counts.open_kpi_requests)],
@@ -694,7 +573,7 @@ export default function App() {
             {dashboardDepartment && <p>{departments.find((department) => String(department.id) === dashboardDepartment)?.name || 'Selected academic unit'} · Faculty and KPI totals are university-wide.</p>}
             <div className="summary-grid">
               {summaryGroups.map(({ title, target, section, action, metrics }) => <article className="summary-card" data-section={section} key={target}>
-                <h3><a href={`#${target}`}>{title} <span aria-hidden="true">↓</span></a></h3>
+                <h3>{target ? <a href={`#${target}`}>{title} <span aria-hidden="true">↓</span></a> : title}</h3>
                 <dl>{metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
                 <button type="button" className="panel-link summary-action" onClick={section === 'scorecards' ? openScorecards : () => navigate(section)}>{action} <span aria-hidden="true">→</span></button>
               </article>)}
@@ -718,27 +597,7 @@ export default function App() {
             {!overviewLoading && facultyOverview && Object.keys(facultyStudyFields).some((level) => facultyOverview[level] == null) &&
               <p>The Faculty Records service has yet to provide study statuses.</p>}
           </section>
-          <section className="scorecard-panel board-exam-overview" aria-labelledby="board-exam-overview-title">
-            <div className="panel-heading">
-              <div>
-                <h2 id="board-exam-overview-title">Student board exam overview</h2>
-                <p>{dashboardYear ? `Records for ${dashboardYear}` : 'Records across all years'} · Counts include approved and historical results.</p>
-              </div>
-              <button type="button" className="panel-link" onClick={() => navigate('board-exams')}>View board exam records <span aria-hidden="true">→</span></button>
-            </div>
-            {boardExam ? <dl className="board-exam-metrics">
-              {[
-                ['Students who passed', formatValue(boardExam.passed)],
-                ['Passing rate', passingRate],
-              ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-            </dl> : <div className="managed-empty" role="status">{overviewLoading ? 'Loading board exam results…' : 'Board exam totals are unavailable.'}</div>}
-            <BoardExamHistoryChart
-              history={boardExam?.annual_history}
-              loading={overviewLoading}
-              department={dashboardDepartment ? departments.find((item) => String(item.id) === dashboardDepartment)?.name : ''}
-            />
-            <BoardExamPassingChart breakdown={boardExam?.passing_breakdown} loading={overviewLoading} />
-          </section>
+          <StudentRequestDashboard endpoint={STUDENT_REQUESTS_API} isVp onOpen={openStudentRequests} />
           <AccreditationAttention rows={accreditationAttention} visibleRows={visibleAccreditation} loading={overviewLoading} error={overviewError} showAll={showAllAccreditation}
             onToggle={() => setShowAllAccreditation((showing) => !showing)} onOpen={() => navigate('accreditation')} />
           <div className="performance-grid">
