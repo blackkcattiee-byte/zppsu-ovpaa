@@ -342,26 +342,30 @@ export default function App() {
     setOverviewRetry((value) => value + 1);
   }
 
+  async function signIn(accountEmail, accountPassword) {
+    const response = await fetch(AUTH_API, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: accountEmail, password: accountPassword }),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.user) throw new Error(data?.error || 'Sign-in could not be completed.');
+    setUser(data.user);
+    setShowPassword(false);
+    requestAnimationFrame(() => {
+      window.scrollTo(0, 0);
+      document.getElementById('portal-page-title')?.focus({ preventScroll: true });
+    });
+  }
+
   async function handleLogin(event) {
     event.preventDefault();
     const credentials = new FormData(event.currentTarget);
     setNotice('');
     setSubmitting(true);
     try {
-      const response = await fetch(AUTH_API, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: credentials.get('email'), password: credentials.get('password') }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Sign-in could not be completed.');
-      setUser(data.user);
-      setShowPassword(false);
-      requestAnimationFrame(() => {
-        window.scrollTo(0, 0);
-        document.getElementById('portal-page-title')?.focus({ preventScroll: true });
-      });
+      await signIn(credentials.get('email'), credentials.get('password'));
     } catch (error) {
       setNotice(error.message || 'Could not connect to the sign-in service.');
     } finally {
@@ -708,8 +712,7 @@ export default function App() {
             </div>
             <button className="submit-button" type="submit" disabled={submitting}>{submitting ? 'Signing in…' : 'Sign in'}</button>
           </form> : <PasswordRecovery api={PASSWORD_RESET_API} email={email}
-            onEmailChange={setEmail} onBack={() => changeAccessView('login')}
-            onReset={() => changeAccessView('login', 'Your password has been reset. Sign in with your new password.')} />}
+            onEmailChange={setEmail} onBack={() => changeAccessView('login')} onSignIn={signIn} />}
 
           <div className="form-footer"><span className="footer-rule" /> <span>SECURE UNIVERSITY ACCESS</span> <span className="footer-rule" /></div>
         </div>
