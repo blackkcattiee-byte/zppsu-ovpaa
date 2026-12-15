@@ -27,9 +27,10 @@ function request_password_reset(array $input): array
     }
 
     $sender = gmail_sender_config();
+    $emailUnavailable = ['error' => 'We couldn’t email a reset code right now. Please try again later.'];
     if ($sender === null) {
         http_response_code(503);
-        return ['error' => 'Password reset email is unavailable. Please contact your portal administrator.'];
+        return $emailUnavailable;
     }
 
     $pdo = db();
@@ -41,10 +42,19 @@ function request_password_reset(array $input): array
     }
     $pdo->exec('DELETE FROM password_reset_limits WHERE expires_at <= NOW()');
 
+    // Check the shared sender before looking up an account so mail authorization errors apply to every address.
+    try {
+        $accessToken = gmail_access_token($sender);
+    } catch (Throwable $error) {
+        error_log('Password reset email unavailable: ' . $error->getMessage());
+        http_response_code(503);
+        return $emailUnavailable;
+    }
+
     $challenge = bin2hex(random_bytes(32));
     $response = [
         'challenge' => $challenge,
-        'message' => 'If this email is registered, you’ll receive a six-digit code. Check your inbox and spam folder.',
+        'message' => 'If this email is registered, look for your six-digit code in your inbox or spam folder. If it hasn’t arrived after a minute, select Resend code.',
     ];
 
     // Use the same address matching as sign-in and deliver only to the stored address.
@@ -64,7 +74,7 @@ function request_password_reset(array $input): array
     ]);
 
     try {
-        gmail_send_reset_code($sender, $account['email'], $code, PASSWORD_RESET_MINUTES);
+        gmail_send_reset_code($sender['sender'], $accessToken, $account['email'], $code, PASSWORD_RESET_MINUTES);
     } catch (Throwable $error) {
         // A timed-out delivery can still arrive. Keep its code usable until expiry.
         error_log('Password reset email failed: ' . $error->getMessage());

@@ -31,7 +31,9 @@ export default function PasswordRecovery({ api, email, onEmailChange, onBack, on
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        setError(data.error || fallback);
+        setError(action === 'request' && response.status === 503
+          ? 'We couldn’t email a reset code right now. Please try again later.'
+          : data.error || fallback);
       } else if (action === 'reset' && data.ok) {
         onReset();
       } else if (action === 'request' && data.challenge && data.message) {
