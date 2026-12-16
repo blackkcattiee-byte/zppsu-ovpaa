@@ -31,10 +31,15 @@ function db(): PDO
     if ($sslmode) $dsn .= ";sslmode={$sslmode}";
     $libpqOptions = (string) ($options['options'] ?? '');
     if ($libpqOptions !== '') $dsn .= ";options=" . str_replace(';', '\\;', $libpqOptions);
-    $pdo = new PDO($dsn, $user, $pass, [
+    $pdoOptions = [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-    ]);
+    ];
+    if (str_contains(strtolower($host), '-pooler.')) {
+        // Older PDO_PGSQL drivers can abort a pooled transaction when they deallocate a named statement.
+        $pdoOptions[PDO::PGSQL_ATTR_DISABLE_PREPARES] = true;
+    }
+    $pdo = new PDO($dsn, $user, $pass, $pdoOptions);
     // Temporary CRUD demo table used by the starter screen and items API.
     $pdo->exec("CREATE TABLE IF NOT EXISTS items (
         id BIGSERIAL PRIMARY KEY,
