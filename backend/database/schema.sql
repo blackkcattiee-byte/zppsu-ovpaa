@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS accounts (
     email VARCHAR(254) NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     password_reset_version BIGINT NOT NULL DEFAULT 0,
-    role VARCHAR(30) NOT NULL CHECK (role IN ('vpaa','iqa','cet_dean','cet_chair','cte_dean','cte_chair')),
+    role VARCHAR(30) NOT NULL CONSTRAINT accounts_role_check CHECK (role IN ('vpaa','iqa','lemu') OR (role = 'archived' AND NOT active)),
     active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

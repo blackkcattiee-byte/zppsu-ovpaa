@@ -7,27 +7,16 @@ if (PHP_SAPI !== 'cli') {
 }
 
 if (getenv('APP_DEMO_DATA') !== '1') {
-    fwrite(STDERR, "Enable APP_DEMO_DATA only on the isolated sample database before seeding.\n");
+    fwrite(STDERR, "Enable APP_DEMO_DATA only on the isolated demo database before seeding.\n");
     exit(1);
 }
 
-// Load the project .env for local CLI use without printing secrets.
-if (!getenv('DATABASE_URL')) {
-    $envFile = dirname(__DIR__, 2) . '/.env';
-    if (is_file($envFile)) {
-        foreach (file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
-            if (str_starts_with(trim($line), '#') || !str_contains($line, '=')) continue;
-            [$key, $value] = explode('=', $line, 2);
-            $key = trim($key);
-            $value = trim(trim($value), "\"'");
-            if ($key !== '' && getenv($key) === false) putenv("{$key}={$value}");
-        }
-    }
+if (!getenv('DATABASE_URL') && (!getenv('DB_HOST') || !getenv('DB_NAME'))) {
+    fwrite(STDERR, "Set DATABASE_URL or DB_HOST and DB_NAME explicitly for the demo database.\n");
+    exit(1);
 }
 
 require_once __DIR__ . '/../src/db.php';
-
-const DEMO_PASSWORD = 'ZppsuDemo2026!';
 
 try {
     $pdo = db();
@@ -35,99 +24,132 @@ try {
     $pdo->exec("SELECT pg_advisory_xact_lock(hashtext('zppsu_demo_seed'))");
 
     $roles = [
-        ['ZPPSU VPAA', 'vpaa'], ['ZPPSU IQA', 'iqa'],
-        ['ZPPSU CET Dean', 'cet_dean'], ['ZPPSU CET Chair', 'cet_chair'],
-        ['ZPPSU CTE Dean', 'cte_dean'], ['ZPPSU CTE Chair', 'cte_chair'],
+        ['Demo VPAA', 'vpaa'], ['Demo IQA', 'iqa'],
+        ['Demo LEMU', 'lemu'],
     ];
     $accountInsert = $pdo->prepare(
-        'INSERT INTO accounts (display_name,email,password_hash,role) VALUES (?,?,?,?) ON CONFLICT (email) DO NOTHING'
+        'INSERT INTO accounts (display_name,email,password_hash,role) VALUES (?,?,?,?) ON CONFLICT (email) DO NOTHING RETURNING id'
     );
+    $lookup = $pdo->prepare('SELECT id FROM accounts WHERE email=? AND role=?');
     $accountIds = [];
+    $newLogins = [];
+    $password = bin2hex(random_bytes(12));
     foreach ($roles as [$name, $role]) {
         $email = "zppsu.{$role}@example.test";
-        $accountInsert->execute([$name, $email, password_hash(DEMO_PASSWORD, PASSWORD_DEFAULT), $role]);
-        $lookup = $pdo->prepare('SELECT id FROM accounts WHERE email=?');
-        $lookup->execute([$email]);
-        $accountIds[$role] = (int) $lookup->fetchColumn();
+        $accountInsert->execute([$name, $email, password_hash($password, PASSWORD_DEFAULT), $role]);
+        $newId = $accountInsert->fetchColumn();
+        if ($newId !== false) $newLogins[] = $email;
+        $lookup->execute([$email, $role]);
+        $id = $lookup->fetchColumn();
+        if ($id === false) throw new RuntimeException("Demo account has an unexpected role: {$email}");
+        $accountIds[$role] = (int) $id;
     }
 
     $programCount = (int) $pdo->query('SELECT COUNT(*) FROM programs WHERE board_exam=TRUE')->fetchColumn();
     if ((int) $pdo->query('SELECT COUNT(*) FROM departments')->fetchColumn() === 0
         || (int) $pdo->query('SELECT COUNT(*) FROM campuses')->fetchColumn() === 0 || $programCount === 0) {
-        throw new RuntimeException('Apply backend/database/schema.sql before running the sample-data seeder.');
+        throw new RuntimeException('Apply backend/database/schema.sql before running the demo seeder.');
     }
     $vpaaId = $accountIds['vpaa'];
     $iqaId = $accountIds['iqa'];
-    $cetChairId = $accountIds['cet_chair'];
-    $cteChairId = $accountIds['cte_chair'];
-    $pdo->exec("INSERT INTO faculty (employee_no,full_name,department_id,campus_id,appointment_type,academic_rank)
-        SELECT 'ZPPSU-SAMPLE-F-'||y,
-               (ARRAY['Maria','Jose','Juan','Ana','Miguel','Angela','Carlo','Andrea','Mark','Catherine','John','Mary','Roberto','Josephine','Antonio','Lourdes','Emmanuel','Maricel','Daniel','Kristine','Ramon','Teresa','Alejandro','Rose','Gabriel','Patricia','Francis','Liza','Benjamin','Cecilia','Rafael','Cristina','Paolo','Grace','Eduardo','Nina','Dominic','Janine','Noel','Arlene','Ferdinand']::text[])[((y-2000)%41)+1]
-               || ' ' || (ARRAY['Dela Cruz','Santos','Reyes','Garcia','Mendoza','Bautista','Ramos','Flores','Gonzales','Aquino','Castro','Villanueva','Fernandez','Cruz','Lopez','Mercado','Navarro','Perez','Morales','Santiago']::text[])[(((y-2000)*7)%20)+1],
-               d.id, c.id, CASE WHEN y%4=0 THEN 'visiting' ELSE 'regular' END, CASE WHEN y%3=0 THEN 'Professor' ELSE 'Assistant Professor' END
-        FROM generate_series(2000,2026) y
-        JOIN (SELECT id,row_number() OVER (ORDER BY id)-1 AS n FROM departments) d ON d.n=(y-2000)%(SELECT COUNT(*) FROM departments)
-        JOIN (SELECT id,row_number() OVER (ORDER BY id)-1 AS n FROM campuses) c ON c.n=(y-2000)%(SELECT COUNT(*) FROM campuses)
-        ON CONFLICT (employee_no) DO NOTHING");
-    $pdo->exec("INSERT INTO faculty_qualifications (faculty_id,degree_level,degree_name,field_of_study,institution,year_completed,graduation_date)
-        SELECT f.id, CASE WHEN y<2009 THEN 'bachelors' WHEN y<2018 THEN 'masters' ELSE 'doctorate' END,
-        CASE WHEN y<2009 THEN 'Bachelor' WHEN y<2018 THEN 'Master' ELSE 'Doctorate' END||' degree (ZPPSU Sample)',d.name,'ZPPSU Records',y,make_date(y,6,30)
-        FROM faculty f JOIN generate_series(2000,2026) y ON f.employee_no='ZPPSU-SAMPLE-F-'||y JOIN departments d ON d.id=f.department_id
-        WHERE NOT EXISTS (SELECT 1 FROM faculty_qualifications q WHERE q.faculty_id=f.id AND q.degree_name=CASE WHEN y<2009 THEN 'Bachelor' WHEN y<2018 THEN 'Master' ELSE 'Doctorate' END||' degree (ZPPSU Sample)')");
-    $pdo->exec("INSERT INTO kpi_requests (title,instructions,academic_year,exam_name,due_date,status,created_by)
-        SELECT '[ZPPSU] Board exam KPI '||y,'ZPPSU sample data for workflow testing. Contains fictional records.',y::text,'Licensure examination',make_date(y,12,15),CASE WHEN y=2026 THEN 'open' ELSE 'closed' END,{$vpaaId}
-        FROM generate_series(2000,2026) y WHERE NOT EXISTS (SELECT 1 FROM kpi_requests r WHERE r.title='[ZPPSU] Board exam KPI '||y)");
-    $pdo->exec("WITH name_pool AS (
-        SELECT ARRAY['Christine','Maria','Jose','Juan','Ana','Miguel','Angela','Carlo','Andrea','Mark','Catherine','John','Mary','Roberto','Josephine','Antonio','Lourdes','Emmanuel','Maricel','Daniel','Kristine','Ramon','Teresa','Alejandro','Rose','Gabriel','Patricia','Francis','Liza','Benjamin','Cecilia','Rafael','Cristina','Paolo','Grace','Eduardo','Nina','Dominic','Janine','Noel','Arlene','Ferdinand','Joshua','Stephanie','Rochelle','Anthony','Mikaela','Renato','Camille','Isabel']::text[] AS given_names,
-               ARRAY['Laurente','Dela Cruz','Santos','Reyes','Garcia','Mendoza','Bautista','Ramos','Flores','Gonzales','Aquino','Castro','Villanueva','Fernandez','Cruz','Lopez','Mercado','Navarro','Perez','Morales','Santiago','Tan','Rivera','Torres','Valdez','Manalo','Padilla','Salazar','Domingo','Rosales','Pascual','Delos Reyes','Abad','Alcantara','Bernardo','Cabrera','Dizon','Estrada','Francisco','Luna']::text[] AS surnames
-    ), exam_samples AS (
-        SELECT r.id AS request_id,p.id AS program_id,c.id AS campus_id,sample.student_number,
-               ROW_NUMBER() OVER (ORDER BY y,p.id,c.id)::integer AS sample_number,y,
-               make_date(y,6,15) AS exam_date,1+((p.id+y+sample.campus_offset)%2) AS exam_batch,
-               ((p.id+y)%2=0) AS first_time,
-               CASE WHEN (p.id+y+sample.campus_offset)%5<3 THEN 'passed' ELSE 'failed' END AS result,
-               60+((y+p.id*7+sample.campus_offset)%41) AS percentile,
-               CASE WHEN d.name='College of Teacher Education' THEN {$cteChairId} ELSE {$cetChairId} END AS entered_by
-        FROM generate_series(2000,2026) y JOIN kpi_requests r ON r.title='[ZPPSU] Board exam KPI '||y
-        CROSS JOIN programs p JOIN departments d ON d.id=p.department_id
-        JOIN program_campuses pc ON pc.program_id=p.id JOIN campuses c ON c.id=pc.campus_id
-        CROSS JOIN LATERAL (
-            SELECT 'ZPPSU-SAMPLE-'||y||'-'||lpad(p.id::text,3,'0')||suffix AS student_number,
-                   y||'-'||p.id||suffix AS label, campus_offset
-            FROM (VALUES (CASE WHEN c.campus_type='main' THEN '' ELSE '-C'||c.id END,
-                          CASE WHEN c.campus_type='main' THEN 0 ELSE c.id END)) AS campus(suffix, campus_offset)
-        ) sample
-        WHERE p.board_exam=TRUE AND NOT EXISTS (SELECT 1 FROM board_exam_records b WHERE b.student_number=sample.student_number)
+    $lemuId = $accountIds['lemu'];
+    $pdo->exec("WITH offerings AS (
+        SELECT p.department_id,p.id AS program_id,c.id AS campus_id,
+            row_number() OVER (ORDER BY c.campus_type DESC,p.id,c.id)-1 AS slot,
+            COUNT(*) OVER () AS total
+        FROM program_campuses pc JOIN programs p ON p.id=pc.program_id JOIN campuses c ON c.id=pc.campus_id
     )
-    INSERT INTO board_exam_records (request_id,program_id,campus_id,student_number,student_name,graduation_year,exam_date,exam_batch,first_time,result,percentile,entered_by)
-        SELECT sample.request_id,sample.program_id,sample.campus_id,sample.student_number,
-               names.given_names[((sample.sample_number-1)%cardinality(names.given_names))+1]||' '||names.surnames[(((sample.sample_number-1)/cardinality(names.given_names))%cardinality(names.surnames))+1],
-               sample.y,sample.exam_date,sample.exam_batch,sample.first_time,sample.result,sample.percentile,sample.entered_by
-        FROM exam_samples sample CROSS JOIN name_pool names");
-    $boardExamOfferingCount = (int) $pdo->query(
-        'SELECT COUNT(*) FROM program_campuses pc JOIN programs p ON p.id=pc.program_id WHERE p.board_exam=TRUE'
-    )->fetchColumn();
+        INSERT INTO faculty (employee_no,full_name,department_id,program_id,campus_id,appointment_type,academic_rank,application_date,studying_masters,studying_doctorate)
+        SELECT 'ZPPSU-SAMPLE-F-'||y, 'Demo Faculty '||y, o.department_id,o.program_id,o.campus_id,
+            CASE WHEN y%4=0 THEN 'visiting' ELSE 'regular' END,
+            CASE WHEN y%3=0 THEN 'Professor' ELSE 'Assistant Professor' END,
+            make_date(y,8,15),y<2009,y BETWEEN 2009 AND 2017
+        FROM generate_series(2000,2026) y JOIN offerings o ON o.slot=((y-2000)*7)%o.total
+        ON CONFLICT (employee_no) DO NOTHING");
+    $pdo->exec("UPDATE faculty SET application_date=make_date(y,8,15)
+        FROM generate_series(2000,2026) y
+        WHERE employee_no='ZPPSU-SAMPLE-F-'||y AND full_name='Demo Faculty '||y AND application_date IS NULL");
+    $pdo->exec("INSERT INTO faculty_qualifications (faculty_id,degree_level,degree_name,field_of_study,institution,year_completed)
+        SELECT f.id, CASE WHEN y<2009 THEN 'bachelors' WHEN y<2018 THEN 'masters' ELSE 'doctorate' END,
+        CASE WHEN y<2009 THEN 'Bachelor' WHEN y<2018 THEN 'Master' ELSE 'Doctorate' END||' degree (Demo)',d.name,'ZPPSU Demo Records',y
+        FROM faculty f JOIN generate_series(2000,2026) y ON f.employee_no='ZPPSU-SAMPLE-F-'||y JOIN departments d ON d.id=f.department_id
+        WHERE NOT EXISTS (SELECT 1 FROM faculty_qualifications q WHERE q.faculty_id=f.id AND q.degree_name=CASE WHEN y<2009 THEN 'Bachelor' WHEN y<2018 THEN 'Master' ELSE 'Doctorate' END||' degree (Demo)')");
+    $pdo->exec("INSERT INTO faculty_qualifications (faculty_id,degree_level,degree_name,field_of_study,institution,year_completed)
+        SELECT f.id,'bachelors','Bachelor degree (Demo)',d.name,'ZPPSU Demo Records',y-4
+        FROM generate_series(2009,2026) y JOIN faculty f ON f.employee_no='ZPPSU-SAMPLE-F-'||y
+        JOIN departments d ON d.id=f.department_id
+        WHERE NOT EXISTS (SELECT 1 FROM faculty_qualifications q WHERE q.faculty_id=f.id AND q.degree_level='bachelors')");
+    $pdo->exec("CREATE TEMP TABLE demo_licensure_seed ON COMMIT DROP AS
+        SELECT p.id AS program_id, c.id AS campus_id, y AS exam_year, make_date(y,6,15) AS exam_date,
+            'ZPPSU-SAMPLE-'||y||'-'||lpad(p.id::text,3,'0')||campus.suffix AS student_number,
+            'Demo Examinee '||y||'-'||p.id||campus.suffix AS full_name, ((p.id+y)%2=0) AS first_time,
+            CASE WHEN (p.id+y+campus.offset_no)%5<3 THEN 'passed' ELSE 'failed' END AS result,
+            (60+((y+p.id*7+campus.offset_no)%41))::numeric AS percentile
+        FROM programs p JOIN program_campuses pc ON pc.program_id=p.id JOIN campuses c ON c.id=pc.campus_id
+        CROSS JOIN generate_series(2000,2026) y
+        CROSS JOIN LATERAL (VALUES (
+            CASE WHEN c.campus_type='main' THEN '' ELSE '-C'||c.id END,
+            CASE WHEN c.campus_type='main' THEN 0 ELSE c.id END
+        )) AS campus(suffix, offset_no)
+        WHERE p.board_exam
+        UNION ALL
+        SELECT p.id, c.id, 2026, entry.exam_date, 'ZPPSU-SAMPLE-2026-DEC-'||p.id||'-'||entry.slot,
+            'Demo December Examinee '||p.id||'-'||entry.slot, entry.first_time, entry.result, entry.percentile
+        FROM programs p JOIN program_campuses pc ON pc.program_id=p.id
+        JOIN campuses c ON c.id=pc.campus_id AND c.campus_type='main'
+        CROSS JOIN (VALUES (1,DATE '2026-06-15',TRUE,'passed',92.50),
+            (2,DATE '2026-11-15',FALSE,'passed',86.25),(3,DATE '2026-11-15',TRUE,'failed',NULL),
+            (4,DATE '2026-11-15',TRUE,'pending',NULL)) entry(slot,exam_date,first_time,result,percentile)
+        WHERE p.board_exam");
+    $pdo->exec("INSERT INTO licensure_students (student_number, full_name, program_id, academic_year, graduation_year, is_demo)
+        SELECT student_number, full_name, program_id, exam_year::text, exam_year, TRUE FROM demo_licensure_seed
+        ON CONFLICT (program_id, academic_year, student_key) DO NOTHING");
+    $pdo->exec("WITH entered AS (
+        INSERT INTO licensure_attempts (student_id,program_id,student_key,exam_year,schedule,exam_date,exam_name,
+            campus_id,first_time,result,percentile)
+        SELECT s.id,b.program_id,s.student_key,b.exam_year,to_char(b.exam_date,'YYYY-MM-DD'),b.exam_date,
+            'Licensure examination',b.campus_id,b.first_time,b.result,b.percentile
+        FROM demo_licensure_seed b JOIN licensure_students s ON s.program_id=b.program_id
+            AND s.academic_year=b.exam_year::text AND s.student_key='id:'||lower(b.student_number) AND s.is_demo
+        ON CONFLICT DO NOTHING RETURNING exam_year
+    )
+    INSERT INTO audit_logs (account_id, action, entity, details)
+        SELECT {$lemuId},'imported','licensure_import',jsonb_build_object('rows',COUNT(*),'mode','takers')
+        FROM entered HAVING COUNT(*) > 0");
     $pdo->exec("INSERT INTO institutional_scorecards (indicator,strategic_area,academic_year,target_value,actual_value,unit,active,updated_by)
-        SELECT '[ZPPSU] Board exam pass rate','Institutional Performance',y::text,70+((y-2000)%16),55+((y-2000)%40),'%',TRUE,{$vpaaId}
-        FROM generate_series(2000,2026) y WHERE NOT EXISTS (SELECT 1 FROM institutional_scorecards s WHERE s.indicator='[ZPPSU] Board exam pass rate' AND s.academic_year=y::text)");
-    $pdo->exec("WITH numbered_programs AS (SELECT p.id,row_number() OVER (ORDER BY p.id)-1 AS n FROM programs p WHERE p.board_exam=TRUE), numbered_campuses AS (SELECT c.id,row_number() OVER (ORDER BY c.id)-1 AS n FROM campuses c)
+        SELECT '[ZPPSU] Board exam pass rate','Institutional Performance',b.exam_year::text,75,
+            ROUND(100.0*COUNT(*) FILTER (WHERE b.result='passed')/NULLIF(COUNT(*) FILTER (WHERE b.result<>'absent'),0),2),
+            '%',TRUE,{$vpaaId}
+        FROM licensure_attempts b JOIN licensure_students s ON s.id=b.student_id
+        WHERE s.is_demo AND b.exam_year IS NOT NULL AND NOT EXISTS (SELECT 1 FROM institutional_scorecards measures
+            WHERE measures.indicator='[ZPPSU] Board exam pass rate' AND measures.academic_year=b.exam_year::text)
+        GROUP BY b.exam_year");
+    $pdo->exec("WITH offerings AS (
+        SELECT pc.*,row_number() OVER (ORDER BY c.campus_type DESC,pc.program_id,pc.campus_id)-1 AS slot,COUNT(*) OVER () AS total
+        FROM program_campuses pc JOIN campuses c ON c.id=pc.campus_id
+    )
         INSERT INTO program_accreditations (program_id,campus_id,accreditation_level,accrediting_body,status,valid_from,valid_until,notes,updated_by)
-        SELECT p.id,c.id,CASE WHEN y>=2020 THEN 'Level III' ELSE 'Level I' END,'ZPPSU Sample Accrediting Body',CASE WHEN y>=2024 THEN 'current' ELSE 'expired' END,make_date(y,1,1),make_date(LEAST(y+3,2026),12,31),'[ZPPSU] sample accreditation year='||y,{$iqaId}
-        FROM generate_series(2000,2026) y JOIN numbered_programs p ON p.n=(y-2000)%{$programCount} JOIN numbered_campuses c ON c.n=y%(SELECT COUNT(*) FROM campuses)
-        WHERE NOT EXISTS (SELECT 1 FROM program_accreditations a WHERE a.program_id=p.id AND a.campus_id=c.id AND a.notes='[ZPPSU] sample accreditation year='||y)");
-    $pdo->exec("INSERT INTO audit_logs (account_id,action,entity,entity_id,details)
-        SELECT {$vpaaId},'created','zppsu_sample_seed',NULL,jsonb_build_object('seed_year',y,'synthetic',TRUE)
-        FROM generate_series(2000,2026) y WHERE NOT EXISTS (SELECT 1 FROM audit_logs l WHERE l.entity='zppsu_sample_seed' AND l.details->>'seed_year'=y::text)");
+        SELECT o.program_id,o.campus_id,CASE WHEN y>=2020 THEN 'Level III' ELSE 'Level I' END,'Demo Accrediting Body',
+            CASE WHEN y=2026 THEN 'candidate' WHEN y>=2023 THEN 'current' ELSE 'expired' END,
+            make_date(y,1,1),make_date(y+3,12,31),'[ZPPSU] synthetic accreditation year='||y,{$iqaId}
+        FROM generate_series(2000,2026) y JOIN offerings o ON o.slot=((y-2000)*7)%o.total
+        WHERE NOT EXISTS (SELECT 1 FROM program_accreditations a WHERE a.notes='[ZPPSU] synthetic accreditation year='||y)");
+    $pdo->exec("INSERT INTO audit_logs (account_id,action,entity,entity_id,details,created_at)
+        SELECT {$vpaaId},'created','demo_seed',NULL,jsonb_build_object('seed_year',y,'synthetic',TRUE),
+            make_timestamptz(y,11,20,12,0,0,'Asia/Manila')
+        FROM generate_series(2000,2026) y WHERE NOT EXISTS (SELECT 1 FROM audit_logs l WHERE l.entity='demo_seed' AND l.details->>'seed_year'=y::text)");
 
     $pdo->commit();
-    fwrite(STDOUT, "ZPPSU sample data is ready for 2000–2026. Accounts: " . count($roles) . "; faculty: 27; KPI assignments: 27; board-exam samples: " . (27 * $boardExamOfferingCount) . "; scorecards: 27.\n");
-    fwrite(STDOUT, "Use the configured sample-account password for all six accounts.\n");
-    foreach ($roles as [$name, $role]) fwrite(STDOUT, "zppsu.{$role}@example.test ({$role})\n");
+    fwrite(STDOUT, "Demo data is ready for 2000–2026.\n");
+    if ($newLogins) {
+        fwrite(STDOUT, "Password for accounts created in this run: {$password}\n");
+        foreach ($newLogins as $email) fwrite(STDOUT, "{$email}\n");
+    }
 } catch (Throwable $error) {
     if (isset($pdo) && $pdo instanceof PDO && $pdo->inTransaction()) {
         try { $pdo->rollBack(); } catch (Throwable) { /* Connection may have been dropped. */ }
     }
     error_log((string) $error);
-    fwrite(STDERR, "ZPPSU sample-data seeding failed. Confirm schema.sql is applied and PHP has pdo_pgsql enabled. No partial transaction was committed.\n");
+    fwrite(STDERR, "Demo seeding failed. Confirm schema.sql is applied and PHP has pdo_pgsql enabled. No partial transaction was committed.\n");
     exit(1);
 }

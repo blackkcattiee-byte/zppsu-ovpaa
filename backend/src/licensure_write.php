@@ -1,0 +1,201 @@
+<?php
+declare(strict_types=1);
+
+function licensure_academic_year(mixed $value): string
+{
+    $year = licensure_text($value, 'academic year', 20, true);
+    if (!preg_match('/^(\d{4})(?:\s*[-–]\s*(\d{4}))?$/uD', $year, $parts)) {
+        throw new InvalidArgumentException('Use YYYY or YYYY-YYYY for the academic year.');
+    }
+    $start = licensure_year($parts[1], 'academic year', true);
+    if (isset($parts[2]) && licensure_year($parts[2], 'academic year', true) !== $start + 1) {
+        throw new InvalidArgumentException('The academic year must span two consecutive years.');
+    }
+    return isset($parts[2]) ? "{$parts[1]}-{$parts[2]}" : $parts[1];
+}
+
+function licensure_period(mixed $yearValue, mixed $scheduleValue, bool $required): array
+{
+    $year = licensure_year($yearValue, 'examination year', $required);
+    $schedule = licensure_text($scheduleValue, 'examination date or schedule', 120, $required);
+    if ($schedule !== null && $year === null) throw new InvalidArgumentException('Choose the examination year for this schedule.');
+    $date = null;
+    if ($schedule !== null && preg_match('/^\d{4}-\d{1,2}-\d{1,2}$/D', $schedule)) {
+        [$dateYear, $month, $day] = array_map('intval', explode('-', $schedule));
+        if ($dateYear !== $year || !checkdate($month, $day, $dateYear)) {
+            throw new InvalidArgumentException('Enter a valid examination date within the selected examination year.');
+        }
+        $date = $schedule = sprintf('%04d-%02d-%02d', $dateYear, $month, $day);
+    }
+    return [$year, $schedule, $date];
+}
+
+function licensure_check_program(PDO $pdo, array $input): int
+{
+    $department = licensure_id($input['department_id'] ?? null, 'department', true);
+    $program = licensure_id($input['program_id'] ?? null, 'academic program', true);
+    if (!licensure_query($pdo, 'SELECT 1 FROM programs WHERE id = ? AND department_id = ? AND board_exam', [$program, $department])->fetchColumn()) {
+        throw new InvalidArgumentException('Choose a board examination program in the selected department.');
+    }
+    return $program;
+}
+
+function licensure_lock(PDO $pdo, string $table, int $id): array
+{
+    $visible = getenv('APP_DEMO_DATA') === '1' ? 'TRUE' : 'NOT s.is_demo';
+    $sql = $table === 'licensure_students' ? "SELECT s.* FROM licensure_students s WHERE s.id = ? AND {$visible} FOR UPDATE"
+        : "SELECT b.* FROM licensure_attempts b JOIN licensure_students s ON s.id = b.student_id
+            WHERE b.id = ? AND {$visible} FOR UPDATE OF b";
+    $record = licensure_query($pdo, $sql, [$id])->fetch();
+    if (!$record) throw new OutOfBoundsException('This record is unavailable.');
+    return $record;
+}
+
+function licensure_check_version(array $input, array $record): void
+{
+    $version = licensure_id($input['version'] ?? null, 'record version', true);
+    if ($version !== (int) $record['version']) {
+        throw new DomainException('This record changed after you opened it. Reload it before saving.');
+    }
+}
+
+function licensure_save_student(PDO $pdo, array $user, array $input, int $program, bool $reuse = false): array
+{
+    $id = licensure_id($input['id'] ?? null, 'student record');
+    $previous = $id === null ? null : licensure_lock($pdo, 'licensure_students', $id);
+    if ($previous) licensure_check_version($input, $previous);
+    $number = licensure_text($input['student_number'] ?? null, 'student ID', 80, $previous === null || $previous['student_number'] !== null);
+    $enteredYear = licensure_text($input['academic_year'] ?? null, 'academic year', 20, true);
+    $academicYear = $previous && $enteredYear === $previous['academic_year']
+        ? $enteredYear : licensure_academic_year($enteredYear);
+    if ($reuse) {
+        $visible = getenv('APP_DEMO_DATA') === '1' ? 'TRUE' : 'NOT s.is_demo';
+        $lookup = "SELECT s.* FROM licensure_students s WHERE s.program_id = ? AND s.academic_year = ?
+            AND s.student_key = 'id:' || lower(?) AND {$visible} FOR KEY SHARE";
+        $existing = licensure_query($pdo, $lookup, [$program, $academicYear, $number])->fetch();
+        if ($existing) return $existing;
+    }
+    $name = licensure_text($input['full_name'] ?? null, 'full name', 180, true);
+    $graduation = licensure_year($input['graduation_year'] ?? null, 'year of graduation', $reuse);
+    [$plannedYear, $plannedSchedule] = licensure_period(
+        $input['planned_exam_year'] ?? null, $input['planned_schedule'] ?? null, false
+    );
+    $values = [$number, $name, $program, $academicYear, $graduation, $plannedYear, $plannedSchedule];
+    if ($previous) {
+        if ($program !== (int) $previous['program_id'] && licensure_query($pdo, 'SELECT 1 FROM licensure_attempts b
+            WHERE b.student_id = ? AND b.campus_id IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM program_campuses pc WHERE pc.program_id = ? AND pc.campus_id = b.campus_id
+            ) LIMIT 1', [$id, $program])->fetchColumn()) {
+            throw new InvalidArgumentException('Update the related examination campus before changing this student’s program.');
+        }
+        $sql = 'UPDATE licensure_students SET student_number = ?, full_name = ?, program_id = ?, academic_year = ?,
+            graduation_year = ?, planned_exam_year = ?, planned_schedule = ?, version = version + 1
+            WHERE id = ? RETURNING *';
+        $saved = licensure_query($pdo, $sql, [...$values, $id])->fetch();
+    } else {
+        $sql = 'INSERT INTO licensure_students (student_number, full_name, program_id, academic_year, graduation_year,
+            planned_exam_year, planned_schedule) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *';
+        $saved = licensure_query($pdo, $sql, $values)->fetch();
+    }
+    write_audit($pdo, $user, $previous ? 'updated' : 'created', 'licensure_student', (int) $saved['id'],
+        ['before' => $previous, 'after' => $saved]);
+    return $saved;
+}
+
+function licensure_save_attempt(PDO $pdo, array $user, array $input, int $program): int
+{
+    $id = licensure_id($input['id'] ?? null, 'examination record');
+    $previous = $id === null ? null : licensure_lock($pdo, 'licensure_attempts', $id);
+    if ($previous) licensure_check_version($input, $previous);
+
+    $studentId = licensure_id($input['student_id'] ?? null, 'annual student record');
+    if ($previous && $studentId === (int) $previous['student_id']) {
+        $student = licensure_lock($pdo, 'licensure_students', $studentId);
+        if ((int) $student['program_id'] !== $program) throw new DomainException('The student’s program changed. Reload the record.');
+    } else {
+        unset($input['id'], $input['version']);
+        $student = licensure_save_student($pdo, $user, $input, $program, true);
+    }
+
+    if (!$previous && $student['graduation_year'] === null) {
+        throw new InvalidArgumentException('Add the graduation year to the annual student record before recording a taker.');
+    }
+    [$year, $schedule, $date] = $previous && $previous['exam_year'] === null && empty($input['exam_year'])
+        && ($input['schedule'] ?? null) === $previous['schedule']
+        ? [null, $previous['schedule'], null] : licensure_period($input['exam_year'] ?? null, $input['schedule'] ?? null, true);
+    $classification = $input['classification'] ?? '';
+    if (!in_array($classification, ['first_time', 'repeater'], true)) {
+        throw new InvalidArgumentException('Choose first-time taker or repeater.');
+    }
+    $result = $input['result'] ?? 'pending';
+    if (!in_array($result, LICENSURE_RESULTS, true) && !($result === 'absent' && ($previous['result'] ?? null) === 'absent')) {
+        throw new InvalidArgumentException('Choose Passed, Failed, or Pending.');
+    }
+    $campus = licensure_id($input['campus_id'] ?? null, 'campus');
+    if ($campus !== null && ($previous === null || (int) $previous['campus_id'] !== $campus)
+        && !licensure_query($pdo, 'SELECT 1 FROM program_campuses WHERE program_id = ? AND campus_id = ?', [$program, $campus])->fetchColumn()) {
+        throw new InvalidArgumentException('Choose a campus that offers this program.');
+    }
+    $score = $input['percentile'] ?? null;
+    if ($score === '') $score = null;
+    if ($score !== null && (!is_numeric($score) || !is_finite((float) $score) || $score < 0 || $score > 100)) {
+        throw new InvalidArgumentException('Enter a score between 0 and 100.');
+    }
+    $examName = licensure_text($input['exam_name'] ?? null, 'examination name', 180);
+    $email = licensure_text($input['student_email'] ?? null, 'student email', 254);
+    if ($email !== null && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        throw new InvalidArgumentException('Enter a valid student email address.');
+    }
+    $enrollmentYear = licensure_year($input['enrollment_year'] ?? null, 'year enrolled');
+    $attemptCount = licensure_id($input['attempt_count'] ?? null, 'attempt count');
+    if ($attemptCount !== null && ($attemptCount > 99 || ($attemptCount === 1) !== ($classification === 'first_time'))) {
+        throw new InvalidArgumentException('Use one attempt for a first-time taker or two to 99 for a repeater.');
+    }
+    $batch = licensure_id($input['exam_batch'] ?? null, 'examination batch');
+    if ($batch !== null && !in_array($batch, [1, 2], true)) throw new InvalidArgumentException('Choose Batch 1 or Batch 2.');
+    $values = [$student['id'], $student['program_id'], $student['student_key'], $year, $schedule, $date, $batch, $examName, $campus,
+        $classification === 'first_time' ? 'true' : 'false', $result, $score, $email, $enrollmentYear, $attemptCount];
+    if ($previous) {
+        $sql = 'UPDATE licensure_attempts SET student_id = ?, program_id = ?, student_key = ?, exam_year = ?,
+            schedule = ?, exam_date = ?, exam_batch = ?, exam_name = ?, campus_id = ?, first_time = ?, result = ?, percentile = ?,
+            student_email = ?, enrollment_year = ?, attempt_count = ?, version = version + 1 WHERE id = ? RETURNING *';
+        $saved = licensure_query($pdo, $sql, [...$values, $id])->fetch();
+    } else {
+        $sql = 'INSERT INTO licensure_attempts (student_id, program_id, student_key, exam_year, schedule, exam_date,
+            exam_batch, exam_name, campus_id, first_time, result, percentile, student_email, enrollment_year, attempt_count)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *';
+        $saved = licensure_query($pdo, $sql, $values)->fetch();
+    }
+    write_audit($pdo, $user, $previous ? 'updated' : 'created', 'licensure_attempt', (int) $saved['id'],
+        ['before' => $previous, 'after' => $saved]);
+    return (int) $saved['id'];
+}
+
+function licensure_mark_passer(PDO $pdo, array $user, array $input, int $program): int
+{
+    $number = licensure_text($input['student_number'] ?? null, 'student ID', 80, true);
+    [$year, $schedule] = licensure_period($input['exam_year'] ?? null, $input['schedule'] ?? null, true);
+    $visible = getenv('APP_DEMO_DATA') === '1' ? 'TRUE' : 'NOT s.is_demo';
+    $previous = licensure_query($pdo, "SELECT b.* FROM licensure_attempts b JOIN licensure_students s ON s.id = b.student_id
+        WHERE b.program_id = ? AND b.student_key = 'id:' || lower(?) AND b.exam_year = ?
+        AND b.schedule_key = lower(?) AND b.result <> 'absent' AND {$visible} FOR UPDATE OF b",
+        [$program, $number, $year, $schedule])->fetch();
+    if (!$previous) throw new InvalidArgumentException('No corresponding examination taker was found for this student ID, program, year, and schedule.');
+    $id = (int) $previous['id'];
+    if ($previous['result'] !== 'passed') {
+        $saved = licensure_query($pdo, "UPDATE licensure_attempts SET result = 'passed', version = version + 1
+            WHERE id = ? RETURNING *", [$id])->fetch();
+        write_audit($pdo, $user, 'updated', 'licensure_attempt', $id, ['before' => $previous, 'after' => $saved]);
+    }
+    return $id;
+}
+
+function licensure_save_record(PDO $pdo, array $user, string $mode, array $input, int $program): int
+{
+    return match ($mode) {
+        'students' => (int) licensure_save_student($pdo, $user, $input, $program)['id'],
+        'takers' => licensure_save_attempt($pdo, $user, $input, $program),
+        'passers' => licensure_mark_passer($pdo, $user, $input, $program),
+        default => throw new InvalidArgumentException('Choose a licensure record type.'),
+    };
+}

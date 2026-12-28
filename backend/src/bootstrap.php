@@ -4,6 +4,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/session_handler.php';
 
 const PORTAL_MIN_PASSWORD_LENGTH = 8;
+const PORTAL_ACCOUNT_ROLES = ['vpaa', 'iqa', 'lemu'];
 
 ini_set('session.use_strict_mode', '1');
 session_set_save_handler(new NeonSessionHandler(), true);
@@ -23,7 +24,7 @@ if ($origin !== '' && in_array($origin, $allowedOrigins, true)) {
     header("Access-Control-Allow-Origin: {$origin}");
     header('Access-Control-Allow-Credentials: true');
     header('Access-Control-Allow-Methods: GET, POST, PATCH, DELETE, OPTIONS');
-    header('Access-Control-Allow-Headers: Content-Type');
+    header('Access-Control-Allow-Headers: Content-Type, X-Licensure-Import');
     header('Vary: Origin');
 }
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
@@ -36,12 +37,12 @@ function portal_account_allowed(string $email): bool
     if (getenv('APP_DEMO_DATA') === '1') return true;
 
     return !in_array(strtolower($email), [
-        'zppsu.cet_chair@example.test',
-        'zppsu.cet_dean@example.test',
-        'zppsu.cte_chair@example.test',
-        'zppsu.cte_dean@example.test',
+        'demo.lemu@example.test',
+        'zppsu.lemu@example.test',
         'zppsu.iqa@example.test',
         'zppsu.vpaa@example.test',
+        'demo.iqa@example.test',
+        'demo.vpaa@example.test',
     ], true);
 }
 
@@ -53,7 +54,8 @@ function portal_password_account(PDO $pdo, string $email, #[\SensitiveParameter]
         WHERE a.email = :email AND a.active = TRUE');
     $query->execute(['email' => $email]);
     $account = $query->fetch();
-    if (!$account || !portal_account_allowed($account['email']) || !password_verify($password, $account['password_hash'])) {
+    if (!$account || !in_array($account['role'], PORTAL_ACCOUNT_ROLES, true)
+        || !portal_account_allowed($account['email']) || !password_verify($password, $account['password_hash'])) {
         return null;
     }
 
@@ -66,15 +68,17 @@ function portal_session_user(): ?array
     $user = $_SESSION['user'] ?? null;
     if (!$user) return null;
 
-    $query = db()->prepare('SELECT password_reset_version FROM accounts WHERE id = ?');
+    $query = db()->prepare('SELECT display_name, email, role, password_reset_version FROM accounts WHERE id = ? AND active');
     $query->execute([$user['id']]);
-    $resetVersion = $query->fetchColumn();
-    if (!portal_account_allowed($user['email']) || $resetVersion === false
-        || (string) $resetVersion !== (string) ($_SESSION['password_reset_version'] ?? 0)) {
+    $current = $query->fetch();
+    if (!$current || $current['role'] !== $user['role'] || !in_array($current['role'], PORTAL_ACCOUNT_ROLES, true)
+        || !portal_account_allowed($current['email'])
+        || (string) $current['password_reset_version'] !== (string) ($_SESSION['password_reset_version'] ?? 0)) {
         unset($_SESSION['user']);
         return null;
     }
-    return $user;
+    unset($current['password_reset_version']);
+    return $current + ['id' => $user['id']];
 }
 
 function portal_new_password_error(mixed $password): ?string

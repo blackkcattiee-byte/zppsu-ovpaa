@@ -3,7 +3,7 @@ declare(strict_types=1);
 $bootstrap = dirname(__DIR__, 2) . '/app/src/bootstrap.php';
 if (!is_file($bootstrap)) $bootstrap = dirname(__DIR__, 2) . '/src/bootstrap.php';
 require_once $bootstrap;
-require_once dirname($bootstrap) . '/board_exam_directory.php';
+require_once dirname($bootstrap) . '/licensure.php';
 
 session_start();
 $user = portal_session_user();
@@ -12,21 +12,15 @@ if (!$user) {
     echo json_encode(['error' => 'Sign in to view the dashboard.']);
     exit;
 }
-if (($user['role'] ?? '') !== 'vpaa' && ($user['role'] ?? '') !== 'iqa' && !in_array(($user['role'] ?? ''), ['cet_dean', 'cet_chair', 'cte_dean', 'cte_chair'], true)) {
-    http_response_code(403);
-    echo json_encode(['error' => 'This dashboard is not available to this account.']);
-    exit;
-}
-$isDepartmentAccount = in_array(($user['role'] ?? ''), ['cet_dean', 'cet_chair', 'cte_dean', 'cte_chair'], true);
-$isIqaAccount = ($user['role'] ?? '') === 'iqa';
-$departmentName = in_array(($user['role'] ?? ''), ['cte_dean', 'cte_chair'], true) ? 'College of Teacher Education' : 'College of Engineering and Technology';
+$isLemu = $user['role'] === 'lemu';
+$isIqaAccount = $user['role'] === 'iqa';
 $yearValue = trim((string) ($_GET['year'] ?? ''));
 $selectedYear = $yearValue !== '' && ctype_digit($yearValue) && (int) $yearValue >= 1900 && (int) $yearValue <= 2200 ? (int) $yearValue : null;
 $departmentId = filter_input(INPUT_GET, 'department_id', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
 
 $method = $_SERVER['REQUEST_METHOD'] ?? '';
 if ($method === 'POST' || $method === 'PATCH') {
-    if ($isDepartmentAccount || $isIqaAccount) {
+    if ($user['role'] !== 'vpaa') {
         http_response_code(403);
         echo json_encode(['error' => 'This account cannot edit institutional scorecards.']);
         exit;
@@ -123,34 +117,25 @@ if ($method !== 'GET') {
     exit;
 }
 
-respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $selectedYear, $departmentId): array {
+session_write_close();
+
+respond(function () use ($isLemu, $isIqaAccount, $selectedYear, $departmentId): array {
     $pdo = db();
-    if ($isDepartmentAccount) {
-        $department = $departmentName;
-        [$boardScope, $boardParams] = board_exam_directory_scope($selectedYear, $department, passingOnly: false);
-        $boardScope .= ' AND ' . board_exam_outcome_scope();
-        $count = $pdo->prepare('SELECT COUNT(*)' . $boardScope);
-        $count->execute($boardParams);
-        $records = (int) $count->fetchColumn();
-        $programs = $pdo->prepare('SELECT COUNT(*) FROM programs p JOIN departments d ON d.id=p.department_id WHERE d.name=? AND p.board_exam=TRUE');
-        $programs->execute([$department]);
-        $requestYearCondition = $selectedYear === null ? '' : ' AND r.academic_year ~ ?';
-        $requestParams = [$department];
-        if ($selectedYear !== null) $requestParams[] = "(^|[^0-9]){$selectedYear}([^0-9]|$)";
-        $requests = $pdo->prepare(
-            "SELECT r.id, r.title, r.academic_year, r.exam_name, r.due_date, rp.name AS program
-             FROM kpi_requests r" . BOARD_EXAM_REQUEST_RECIPIENTS_SQL . "
-             WHERE r.status = 'open' AND recipient.name = ? AND " . BOARD_EXAM_REQUEST_PROGRAM_SCOPE_SQL . "{$requestYearCondition}
-             ORDER BY r.due_date NULLS LAST, r.created_at DESC, r.id DESC"
-        );
-        $requests->execute($requestParams);
-        $openRequests = $requests->fetchAll();
-        return ['counts' => [
-            'board_exam_records' => $records,
-            'passed' => count_board_exam_directory_records($pdo, $selectedYear, $department),
-            'open_kpi_requests' => count($openRequests),
-            'programs' => (int) $programs->fetchColumn(),
-        ], 'open_board_exam_requests' => $openRequests, 'scorecards' => []];
+    $licensureFilters = ['exam_year' => $selectedYear, 'department_id' => $departmentId ?: null];
+    if (!$isIqaAccount) {
+        $pdo->beginTransaction();
+        try {
+            $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+            $licensure = [
+                'licensure_performance' => licensure_performance($pdo, $licensureFilters),
+                'licensure_activity' => licensure_activity($pdo, limit: 5),
+            ];
+            $pdo->commit();
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $error;
+        }
+        if ($isLemu) return $licensure;
     }
     $facultyEducation = $pdo->query(
         "SELECT COUNT(DISTINCT f.id) FILTER (WHERE q.degree_level = 'masters') AS masters,
@@ -169,70 +154,6 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
         ], 'faculty_education' => $facultyEducation, 'scorecards' => []];
     }
     $facultyYearCondition = $selectedYear === null ? '' : ' AND q.year_completed=' . $selectedYear;
-    $requestYearCondition = $selectedYear === null ? '' : " AND r.academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
-    [$boardScope, $boardParams] = board_exam_directory_scope($selectedYear, departmentId: $departmentId, passingOnly: false);
-    $boardScope .= ' AND ' . board_exam_outcome_scope();
-    $boardStatement = $pdo->prepare(
-        "SELECT CASE WHEN GROUPING(c.id) = 0 THEN 'all'
-                     WHEN GROUPING(d.id) = 0 THEN 'department'
-                     WHEN GROUPING(p.id) = 0 THEN 'program'
-                     ELSE 'summary' END AS breakdown_view,
-                COALESCE(c.name, d.name, p.name) AS label,
-                COUNT(*) AS total,
-                COUNT(*) FILTER (WHERE b.result = 'passed') AS passed,
-                COUNT(*) FILTER (WHERE b.result = 'failed') AS failed,
-                COUNT(*) FILTER (WHERE b.result = 'pending') AS pending,
-                COUNT(*) FILTER (WHERE b.result = 'absent') AS absent"
-        . $boardScope
-        . " GROUP BY GROUPING SETS ((), (c.id, c.name), (d.id, d.name), (p.id, p.name))
-            HAVING GROUPING(c.id, d.id, p.id) = 7 OR COUNT(*) FILTER (WHERE b.result = 'passed') > 0
-            ORDER BY passed DESC, label"
-    );
-    $boardStatement->execute($boardParams);
-    $passingBreakdown = ['all' => [], 'department' => [], 'program' => []];
-    foreach ($boardStatement as $group) {
-        if ($group['breakdown_view'] === 'summary') {
-            $boardOverview = array_map('intval', array_intersect_key($group, array_flip(['total', 'passed', 'failed', 'pending', 'absent'])));
-            continue;
-        }
-        $passingBreakdown[$group['breakdown_view']][] = [
-            'label' => $group['label'],
-            'passed' => (int) $group['passed'],
-        ];
-    }
-    $boardOverview['passing_breakdown'] = $passingBreakdown;
-
-    // Preserve the full board-exam timeline even when the dashboard is filtered
-    // to a single reporting year. The selected department still applies.
-    [$historyScope, $historyParams] = board_exam_directory_scope(null, departmentId: $departmentId, passingOnly: false);
-    $historyScope .= ' AND ' . board_exam_outcome_scope();
-    $historyStatement = $pdo->prepare(
-        'SELECT ' . BOARD_EXAM_REPORTING_YEAR_SQL . " AS reporting_year,
-                COUNT(*) FILTER (WHERE b.result = 'passed') AS passed,
-                COUNT(*) FILTER (WHERE b.result = 'failed') AS failed"
-        . $historyScope . ' GROUP BY reporting_year ORDER BY reporting_year'
-    );
-    $historyStatement->execute($historyParams);
-    $historyByYear = [];
-    foreach (range(2000, 2026) as $year) {
-        $historyByYear[$year] = ['year' => $year, 'passed' => 0, 'failed' => 0, 'examinees' => 0, 'passing_rate' => null];
-    }
-    foreach ($historyStatement as $row) {
-        $year = (int) ($row['reporting_year'] ?? 0);
-        if (!isset($historyByYear[$year])) continue;
-        $passed = (int) $row['passed'];
-        $failed = (int) $row['failed'];
-        $examinees = $passed + $failed;
-        $historyByYear[$year] = [
-            'year' => $year,
-            'passed' => $passed,
-            'failed' => $failed,
-            'examinees' => $examinees,
-            'passing_rate' => $examinees > 0 ? round($passed * 100 / $examinees, 1) : null,
-        ];
-    }
-    $boardOverview['annual_history'] = array_values($historyByYear);
-
     $departments = $pdo->query('SELECT id, name FROM departments ORDER BY name')->fetchAll();
     $portfolioParams = $departmentId > 0 ? [$departmentId] : [];
     $programScope = $departmentId > 0 ? ' WHERE p.department_id = ?' : '';
@@ -274,10 +195,7 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
     }
     $counts = [
         'faculty' => (int) $pdo->query('SELECT COUNT(DISTINCT f.id) FROM faculty f LEFT JOIN faculty_qualifications q ON q.faculty_id=f.id WHERE TRUE' . $facultyYearCondition)->fetchColumn(),
-        'board_exam_records' => $boardOverview['passed'],
         'accredited_programs' => $currentAccreditations,
-        'open_kpi_requests' => (int) $pdo->query('SELECT COUNT(*) FROM kpi_requests r' . BOARD_EXAM_REQUEST_RECIPIENTS_SQL
-            . " WHERE r.status = 'open' AND " . BOARD_EXAM_REQUEST_PROGRAM_SCOPE_SQL . $requestYearCondition)->fetchColumn(),
         'programs' => (int) $programCount->fetchColumn(),
     ];
     $scorecardYearCondition = $selectedYear === null ? '' : " AND academic_year ~ '(^|[^0-9]){$selectedYear}([^0-9]|$)'";
@@ -302,14 +220,14 @@ respond(function () use ($isDepartmentAccount, $isIqaAccount, $departmentName, $
          FROM faculty"
     )->fetch();
 
-    return [
+    return $licensure + [
         'counts' => $counts,
         'scorecards' => $scorecards,
         'scorecard_options' => $scorecardOptions,
         'faculty_overview' => array_map('intval', $facultyOverview),
         'faculty_education' => $facultyEducation,
-        'board_exam_overview' => $boardOverview,
-        'open_board_exam_requests' => board_exam_request_rows($pdo, openPreviewLimit: 5),
+
+
         'departments' => $departments,
         'accreditation_attention' => $accreditationAttention,
     ];

@@ -1,16 +1,16 @@
 import { useId, useState } from 'react';
 
 const destinations = {
-  'student-requests': 'Open VP Student Requests',
+  'board-exams': 'Open board exam records',
   faculty: 'Open Faculty Records',
-  assignments: 'Open KPI Assignments',
+  reports: 'Open licensure reports',
   accreditation: 'Open IQA Accreditation',
 };
 
 const chartLabels = {
-  'student-submissions': ['Student requests', 'pending review', 'college requests'],
+  'licensure-pending': ['Licensure results', 'pending', 'examination results'],
   'faculty-qualifications': ['Faculty qualifications', 'without a documented qualification', 'faculty profiles'],
-  'kpi-requests': ['Board exam requests', 'open', 'requests'],
+  'licensure-trend': ['Annual passing percentage', 'showed a decrease', 'year-to-year comparisons'],
   accreditation: ['Accreditation', 'without a qualifying accreditation record', 'campus offerings'],
 };
 
@@ -49,17 +49,15 @@ function DecisionChart({ rules, year }) {
             : flagged;
           const total = rule.total_count;
           const affected = rule.affected_count;
-          const overdue = rule.overdue_count || 0;
           return (
             <li key={rule.id} className="decision-chart-row">
               <strong>{label}</strong>
               {total > 0 ? (
                 <>
                   <div className="decision-chart-track" aria-hidden="true">
-                    <span className="decision-chart-overdue" style={{ width: `${100 * overdue / total}%` }} />
-                    <span className="decision-chart-flagged" style={{ width: `${100 * (affected - overdue) / total}%` }} />
+                    <span className="decision-chart-flagged" style={{ width: `${100 * affected / total}%` }} />
                   </div>
-                  <span className="decision-chart-count">{affected.toLocaleString()} of {total.toLocaleString()} {unit} {flagLabel}{overdue > 0 && ` · ${overdue.toLocaleString()} overdue`}</span>
+                  <span className="decision-chart-count">{affected.toLocaleString()} of {total.toLocaleString()} {unit} {flagLabel}</span>
                 </>
               ) : <span className="decision-chart-count">{year ? `No records for ${year}` : 'No source records'}</span>}
             </li>
@@ -91,15 +89,11 @@ function RuleCard({ rule, reviewed, onReview, onNavigate }) {
       {rule.state === 'attention' && <p><strong>Next step</strong> {rule.action}</p>}
       {records.length > 0 && (
         <details className="decision-records">
-          <summary>View {records.length === rule.affected_count ? 'flagged records' : `first ${records.length} of ${rule.affected_count.toLocaleString()} flagged records`}</summary>
+          <summary>View flagged records ({records.length})</summary>
           <ul>
             {records.map(({ id, label, detail }) => (
               <li key={id}>
-                {rule.destination === 'student-requests' ? (
-                  <button type="button" className="panel-link" onClick={() => onNavigate(rule.destination, { submissionId: id })}>
-                    {label}
-                  </button>
-                ) : <strong>{label}</strong>}
+                <strong>{label}</strong>
                 {detail && <span>{detail}</span>}
               </li>
             ))}

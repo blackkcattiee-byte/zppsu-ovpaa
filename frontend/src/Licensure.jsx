@@ -1,0 +1,420 @@
+import { useEffect, useState } from 'react';
+import PortalIcon from './PortalIcon.jsx';
+import LicensureProfile from './LicensureProfile.jsx';
+
+const formatNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const statuses = { passed: 'Passed', failed: 'Failed', pending: 'Pending', absent: 'Absent (historical)' };
+const importHeaders = {
+  students: 'student_id,full_name,graduation_year',
+  takers: 'student_id,full_name,graduation_year,classification,result,percentile',
+  passers: 'student_id',
+};
+const activityTypes = {
+  licensure_student: 'Annual student record',
+  licensure_attempt: 'Examination record',
+  licensure_import: 'File import',
+  board_exam_record: 'Historical examination record',
+};
+
+export function passingRate({ passing_rate: rate, provisional }) {
+  return rate == null ? 'Not applicable' : `${formatNumber.format(rate)}%${provisional ? ' (provisional)' : ''}`;
+}
+
+function Table({ label, columns, children, empty }) {
+  return <div className="scorecard-table-wrap" role="region" aria-label={label} tabIndex={0}>
+    <table className="scorecard-table licensure-table">
+      <thead><tr>{columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
+      <tbody>{empty ? <tr><td colSpan={columns.length}>{empty}</td></tr> : children}</tbody>
+    </table>
+  </div>;
+}
+
+export function LicensureMetrics({ performance }) {
+  const totals = performance?.overall;
+  const metrics = [
+    ['Takers', 'takers', 'board-exams', 'gold'], ['Passers', 'passed', 'check', 'green'],
+    ['Failed', 'failed', 'board-exams', 'blush'], ['Pending', 'pending', 'audit', 'lavender'],
+    ['Passing percentage', 'passing_rate', 'reports', 'gold'],
+  ];
+  return <div className="summary-grid licensure-metrics">
+    {metrics.map(([label, key, icon, color]) => <article className="summary-card" key={key}>
+      <div className="summary-top"><span>{label}</span><span className={`summary-icon ${color}`}><PortalIcon name={icon} /></span></div>
+      <strong>{totals ? (key === 'passing_rate' && totals.passing_rate === null ? 'Not applicable'
+        : `${formatNumber.format(totals[key])}${key === 'passing_rate' ? '%' : ''}`) : '—'}</strong>
+      {key === 'passing_rate' && totals?.provisional && <small>Provisional while results are pending</small>}
+    </article>)}
+  </div>;
+}
+
+export function LicensureActivity({ rows, onOpen }) {
+  return <section className="scorecard-panel performance-panel">
+    <div className="panel-heading"><h2>Licensure activity</h2>
+      {onOpen && <button type="button" className="panel-link" onClick={onOpen}>View activity history <span aria-hidden="true">→</span></button>}
+    </div>
+    <Table label="Licensure activity" columns={['Date and time', 'Account', 'Action', 'Record']}
+      empty={!rows?.length && 'No recorded activity.'}>
+      {rows?.map((row) => <tr key={row.id}>
+        <td><time dateTime={row.created_at}>{new Date(row.created_at).toLocaleString()}</time></td>
+        <td>{row.display_name || 'Account unavailable'}</td>
+        <td className="licensure-action">{row.action}</td>
+        <td>{activityTypes[row.entity]}{row.affected_rows
+          ? ` · ${row.affected_rows} ${row.import_mode === 'students' ? 'student' : row.import_mode === 'passers' ? 'passer' : 'taker'} rows`
+          : row.entity_id && ` #${row.entity_id}`}</td>
+      </tr>)}
+    </Table>
+  </section>;
+}
+
+export function LicensureTrend({ rows = [], onOpen }) {
+  const chartRows = rows.filter((row) => row.exam_year != null && row.passing_rate != null);
+  return <section className="scorecard-panel performance-panel">
+    <div className="panel-heading"><h2>Annual passing percentages</h2>
+      {onOpen && <button type="button" className="panel-link" onClick={onOpen}>Open licensure reports <span aria-hidden="true">→</span></button>}
+    </div>
+    {chartRows.length ? <ul className="licensure-trend" aria-label="Annual passing percentages">
+      {(onOpen ? chartRows.slice(-6) : chartRows).map((row) => <li key={row.exam_year}>
+        <span>{row.exam_year}</span>
+        <span className="progress-track" aria-hidden="true"><span className={row.provisional ? 'provisional' : ''} style={{ width: `${row.passing_rate}%` }} /></span>
+        <strong>{passingRate(row)}</strong>
+      </li>)}
+    </ul> : <div className="managed-empty">No passing percentages are available for these filters.</div>}
+  </section>;
+}
+
+function PerformanceTable({ title, rows, annual = false, program = false }) {
+  const columns = [annual ? 'Examination year' : 'Group', ...(program ? ['Department'] : []),
+    'Takers', 'Passers', 'Failed', 'Pending', 'Passing percentage', ...(annual ? ['Year-to-year change'] : [])];
+  return <section className="scorecard-panel performance-panel">
+    <div className="panel-heading"><h2>{title}</h2></div>
+    <Table label={title} columns={columns} empty={!rows.length && 'No records match these filters.'}>
+      {rows.map((row) => <tr key={`${row.department || ''}:${row.label}`}>
+        <td><strong>{row.label}</strong></td>{program && <td>{row.department}</td>}
+        {['takers', 'passed', 'failed', 'pending'].map((key) => <td key={key}>{formatNumber.format(row[key])}</td>)}
+        <td>{passingRate(row)}</td>
+        {annual && <td>{row.change_pp == null ? '—' : `${row.change_pp > 0 ? '+' : ''}${formatNumber.format(row.change_pp)} pp${row.change_provisional ? ' (provisional)' : ''}`}</td>}
+      </tr>)}
+    </Table>
+  </section>;
+}
+
+function Select({ label, value = '', onChange, options, empty = 'Select', required = false, disabled = false }) {
+  return <label><span>{label}</span><select value={value} onChange={(event) => onChange(event.target.value)} required={required} disabled={disabled}>
+    <option value="">{empty}</option>
+    {options.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+  </select></label>;
+}
+
+function CatalogFields({ values, change, lookups, required = false, readOnly = false }) {
+  const programs = (lookups?.programs || []).filter((item) => (!required || Number(item.board_exam))
+    && (!values.department_id || String(item.department_id) === String(values.department_id)));
+  const eligible = new Set((lookups?.programs || []).filter((item) => Number(item.board_exam)).map((item) => String(item.department_id)));
+  const departments = (lookups?.departments || []).filter((item) => !required || eligible.has(String(item.id)));
+  return <>
+    <Select label="Department" value={values.department_id} onChange={(value) => change({ department_id: value, program_id: '' })}
+      options={departments.map((item) => [item.id, item.name])} empty={required ? 'Select department' : 'All departments'} required={required} disabled={readOnly} />
+    <Select label="Academic program" value={values.program_id} onChange={(value) => change({ program_id: value })}
+      options={programs.map((item) => [item.id, item.name])} empty={required ? 'Select program' : 'All programs'} required={required}
+      disabled={readOnly || required && !values.department_id} />
+  </>;
+}
+
+function LicensureFilters({ view, drafts, setDrafts, lookups, apply, clear }) {
+  const change = (values) => setDrafts((current) => ({ ...current, ...values }));
+  const schedules = lookups?.schedules ?? [];
+  const years = [...new Set([...schedules.map((row) => String(row.exam_year ?? '')).filter(Boolean), drafts.exam_year].filter(Boolean))]
+    .sort((left, right) => Number(right) - Number(left));
+  const scheduleOptions = [...new Set(schedules
+    .filter((row) => !drafts.exam_year || String(row.exam_year) === drafts.exam_year)
+    .map((row) => row.schedule).filter(Boolean))].sort();
+  const academicYears = [...new Set([...(lookups?.academic_years ?? []), drafts.academic_year].filter(Boolean))].sort().reverse();
+  return <form className="faculty-tools licensure-filters" onSubmit={(event) => { event.preventDefault(); apply(); }}>
+    <CatalogFields values={drafts} change={change} lookups={lookups} />
+    {view !== 'catalog' && <>
+      <Select label="Academic year" value={drafts.academic_year} onChange={(value) => change({ academic_year: value })}
+        options={academicYears.map((year) => [year, year])} empty="All academic years" />
+      <Select label="Examination year" value={drafts.exam_year} onChange={(value) => change({ exam_year: value, schedule: '' })}
+        options={years.map((year) => [year, year])} empty="All examination years" />
+      <Select label="Date or schedule" value={drafts.schedule} onChange={(value) => change({ schedule: value })}
+        options={scheduleOptions.map((schedule) => [schedule, schedule])} empty="All schedules" />
+    </>}
+    {view === 'attempts' && <Select label="Result" value={drafts.result} onChange={(value) => change({ result: value })}
+      options={Object.entries(statuses)} empty="All results" />}
+    {['attempts', 'students'].includes(view) && <label><span>Search student</span><input type="search" maxLength={180}
+      value={drafts.q ?? ''} onChange={(event) => change({ q: event.target.value })} placeholder="Student ID or name" /></label>}
+    <div className="licensure-actions"><button className="submit-button" type="submit">Apply filters</button>
+      <button className="outline-button" type="button" onClick={clear}>Clear filters</button></div>
+  </form>;
+}
+
+function download(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function Editor({ action, lookups, defaults, close, save, saving }) {
+  const { mode, importing, row } = action;
+  const student = mode === 'students';
+  const taker = mode === 'takers';
+  const passer = mode === 'passers';
+  const title = importing ? `Import ${mode}` : row ? `Edit ${student ? 'annual student record' : 'examination record'}`
+    : student ? 'Add annual student record' : taker ? 'Add examination taker' : 'Record examination passer';
+  const [values, setValues] = useState(() => ({
+    department_id: defaults.department_id ?? '',
+    program_id: defaults.program_id ?? '',
+    academic_year: defaults.academic_year ?? '',
+    [student ? 'planned_exam_year' : 'exam_year']: defaults.exam_year ?? '',
+    [student ? 'planned_schedule' : 'schedule']: defaults.schedule ?? '',
+    classification: 'first_time', result: 'pending',
+    ...(row ?? {}),
+    ...(row && taker ? { classification: Number(row.first_time) ? 'first_time' : 'repeater' } : {}),
+  }));
+  const [file, setFile] = useState(null);
+  const change = (updates) => setValues((current) => ({ ...current, ...updates }));
+  function field(name, label, { required = false, type = 'text', maxLength, placeholder, readOnly = false, min = 1900, max = 2200 } = {}) {
+    return <label><span>{label}</span><input type={type} value={values[name] ?? ''} placeholder={placeholder} maxLength={maxLength}
+      min={type === 'number' ? min : undefined} max={type === 'number' ? max : undefined}
+      onChange={(event) => change({ [name]: event.target.value })} required={required} readOnly={readOnly} /></label>;
+  }
+  return <form className="workspace-form licensure-editor" onSubmit={(event) => {
+    event.preventDefault();
+    save(mode, values, file);
+  }}>
+    <div className="workspace-form-heading"><strong>{title}</strong></div>
+    {importing && <div className="licensure-import-help">
+      <p>Choose a UTF-8 CSV or Excel .xlsx file up to 2 MB and 2,000 rows. Use the first worksheet and format student IDs as text to preserve leading zeros.</p>
+      {taker && <p>Use <strong>first_time</strong> or <strong>repeater</strong> for classification. Results can be pending, passed, or failed. Blank results are pending.</p>}
+      {passer && <p>Each ID must match a taker in the selected program, year, and schedule.</p>}
+      <button className="outline-button" type="button" onClick={() => download(
+        new Blob([`${importHeaders[mode]}\r\n`], { type: 'text/csv;charset=utf-8' }), `licensure-${mode}-template.csv`
+      )}>Download CSV template</button>
+    </div>}
+    {taker && row && <p className="licensure-import-help">Edit student details in Student Records.</p>}
+    <fieldset className="workspace-fields" disabled={saving}>
+      <CatalogFields values={values} change={(updates) => change({ ...updates, campus_id: '' })}
+        lookups={lookups} required readOnly={Boolean(taker && row)} />
+      {!passer && field('academic_year', 'Academic year', { required: true, maxLength: 20, placeholder: '2025-2026', readOnly: Boolean(taker && row) })}
+      {field(student ? 'planned_exam_year' : 'exam_year', student ? 'Planned examination year' : 'Examination year',
+        { required: !student && (!row || row.exam_year != null), type: 'number' })}
+      {field(student ? 'planned_schedule' : 'schedule', 'Examination date or schedule',
+        { required: !student, maxLength: 120, placeholder: '2026-09-27 or Batch 2' })}
+      {!importing && field('student_number', 'Student ID', { required: !row || row.student_number != null, maxLength: 80, readOnly: Boolean(taker && row) })}
+      {!importing && !passer && field('full_name', 'Full name', { required: student, maxLength: 180, readOnly: Boolean(taker && row) })}
+      {!importing && !passer && field('graduation_year', 'Year of graduation', { type: 'number', readOnly: Boolean(taker && row) })}
+      {taker && <>
+        {field('exam_name', 'Examination name', { maxLength: 180 })}
+        <Select label="Examination batch" value={values.exam_batch ?? ''} onChange={(value) => change({ exam_batch: value })}
+          options={[[1, 'Batch 1'], [2, 'Batch 2']]} empty="Unspecified" />
+        <Select label="Campus" value={values.campus_id ?? ''} onChange={(value) => change({ campus_id: value })}
+          options={(lookups?.campuses || []).filter((item) => !values.program_id || item.program_ids.some((id) => String(id) === String(values.program_id))
+            || String(item.id) === String(values.campus_id)).map((item) => [item.id, item.name])} empty="Unspecified" />
+        {!importing && <>
+          {field('student_email', 'Student email', { type: 'email', maxLength: 254 })}
+          {field('enrollment_year', 'Year enrolled', { type: 'number' })}
+          {field('attempt_count', 'Total examination attempts', { type: 'number', min: 1, max: 99 })}
+          <Select label="Taker classification" value={values.classification} onChange={(value) => change({ classification: value })}
+            options={[[ 'first_time', 'First-time taker' ], [ 'repeater', 'Repeater' ]]} required />
+          <Select label="Examination result" value={values.result} onChange={(value) => change({ result: value })}
+            options={Object.entries(statuses).filter(([key]) => key !== 'absent' || row?.result === 'absent')} required />
+          <label><span>Score (%)</span><input type="number" min="0" max="100" step=".01" value={values.percentile ?? ''}
+            onChange={(event) => change({ percentile: event.target.value })} /></label>
+        </>}
+      </>}
+      {importing && <label><span>Spreadsheet file</span><input type="file" accept=".xlsx,.csv" required
+        onChange={(event) => setFile(event.target.files[0] ?? null)} /></label>}
+      <div className="licensure-actions"><button className="submit-button" type="submit" disabled={saving}>
+        {saving ? 'Saving…' : importing ? 'Import file' : 'Save record'}
+      </button><button className="outline-button" type="button" onClick={close}>Cancel</button></div>
+    </fieldset>
+  </form>;
+}
+
+function RecordTable({ view, rows, edit, openProfile }) {
+  const students = view === 'students';
+  const columns = ['Student', 'Department and program', 'Academic year', 'Graduation year', 'Examination year and schedule',
+    ...(students ? [] : ['Classification', 'Result', 'Score (%)']), ...(edit ? ['Actions'] : [])];
+  return <Table label={students ? 'Annual student records' : 'Examination records'} columns={columns}
+    empty={!rows.length && 'No records match these filters.'}>
+    {rows.map((row) => <tr key={row.id}>
+      <td>{students ? <strong>{row.full_name}</strong> : <button className="faculty-name-trigger" type="button"
+        aria-haspopup="dialog" onClick={() => openProfile(row)}>{row.full_name}</button>}<small>{row.student_number || 'Student ID unavailable'}</small></td>
+      <td>{row.program}<small>{row.department}{row.campus ? ` · ${row.campus}` : ''}</small></td>
+      <td>{row.academic_year}</td><td>{row.graduation_year || '—'}</td>
+      <td>{(students ? row.planned_exam_year : row.exam_year) || '—'}<small>{students ? row.planned_schedule : row.schedule}</small>
+        {row.exam_batch && row.schedule !== `Batch ${row.exam_batch}` && <small>Batch {row.exam_batch}</small>}
+        {row.exam_name && <small>{row.exam_name}</small>}</td>
+      {!students && <><td>{row.result === 'absent' ? '—' : Number(row.first_time) ? 'First-time taker' : 'Repeater'}</td>
+        <td><span className={`kpi-status ${row.result === 'passed' ? 'met' : row.result === 'failed' ? 'attention' : 'pending'}`}>{statuses[row.result]}</span></td>
+        <td>{row.percentile ?? '—'}</td></>}
+      {edit && <td><button className="outline-button" type="button" onClick={() => edit(row)} aria-label={`Edit ${row.full_name}`}>Edit</button></td>}
+    </tr>)}
+  </Table>;
+}
+
+export default function Licensure({ endpoint, view, canEdit, initialFilters = {}, dashboard = false, onNavigate }) {
+  const [filters, setFilters] = useState(initialFilters);
+  const [drafts, setDrafts] = useState(initialFilters);
+  const [state, setState] = useState({ data: null, query: '', error: '' });
+  const [page, setPage] = useState(1);
+  const [revision, setRevision] = useState(0);
+  const [editor, setEditor] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const criteria = new URLSearchParams({ view });
+  for (const [name, value] of Object.entries(filters)) if (value) criteria.set(name, value);
+  const query = `${criteria}&page=${page}`;
+  const { data } = state;
+  const current = state.query === query;
+  const ready = current && !state.error && !!data;
+  const loading = !current || !data && !state.error;
+
+  useEffect(() => {
+    let request;
+    let disposed = false;
+    async function load() {
+      request?.abort();
+      const next = new AbortController();
+      request = next;
+      try {
+        const response = await fetch(`${endpoint}?${query}`, { credentials: 'include', signal: next.signal });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Could not load licensure records.');
+        if (!disposed && !next.signal.aborted) setState({ data, query, error: '' });
+      } catch (error) {
+        if (!disposed && !next.signal.aborted) setState((previous) => ({ ...previous, query, error: error.message }));
+      }
+    }
+    function refreshVisible() { if (!document.hidden) load(); }
+    load();
+    const timer = window.setInterval(refreshVisible, 30000);
+    window.addEventListener('focus', refreshVisible);
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => {
+      disposed = true;
+      request?.abort();
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshVisible);
+      document.removeEventListener('visibilitychange', refreshVisible);
+    };
+  }, [endpoint, query, revision]);
+
+  function open(mode, importing = false, row = null) {
+    setNotice(null);
+    setEditor({ mode, importing, row });
+  }
+
+  async function save(mode, values, file) {
+    setSaving(true);
+    setNotice(null);
+    try {
+      const headers = file ? { 'X-Licensure-Import': '1' } : { 'Content-Type': 'application/json' };
+      let body;
+      if (file) {
+        body = new FormData();
+        for (const [key, value] of Object.entries({ ...values, mode })) if (value != null) body.set(key, value);
+        body.set('file', file);
+      } else {
+        body = JSON.stringify({ ...values, mode });
+      }
+      const response = await fetch(endpoint, { method: 'POST', credentials: 'include', headers, body });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not save the record.');
+      setEditor(null);
+      setNotice({ text: file ? `Imported ${result.rows} ${result.rows === 1 ? 'row' : 'rows'}.` : 'Record saved.' });
+      setRevision((current) => current + 1);
+    } catch (error) {
+      setNotice({ error: true, text: error.message });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function exportCsv() {
+    setNotice(null);
+    try {
+      const response = await fetch(`${endpoint}?${criteria}&export=csv`, { credentials: 'include' });
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || 'Could not export the report.');
+      }
+      download(await response.blob(), view === 'performance' ? 'licensure-performance.csv' : 'licensure-examination-records.csv');
+    } catch (error) {
+      setNotice({ error: true, text: error.message });
+    }
+  }
+
+  function apply(next) {
+    setFilters(next);
+    setDrafts(next);
+    setPage(1);
+  }
+
+  const items = data?.items ?? [];
+  const performance = data?.performance;
+  const lookups = data?.lookups;
+  const records = view === 'students' || view === 'attempts';
+  return <div className="dashboard-content licensure-workspace" aria-busy={loading}>
+    {dashboard && <div className="overview-heading"><div><h2>University-wide licensure overview</h2>
+      <p>Annual student rosters, examination results, and recent activity.</p></div>
+      <div className="licensure-actions"><button className="outline-button" type="button" onClick={() => onNavigate('students')}>Open student records</button>
+        <button className="submit-button" type="button" onClick={() => onNavigate('board-exams')}>Manage examination records</button></div>
+    </div>}
+    {view !== 'activity' && <LicensureFilters view={view} drafts={drafts} setDrafts={setDrafts} lookups={lookups}
+      apply={() => apply(drafts)} clear={() => apply({})} />}
+    <div className="licensure-actions">
+      {canEdit && view === 'students' && <><button className="submit-button" type="button" disabled={!lookups} onClick={() => open('students')}>Add student</button>
+        <button className="outline-button" type="button" disabled={!lookups} onClick={() => open('students', true)}>Import students</button></>}
+      {canEdit && view === 'attempts' && <><button className="submit-button" type="button" disabled={!lookups} onClick={() => open('takers')}>Add taker</button>
+        <button className="outline-button" type="button" disabled={!lookups} onClick={() => open('passers')}>Record passer</button>
+        <button className="outline-button" type="button" disabled={!lookups} onClick={() => open('takers', true)}>Import takers</button>
+        <button className="outline-button" type="button" disabled={!lookups} onClick={() => open('passers', true)}>Import passers</button></>}
+      {!dashboard && ['performance', 'attempts'].includes(view) && <button className="outline-button" type="button" disabled={!ready} onClick={exportCsv}>
+        {view === 'performance' ? 'Export performance report (CSV)' : 'Export examination records (CSV)'}
+      </button>}
+      {!canEdit && view === 'performance' && <button className="outline-button" type="button" onClick={() => onNavigate('ai-support')}>Open decision support</button>}
+    </div>
+    {notice && <div className={notice.error ? 'dashboard-error' : 'scorecard-message'} role={notice.error ? 'alert' : 'status'}>{notice.text}</div>}
+    {editor && <Editor key={`${editor.mode}:${editor.importing}:${editor.row?.id ?? ''}`} action={editor} lookups={lookups}
+      defaults={filters} close={() => { setEditor(null); setNotice(null); }} save={save} saving={saving} />}
+    {loading && <div className="managed-empty" role="status">Loading licensure records…</div>}
+    {current && state.error && <div className="dashboard-error load-error" role="alert">{state.error}
+      <button className="outline-button" type="button" onClick={() => setRevision((current) => current + 1)}>Try again</button></div>}
+    {ready && view === 'performance' && <>
+      <LicensureMetrics performance={performance} />
+      <LicensureTrend rows={performance.annual} onOpen={dashboard ? () => onNavigate('reports') : null} />
+      {!dashboard && <>
+        <PerformanceTable title="Annual performance comparison" rows={performance.annual} annual />
+        <PerformanceTable title="Department performance" rows={performance.department} />
+        <PerformanceTable title="Academic program performance" rows={performance.program} program />
+        <PerformanceTable title="Performance by taker classification" rows={performance.classification} />
+        <PerformanceTable title="Campus performance" rows={performance.campus} />
+        <PerformanceTable title="Program performance by campus" rows={performance.program_campus} program />
+      </>}
+      <LicensureActivity rows={data.activity} onOpen={() => onNavigate('licensure-activity')} />
+    </>}
+    {ready && records && <section className="scorecard-panel performance-panel">
+      <div className="panel-heading"><h2>{view === 'students' ? 'Annual student records' : 'Examination takers and outcomes'}</h2></div>
+      <RecordTable view={view} rows={items} openProfile={setProfile} edit={canEdit ? (row) => open(view === 'students' ? 'students' : 'takers', false, row) : null} />
+    </section>}
+    {profile && <LicensureProfile endpoint={endpoint} row={profile} canEdit={canEdit}
+      onClose={() => setProfile(null)} onSaved={() => setRevision((current) => current + 1)} />}
+    {ready && view === 'activity' && <LicensureActivity rows={items} />}
+    {ready && view === 'catalog' && <section className="scorecard-panel performance-panel">
+      <div className="panel-heading"><h2>Department and program records</h2></div>
+      <Table label="Department and program records" columns={['Department', 'Academic program', 'Board examination']}>
+        {lookups.programs.filter((program) => (!filters.department_id || String(program.department_id) === filters.department_id)
+          && (!filters.program_id || String(program.id) === filters.program_id)).map((program) => <tr key={program.id}>
+          <td>{program.department}</td><td>{program.name}</td><td>{Number(program.board_exam) ? 'Yes' : 'No'}</td>
+        </tr>)}
+      </Table>
+    </section>}
+    {ready && (records || view === 'activity') && (data.has_more || page > 1) && <nav className="licensure-actions" aria-label="Record pages">
+      <button className="outline-button" type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+      <span>Page {page}</span><button className="outline-button" type="button" disabled={!data.has_more} onClick={() => setPage(page + 1)}>Next</button>
+    </nav>}
+  </div>;
+}

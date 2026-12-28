@@ -31,10 +31,7 @@ respond(function (): array {
     }
 
     $roleLabel = match ($account['role']) {
-        'cet_dean' => 'CET Dean',
-        'cet_chair' => 'CET Chair',
-        'cte_dean' => 'CTE Dean',
-        'cte_chair' => 'CTE Chair',
+        'lemu' => 'LEMU',
         'iqa' => 'Institutional Quality Assurance',
         'vpaa' => 'Vice President for Academic Affairs',
         default => $account['role'],
