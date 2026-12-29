@@ -9,7 +9,7 @@ function encodeFile(file) {
   });
 }
 
-export default function LicensureProfile({ endpoint, row, canEdit, onClose, onSaved }) {
+export default function LicensureProfile({ endpoint, row, canEdit, onClose, onSaved, onEditStudent, onEditOutcome }) {
   const dialog = useRef(null);
   const [profile, setProfile] = useState(null);
   const [revision, setRevision] = useState(0);
@@ -93,6 +93,8 @@ export default function LicensureProfile({ endpoint, row, canEdit, onClose, onSa
         </a> : item.title}
       </li>)}</ul>}
       {canEdit && <div className="licensure-actions">
+        <button type="button" className="outline-button" disabled={saving} onClick={() => onEditStudent(record)}>Edit student</button>
+        <button type="button" className="outline-button" disabled={saving} onClick={() => onEditOutcome(record)}>Edit outcome</button>
         <button type="button" className="outline-button" disabled={saving} onClick={() => setUploadType('photo')}>Upload photo</button>
         <button type="button" className="outline-button" disabled={saving} onClick={() => setUploadType('evidence')}>Add evidence</button>
       </div>}

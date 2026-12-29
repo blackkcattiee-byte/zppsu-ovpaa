@@ -135,6 +135,7 @@ export default function App() {
   const [signingOut, setSigningOut] = useState(false);
   const [logoutError, setLogoutError] = useState('');
   const [activeSection, setActiveSection] = useState(sectionFromUrl);
+  const [examScope, setExamScope] = useState(null);
   const [decisionYear, setDecisionYear] = useState(decisionYearFromUrl);
   const [dashboardYear, setDashboardYear] = useState('');
   const [dashboardDepartment, setDashboardDepartment] = useState('');
@@ -179,6 +180,7 @@ export default function App() {
     const restoreSection = () => {
       const section = sectionFromUrl();
       setActiveSection(section);
+      setExamScope(null);
       if (section === 'ai-support') setDecisionYear(decisionYearFromUrl());
       setMenuExpanded(false);
       setEditingMeasure(null);
@@ -188,7 +190,7 @@ export default function App() {
     return () => window.removeEventListener('popstate', restoreSection);
   }, []);
 
-  function navigate(section, replace = false) {
+  function navigate(section, replace = false, scope = null) {
     const url = new URL(window.location.href);
     url.searchParams.delete('view');
     if (section === 'dashboard') url.searchParams.delete('section');
@@ -203,6 +205,7 @@ export default function App() {
       setScorecardNotice('');
     }
     setActiveSection(section);
+    setExamScope(section === 'board-exams' ? scope : null);
     setMenuExpanded(false);
     window.scrollTo(0, 0);
   }
@@ -469,7 +472,7 @@ export default function App() {
           </div>
           <section className="scorecard-panel dashboard-shortcuts"><div className="panel-heading"><div><span className="panel-kicker">IQA RECORDS</span><h2>Maintain university quality records</h2><p>Record accreditation levels per program and campus, and maintain faculty appointment and qualification details.</p></div></div><div className="shortcut-actions"><button type="button" className="outline-button" onClick={() => navigate('accreditation')}>Open accreditation records</button><button type="button" className="outline-button" onClick={() => navigate('faculty')}>Open faculty records</button></div></section>
         </div> : currentSection === 'dashboard' && lemuAccount ? <Licensure
-          key="lemu-dashboard" endpoint={LICENSURE_API} view="performance" dashboard canEdit onNavigate={navigate} /> : currentSection === 'dashboard' ? <div className="dashboard-content">
+          key="lemu-dashboard" endpoint={LICENSURE_API} view="operations" canEdit onNavigate={navigate} /> : currentSection === 'dashboard' ? <div className="dashboard-content">
           <div className="overview-heading performance-heading">
             <div><h2>Institutional overview</h2><p>Academic records, board exam results, accreditation, and KPI performance.</p></div>
             <span className="reporting-year">Reporting year <strong>{dashboardYear || 'All years'}</strong></span>
@@ -573,8 +576,9 @@ export default function App() {
         </div> : currentSection === MY_ACCOUNT_NAV_ITEM.id ? <MyAccount key={user.id} endpoint={ACCOUNT_API}
           photoEndpoint={ACCOUNT_PHOTO_API} onPhotoSaved={updateAccountPhoto} /> : !iqaAccount && LICENSURE_VIEWS[currentSection] ? <Licensure key={currentSection}
           endpoint={LICENSURE_API} view={LICENSURE_VIEWS[currentSection]} canEdit={lemuAccount} onNavigate={navigate}
-          initialFilters={user.role === 'vpaa' && ['board-exams', 'reports'].includes(currentSection)
-            ? { exam_year: dashboardYear, department_id: dashboardDepartment } : {}} /> : <Workspace
+          initialFilters={lemuAccount && currentSection === 'board-exams' ? examScope ?? {}
+            : user.role === 'vpaa' && ['board-exams', 'reports'].includes(currentSection)
+              ? { exam_year: dashboardYear, department_id: dashboardDepartment } : {}} /> : <Workspace
           key={currentSection}
           section={currentSection}
 

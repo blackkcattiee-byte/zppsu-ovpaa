@@ -40,6 +40,8 @@ For frontend-only development, run `cd frontend && npm install && npm run dev`; 
 
 On upgrade, the migration disables former department logins and retains their account IDs for audit history. It keeps the original request, submission, and board exam rows as historical sources. If an identified student has multiple legacy rows for the same program, year, and schedule, the new register uses the most recent finalized outcome when available. Unverified legacy outcomes enter the register as pending. The migration carries forward student details, available photos, and evidence. LEMU can correct missing historical years and student IDs. VPAA can create a LEMU account in **User Management**.
 
+The LEMU dashboard opens to student and examination record management. LEMU can open examination lists by academic program and schedule, edit the roster or outcome from a student profile, and archive or restore an examination outcome. Archived outcomes keep their profile, evidence, and audit history and are excluded from active reports.
+
 LEMU can import UTF-8 CSV or an Excel `.xlsx` file using the templates on the student or exam pages. Each file applies to the selected department, program, and period. A passer import requires a matching taker. The importer rolls back the entire file if a row fails validation. For a native PHP installation such as XAMPP, enable the `pdo_pgsql`, `mbstring`, `simplexml`, and `zip` extensions.
 
 ## 4. Backend

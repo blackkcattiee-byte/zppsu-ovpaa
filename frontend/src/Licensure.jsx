@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import PortalIcon from './PortalIcon.jsx';
 import LicensureProfile from './LicensureProfile.jsx';
 
@@ -121,10 +121,10 @@ function CatalogFields({ values, change, lookups, required = false, readOnly = f
 function LicensureFilters({ view, drafts, setDrafts, lookups, apply, clear }) {
   const change = (values) => setDrafts((current) => ({ ...current, ...values }));
   const schedules = lookups?.schedules ?? [];
-  const years = [...new Set([...schedules.map((row) => String(row.exam_year ?? '')).filter(Boolean), drafts.exam_year].filter(Boolean))]
+  const years = [...new Set([...schedules.map((row) => row.exam_year), drafts.exam_year].filter((year) => year && year !== 'unknown').map(String))]
     .sort((left, right) => Number(right) - Number(left));
   const scheduleOptions = [...new Set(schedules
-    .filter((row) => !drafts.exam_year || String(row.exam_year) === drafts.exam_year)
+    .filter((row) => !drafts.exam_year || String(row.exam_year ?? 'unknown') === drafts.exam_year)
     .map((row) => row.schedule).filter(Boolean))].sort();
   const academicYears = [...new Set([...(lookups?.academic_years ?? []), drafts.academic_year].filter(Boolean))].sort().reverse();
   return <form className="faculty-tools licensure-filters" onSubmit={(event) => { event.preventDefault(); apply(); }}>
@@ -133,10 +133,12 @@ function LicensureFilters({ view, drafts, setDrafts, lookups, apply, clear }) {
       <Select label="Academic year" value={drafts.academic_year} onChange={(value) => change({ academic_year: value })}
         options={academicYears.map((year) => [year, year])} empty="All academic years" />
       <Select label="Examination year" value={drafts.exam_year} onChange={(value) => change({ exam_year: value, schedule: '' })}
-        options={years.map((year) => [year, year])} empty="All examination years" />
+        options={[...years.map((year) => [year, year]), ...(drafts.exam_year === 'unknown' || schedules.some((row) => row.exam_year == null) ? [['unknown', 'Year unspecified']] : [])]} empty="All examination years" />
       <Select label="Date or schedule" value={drafts.schedule} onChange={(value) => change({ schedule: value })}
         options={scheduleOptions.map((schedule) => [schedule, schedule])} empty="All schedules" />
     </>}
+    {['attempts', 'schedules'].includes(view) && <Select label="Examination batch" value={drafts.batch}
+      onChange={(value) => change({ batch: value })} options={[[1, 'Batch 1'], [2, 'Batch 2']]} empty="All batches" />}
     {view === 'attempts' && <Select label="Result" value={drafts.result} onChange={(value) => change({ result: value })}
       options={Object.entries(statuses)} empty="All results" />}
     {['attempts', 'students'].includes(view) && <label><span>Search student</span><input type="search" maxLength={180}
@@ -166,7 +168,7 @@ function Editor({ action, lookups, defaults, close, save, saving }) {
     department_id: defaults.department_id ?? '',
     program_id: defaults.program_id ?? '',
     academic_year: defaults.academic_year ?? '',
-    [student ? 'planned_exam_year' : 'exam_year']: defaults.exam_year ?? '',
+    [student ? 'planned_exam_year' : 'exam_year']: defaults.exam_year === 'unknown' ? '' : defaults.exam_year ?? '',
     [student ? 'planned_schedule' : 'schedule']: defaults.schedule ?? '',
     classification: 'first_time', result: 'pending',
     ...(row ?? {}),
@@ -232,10 +234,10 @@ function Editor({ action, lookups, defaults, close, save, saving }) {
   </form>;
 }
 
-function RecordTable({ view, rows, edit, openProfile }) {
+function RecordTable({ view, rows, edit, openProfile, changeArchive }) {
   const students = view === 'students';
   const columns = ['Student', 'Department and program', 'Academic year', 'Graduation year', 'Examination year and schedule',
-    ...(students ? [] : ['Classification', 'Result', 'Score (%)']), ...(edit ? ['Actions'] : [])];
+    ...(students ? [] : ['Classification', 'Result', 'Score (%)']), ...(edit || changeArchive ? ['Actions'] : [])];
   return <Table label={students ? 'Annual student records' : 'Examination records'} columns={columns}
     empty={!rows.length && 'No records match these filters.'}>
     {rows.map((row) => <tr key={row.id}>
@@ -249,12 +251,117 @@ function RecordTable({ view, rows, edit, openProfile }) {
       {!students && <><td>{row.result === 'absent' ? '—' : Number(row.first_time) ? 'First-time taker' : 'Repeater'}</td>
         <td><span className={`kpi-status ${row.result === 'passed' ? 'met' : row.result === 'failed' ? 'attention' : 'pending'}`}>{statuses[row.result]}</span></td>
         <td>{row.percentile ?? '—'}</td></>}
-      {edit && <td><button className="outline-button" type="button" onClick={() => edit(row)} aria-label={`Edit ${row.full_name}`}>Edit</button></td>}
+      {(edit || changeArchive) && <td><div className="licensure-actions">
+        {edit && <button className="outline-button" type="button" onClick={() => edit(row)} aria-label={'Edit ' + row.full_name}>Edit</button>}
+        {changeArchive && <button className="outline-button" type="button" onClick={() => changeArchive(row)}
+          aria-label={(row.archived_at ? 'Restore ' : 'Archive ') + row.full_name}>{row.archived_at ? 'Restore' : 'Archive'}</button>}
+      </div></td>}
     </tr>)}
   </Table>;
 }
 
-export default function Licensure({ endpoint, view, canEdit, initialFilters = {}, dashboard = false, onNavigate }) {
+
+function scheduleScope(row, filters = {}) {
+  return {
+    academic_year: filters.academic_year || '',
+    department_id: String(row.department_id),
+    program_id: String(row.program_id),
+    exam_year: String(row.exam_year ?? 'unknown'),
+    schedule: row.schedule,
+    batch: filters.batch || '',
+  };
+}
+
+function ScheduleTable({ rows, open, pendingOnly = false }) {
+  return <Table label={pendingOnly ? 'Examination lists with pending results' : 'Examination lists'}
+    columns={['Academic program', 'Examination period', 'Takers', 'Passers', 'Failed', 'Pending', 'Actions']}
+    empty={!rows.length && (pendingOnly ? 'No examination lists have pending results.' : 'No examination lists match these filters.')}>
+    {rows.map((row) => <tr key={[row.program_id, row.exam_year, row.schedule].join(':')}>
+      <td><strong>{row.program}</strong><small>{row.department}</small></td>
+      <td>{row.exam_year ?? 'Year unspecified'}<small>{row.schedule}</small></td>
+      {['takers', 'passed', 'failed', 'pending'].map((key) => <td key={key}>{formatNumber.format(row[key])}</td>)}
+      <td><button type="button" className="outline-button" onClick={() => open(row)}
+        aria-label={'Open ' + row.program + ' ' + (row.exam_year ?? 'year unspecified') + ' ' + row.schedule}>
+        {pendingOnly ? 'Review results' : 'Open list'}
+      </button></td>
+    </tr>)}
+  </Table>;
+}
+
+function ManagementActions({ open, onNavigate, disabled }) {
+  return <div className="licensure-management-actions">
+    <section className="scorecard-panel performance-panel">
+      <div className="panel-heading"><h2>Annual student records</h2></div>
+      <div className="licensure-actions">
+        <button className="submit-button" type="button" disabled={disabled} onClick={() => open('students')}>Add student</button>
+        <button className="outline-button" type="button" disabled={disabled} onClick={() => open('students', true)}>Import students</button>
+        <button className="panel-link" type="button" onClick={() => onNavigate('students')}>Open student records</button>
+      </div>
+    </section>
+    <section className="scorecard-panel performance-panel">
+      <div className="panel-heading"><h2>Board examination records</h2></div>
+      <div className="licensure-actions">
+        <button className="submit-button" type="button" disabled={disabled} onClick={() => open('takers')}>Add taker</button>
+        <button className="outline-button" type="button" disabled={disabled} onClick={() => open('passers')}>Record passer</button>
+        <button className="panel-link" type="button" onClick={() => onNavigate('board-exams')}>Open examination lists</button>
+      </div>
+    </section>
+  </div>;
+}
+
+function ManagementSummary({ operations, lookups, onOpen }) {
+  const totals = [
+    ['Annual student records', operations.annual_records, 'students', 'gold'],
+    ['Examination takers', operations.exam.takers, 'board-exams', 'blush'],
+    ['Pending examination results', operations.exam.pending, 'audit', 'lavender'],
+    ['Board examination programs', lookups.programs.filter((program) => Number(program.board_exam)).length, 'programs', 'green'],
+  ];
+  return <>
+    <div className="summary-grid licensure-metrics">
+      {totals.map(([name, count, icon, color]) => <article className="summary-card" key={name}>
+        <div className="summary-top"><span>{name}</span><span className={'summary-icon ' + color}><PortalIcon name={icon} /></span></div>
+        <strong>{formatNumber.format(count)}</strong>
+      </article>)}
+    </div>
+    <section className="scorecard-panel performance-panel">
+      <div className="panel-heading"><h2>Examination lists with pending results</h2></div>
+      <ScheduleTable rows={operations.pending_schedules} open={onOpen} pendingOnly />
+    </section>
+  </>;
+}
+
+function ArchiveDialog({ row, busy, notice, close, submit }) {
+  const ref = useRef(null);
+  const verb = row.archived_at ? 'Restore' : 'Archive';
+  useEffect(() => {
+    const modal = ref.current;
+    modal.showModal();
+    return () => modal.close();
+  }, []);
+
+  return <dialog ref={ref} className="licensure-profile-modal" aria-labelledby="licensure-archive-heading"
+    onCancel={(event) => { event.preventDefault(); if (!busy) close(); }}>
+    <div className="licensure-profile-content">
+      <h2 id="licensure-archive-heading">{verb} examination outcome</h2>
+      <p><strong>{row.full_name}</strong> · {row.program} · {row.schedule}</p>
+      <p>{row.archived_at ? 'Restoring includes this outcome in the examination list and performance totals.'
+        : 'Archiving removes this outcome from the active list and performance totals. LEMU can review or restore it from Archived outcomes.'}</p>
+      {notice?.error && <p className="dashboard-error" role="alert">{notice.text}</p>}
+      <div className="licensure-actions">
+        <button className="outline-button" type="button" disabled={busy} onClick={close}>Cancel</button>
+        <button className="submit-button" type="button" disabled={busy} onClick={submit}>{busy ? 'Saving…' : verb + ' outcome'}</button>
+      </div>
+    </div>
+  </dialog>;
+}
+
+export default function Licensure({ endpoint, view, canEdit, initialFilters = {}, onNavigate }) {
+  const managedExams = canEdit && view === 'attempts';
+  const [examTab, setExamTab] = useState(initialFilters.schedule ? 'outcomes' : 'lists');
+  const [listFilters, setListFilters] = useState({});
+  const viewingLists = managedExams && examTab === 'lists';
+  const archived = managedExams && examTab === 'archived';
+  const effectiveView = viewingLists ? 'schedules' : view;
   const [filters, setFilters] = useState(initialFilters);
   const [drafts, setDrafts] = useState(initialFilters);
   const [state, setState] = useState({ data: null, query: '', error: '' });
@@ -262,9 +369,11 @@ export default function Licensure({ endpoint, view, canEdit, initialFilters = {}
   const [revision, setRevision] = useState(0);
   const [editor, setEditor] = useState(null);
   const [profile, setProfile] = useState(null);
+  const [archiveTarget, setArchiveTarget] = useState(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState(null);
-  const criteria = new URLSearchParams({ view });
+  const criteria = new URLSearchParams({ view: effectiveView });
+  if (archived) criteria.set('archive', 'archived');
   for (const [name, value] of Object.entries(filters)) if (value) criteria.set(name, value);
   const query = `${criteria}&page=${page}`;
   const { data } = state;
@@ -333,6 +442,27 @@ export default function Licensure({ endpoint, view, canEdit, initialFilters = {}
     }
   }
 
+  async function updateArchive() {
+    setSaving(true);
+    setNotice(null);
+    try {
+      const archiving = !archiveTarget.archived_at;
+      const response = await fetch(endpoint, { method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: archiving ? 'archive' : 'restore', id: archiveTarget.id, version: archiveTarget.version }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not update the examination outcome.');
+      setArchiveTarget(null);
+      setNotice({ text: archiving ? 'Outcome archived.' : 'Outcome restored.' });
+      setPage(1);
+      setRevision((current) => current + 1);
+    } catch (error) {
+      setNotice({ error: true, text: error.message });
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function exportCsv() {
     setNotice(null);
     try {
@@ -353,54 +483,90 @@ export default function Licensure({ endpoint, view, canEdit, initialFilters = {}
     setPage(1);
   }
 
+  function changeExamTab(next) {
+    if (next === examTab) return;
+    if (viewingLists) setListFilters(filters);
+    setExamTab(next);
+    setEditor(null);
+    setNotice(null);
+    apply(next === 'lists' ? listFilters : filters);
+  }
+
+  function openSchedule(row) {
+    setListFilters(filters);
+    setExamTab('outcomes');
+    setEditor(null);
+    setNotice(null);
+    apply(scheduleScope(row, filters));
+  }
+
   const items = data?.items ?? [];
   const performance = data?.performance;
   const lookups = data?.lookups;
-  const records = view === 'students' || view === 'attempts';
+  const records = effectiveView === 'students' || effectiveView === 'attempts';
+  const home = view === 'operations';
   return <div className="dashboard-content licensure-workspace" aria-busy={loading}>
-    {dashboard && <div className="overview-heading"><div><h2>University-wide licensure overview</h2>
-      <p>Annual student rosters, examination results, and recent activity.</p></div>
-      <div className="licensure-actions"><button className="outline-button" type="button" onClick={() => onNavigate('students')}>Open student records</button>
-        <button className="submit-button" type="button" onClick={() => onNavigate('board-exams')}>Manage examination records</button></div>
-    </div>}
-    {view !== 'activity' && <LicensureFilters view={view} drafts={drafts} setDrafts={setDrafts} lookups={lookups}
+    {home && <>
+      <div className="overview-heading"><div><h2>LEMU dashboard</h2>
+        <p>Maintain student rosters and board examination outcomes across academic programs.</p></div></div>
+      <ManagementActions open={open} onNavigate={onNavigate} disabled={!lookups || saving} />
+    </>}
+    {managedExams && <nav className="licensure-actions licensure-tabs" aria-label="Examination records views">
+      {[
+        ['lists', 'Examination lists'], ['outcomes', 'Student outcomes'], ['archived', 'Archived outcomes'],
+      ].map(([id, label]) => <button key={id} className="outline-button" type="button" aria-current={examTab === id ? 'page' : undefined}
+        disabled={saving} onClick={() => changeExamTab(id)}>{label}</button>)}
+    </nav>}
+    {view !== 'activity' && !home && <LicensureFilters view={effectiveView} drafts={drafts} setDrafts={setDrafts} lookups={lookups}
       apply={() => apply(drafts)} clear={() => apply({})} />}
     <div className="licensure-actions">
       {canEdit && view === 'students' && <><button className="submit-button" type="button" disabled={!lookups} onClick={() => open('students')}>Add student</button>
         <button className="outline-button" type="button" disabled={!lookups} onClick={() => open('students', true)}>Import students</button></>}
-      {canEdit && view === 'attempts' && <><button className="submit-button" type="button" disabled={!lookups} onClick={() => open('takers')}>Add taker</button>
+      {managedExams && !archived && <><button className="submit-button" type="button" disabled={!lookups} onClick={() => open('takers')}>Add taker</button>
         <button className="outline-button" type="button" disabled={!lookups} onClick={() => open('passers')}>Record passer</button>
         <button className="outline-button" type="button" disabled={!lookups} onClick={() => open('takers', true)}>Import takers</button>
         <button className="outline-button" type="button" disabled={!lookups} onClick={() => open('passers', true)}>Import passers</button></>}
-      {!dashboard && ['performance', 'attempts'].includes(view) && <button className="outline-button" type="button" disabled={!ready} onClick={exportCsv}>
+      {['performance', 'attempts'].includes(effectiveView) && !archived && <button className="outline-button" type="button" disabled={!ready} onClick={exportCsv}>
         {view === 'performance' ? 'Export performance report (CSV)' : 'Export examination records (CSV)'}
       </button>}
       {!canEdit && view === 'performance' && <button className="outline-button" type="button" onClick={() => onNavigate('ai-support')}>Open decision support</button>}
     </div>
-    {notice && <div className={notice.error ? 'dashboard-error' : 'scorecard-message'} role={notice.error ? 'alert' : 'status'}>{notice.text}</div>}
+    {notice && !archiveTarget && <div className={notice.error ? 'dashboard-error' : 'scorecard-message'} role={notice.error ? 'alert' : 'status'}>{notice.text}</div>}
     {editor && <Editor key={`${editor.mode}:${editor.importing}:${editor.row?.id ?? ''}`} action={editor} lookups={lookups}
       defaults={filters} close={() => { setEditor(null); setNotice(null); }} save={save} saving={saving} />}
     {loading && <div className="managed-empty" role="status">Loading licensure records…</div>}
     {current && state.error && <div className="dashboard-error load-error" role="alert">{state.error}
       <button className="outline-button" type="button" onClick={() => setRevision((current) => current + 1)}>Try again</button></div>}
+    {ready && home && <>
+      <ManagementSummary operations={data.operations} lookups={lookups}
+        onOpen={(row) => onNavigate('board-exams', false, { ...scheduleScope(row), result: 'pending' })} />
+      <LicensureActivity rows={data.activity} onOpen={() => onNavigate('licensure-activity')} />
+    </>}
+    {ready && viewingLists && <section className="scorecard-panel performance-panel">
+      <div className="panel-heading"><h2>Examination lists by program and schedule</h2></div>
+      <ScheduleTable rows={items} open={openSchedule} />
+    </section>}
     {ready && view === 'performance' && <>
       <LicensureMetrics performance={performance} />
-      <LicensureTrend rows={performance.annual} onOpen={dashboard ? () => onNavigate('reports') : null} />
-      {!dashboard && <>
+      <LicensureTrend rows={performance.annual} />
         <PerformanceTable title="Annual performance comparison" rows={performance.annual} annual />
         <PerformanceTable title="Department performance" rows={performance.department} />
         <PerformanceTable title="Academic program performance" rows={performance.program} program />
         <PerformanceTable title="Performance by taker classification" rows={performance.classification} />
         <PerformanceTable title="Campus performance" rows={performance.campus} />
         <PerformanceTable title="Program performance by campus" rows={performance.program_campus} program />
-      </>}
       <LicensureActivity rows={data.activity} onOpen={() => onNavigate('licensure-activity')} />
     </>}
     {ready && records && <section className="scorecard-panel performance-panel">
-      <div className="panel-heading"><h2>{view === 'students' ? 'Annual student records' : 'Examination takers and outcomes'}</h2></div>
-      <RecordTable view={view} rows={items} openProfile={setProfile} edit={canEdit ? (row) => open(view === 'students' ? 'students' : 'takers', false, row) : null} />
+      <div className="panel-heading"><h2>{view === 'students' ? 'Annual student records' : archived ? 'Archived examination outcomes' : 'Examination takers and outcomes'}</h2></div>
+      <RecordTable view={view} rows={items} openProfile={setProfile} changeArchive={managedExams ? (row) => { setNotice(null); setArchiveTarget(row); } : null}
+        edit={canEdit && !archived ? (row) => open(view === 'students' ? 'students' : 'takers', false, row) : null} />
     </section>}
-    {profile && <LicensureProfile endpoint={endpoint} row={profile} canEdit={canEdit}
+    {archiveTarget && <ArchiveDialog row={archiveTarget} busy={saving} notice={notice}
+      close={() => { setArchiveTarget(null); setNotice(null); }} submit={updateArchive} />}
+    {profile && <LicensureProfile endpoint={endpoint} row={profile} canEdit={canEdit && !profile.archived_at}
+      onEditStudent={(row) => { setProfile(null); open('students', false, { ...row, id: row.student_id, version: row.student_version }); }}
+      onEditOutcome={(row) => { setProfile(null); open('takers', false, row); }}
       onClose={() => setProfile(null)} onSaved={() => setRevision((current) => current + 1)} />}
     {ready && view === 'activity' && <LicensureActivity rows={items} />}
     {ready && view === 'catalog' && <section className="scorecard-panel performance-panel">
@@ -412,7 +578,7 @@ export default function Licensure({ endpoint, view, canEdit, initialFilters = {}
         </tr>)}
       </Table>
     </section>}
-    {ready && (records || view === 'activity') && (data.has_more || page > 1) && <nav className="licensure-actions" aria-label="Record pages">
+    {ready && (records || viewingLists || view === 'activity') && (data.has_more || page > 1) && <nav className="licensure-actions" aria-label="Record pages">
       <button className="outline-button" type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
       <span>Page {page}</span><button className="outline-button" type="button" disabled={!data.has_more} onClick={() => setPage(page + 1)}>Next</button>
     </nav>}
