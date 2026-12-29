@@ -73,18 +73,23 @@ respond(function () use ($user, $method): array {
     try {
         if ($method === 'GET') {
             $view = $_GET['view'] ?? 'performance';
+            $isLemu = $user['role'] === 'lemu';
+            $archived = $_GET['archive'] ?? '';
+            if ($archived !== '' && ($archived !== 'archived' || $view !== 'attempts')) {
+                throw new InvalidArgumentException('Choose a valid examination record view.');
+            }
+            if (!$isLemu && ($archived === 'archived' || in_array($view, ['students', 'schedules', 'operations'], true))) {
+                http_response_code(403);
+                return ['error' => 'This record management area is available to LEMU.'];
+            }
             if ($view === 'profile') {
-                return licensure_profile($pdo, licensure_id($_GET['attempt_id'] ?? null, 'examination record', true));
+                return licensure_profile($pdo, licensure_id($_GET['attempt_id'] ?? null, 'examination record', true), $isLemu);
             }
             if ($view === 'attachment') {
-                licensure_send_attachment($pdo, licensure_id($_GET['id'] ?? null, 'attachment', true));
+                licensure_send_attachment($pdo, licensure_id($_GET['id'] ?? null, 'attachment', true), $isLemu);
             }
-            if (!in_array($view, ['performance', 'students', 'attempts', 'catalog', 'activity'], true)) {
+            if (!in_array($view, ['performance', 'students', 'attempts', 'catalog', 'activity', 'schedules', 'operations'], true)) {
                 throw new OutOfBoundsException('This licensure page is unavailable.');
-            }
-            if ($view === 'students' && $user['role'] !== 'lemu') {
-                http_response_code(403);
-                return ['error' => 'The annual student roster is managed by LEMU.'];
             }
             if (($_GET['export'] ?? '') === 'csv' && in_array($view, ['performance', 'attempts'], true)) {
                 licensure_csv_download($pdo, $view, $_GET);
@@ -94,7 +99,12 @@ respond(function () use ($user, $method): array {
             $pdo->beginTransaction();
             $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
             $payload = ['lookups' => licensure_lookups($pdo)];
-            if ($view === 'performance') {
+            if ($view === 'operations') {
+                $payload['operations'] = licensure_operations($pdo, $_GET);
+                $payload['activity'] = licensure_activity($pdo, limit: 5);
+            } elseif ($view === 'schedules') {
+                $payload['items'] = licensure_schedules($pdo, $_GET, LICENSURE_PAGE_SIZE + 1, ($page - 1) * LICENSURE_PAGE_SIZE);
+            } elseif ($view === 'performance') {
                 $payload['performance'] = licensure_performance($pdo, $_GET);
                 $payload['activity'] = licensure_activity($pdo, limit: 5);
             } elseif ($view === 'activity') {
@@ -127,6 +137,12 @@ respond(function () use ($user, $method): array {
         }
         $input = $import ? $_POST : json_input();
         $mode = $input['mode'] ?? '';
+        if (!$import && in_array($mode, ['archive', 'restore'], true)) {
+            $pdo->beginTransaction();
+            $id = licensure_set_archived($pdo, $user, $input, $mode === 'archive');
+            $pdo->commit();
+            return ['ok' => true, 'id' => $id];
+        }
         if (!$import && in_array($mode, ['photo', 'evidence'], true)) {
             $pdo->beginTransaction();
             $id = licensure_add_attachment($pdo, $user, $mode, $input);

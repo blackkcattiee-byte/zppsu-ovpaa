@@ -3,9 +3,10 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/file_upload.php';
 
-function licensure_profile(PDO $pdo, int $attempt): array
+function licensure_profile(PDO $pdo, int $attempt, bool $canEdit): array
 {
     $scope = getenv('APP_DEMO_DATA') === '1' ? 'TRUE' : 'NOT s.is_demo';
+    if (!$canEdit) $scope .= ' AND b.archived_at IS NULL';
     $record = licensure_query($pdo, 'SELECT ' . LICENSURE_EXAM_COLUMNS . LICENSURE_ATTEMPTS . " WHERE b.id = ? AND {$scope}", [$attempt])->fetch();
     if (!$record) throw new OutOfBoundsException('This examination record is unavailable.');
     $attachments = licensure_query($pdo, 'SELECT id, kind, title, source_url, file_name, created_at
@@ -19,9 +20,10 @@ function licensure_profile(PDO $pdo, int $attempt): array
     return ['record' => $record, 'attachments' => $attachments];
 }
 
-function licensure_send_attachment(PDO $pdo, int $id): never
+function licensure_send_attachment(PDO $pdo, int $id, bool $canEdit): never
 {
     $scope = getenv('APP_DEMO_DATA') === '1' ? 'TRUE' : 'NOT s.is_demo';
+    if (!$canEdit) $scope .= ' AND b.archived_at IS NULL';
     $attachment = licensure_query($pdo, "SELECT e.kind, e.file_name, e.mime_type, encode(e.file_data, 'base64') AS content
         FROM licensure_attachments e JOIN licensure_attempts b ON b.id = e.attempt_id
         JOIN licensure_students s ON s.id = b.student_id WHERE e.id = ? AND e.file_data IS NOT NULL AND {$scope}", [$id])->fetch();

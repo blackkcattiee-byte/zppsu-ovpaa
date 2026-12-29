@@ -9,9 +9,10 @@ const LICENSURE_ATTEMPTS = ' FROM licensure_attempts b
     JOIN licensure_students s ON s.id = b.student_id
     JOIN programs p ON p.id = s.program_id JOIN departments d ON d.id = p.department_id
     LEFT JOIN campuses c ON c.id = b.campus_id';
-const LICENSURE_EXAM_COLUMNS = 'b.id, b.student_id, b.version, b.exam_year, b.schedule, b.exam_date, b.exam_batch,
+const LICENSURE_EXAM_COLUMNS = 'b.id, b.student_id, b.version, b.archived_at, b.exam_year, b.schedule, b.exam_date, b.exam_batch,
     b.exam_name, b.campus_id, b.student_email, b.enrollment_year, b.attempt_count, b.first_time::int AS first_time, b.result, b.percentile, c.name AS campus,
     s.student_number, s.full_name, s.academic_year, s.graduation_year, s.program_id,
+    s.version AS student_version, s.planned_exam_year, s.planned_schedule,
     d.id AS department_id, d.name AS department, p.name AS program';
 const LICENSURE_AUDIT_SCOPE = "l.entity IN ('licensure_student', 'licensure_attempt', 'licensure_import')
     OR (l.entity = 'board_exam_record' AND EXISTS (
@@ -67,9 +68,13 @@ function licensure_scope(array $filters, bool $attempts): array
         'department_id' => ['d.id', licensure_id($filters['department_id'] ?? null, 'department')],
         'program_id' => ['p.id', licensure_id($filters['program_id'] ?? null, 'program')],
     ];
-    $year = licensure_year($filters['exam_year'] ?? null, 'examination year');
+    $unknownYear = ($filters['exam_year'] ?? null) === 'unknown';
+    $year = $unknownYear ? null : licensure_year($filters['exam_year'] ?? null, 'examination year');
     $schedule = licensure_text($filters['schedule'] ?? null, 'examination schedule', 120);
     if ($attempts) {
+        $conditions[] = ($filters['archive'] ?? '') === 'archived' ? 'b.archived_at IS NOT NULL' : 'b.archived_at IS NULL';
+        if ($unknownYear) $conditions[] = 'b.exam_year IS NULL';
+        $equals['exam_batch'] = ['b.exam_batch', licensure_id($filters['batch'] ?? null, 'examination batch')];
         $equals['exam_year'] = ['b.exam_year', $year];
         if ($schedule !== null) {
             $conditions[] = 'b.schedule_key = lower(?)';
@@ -80,9 +85,13 @@ function licensure_scope(array $filters, bool $attempts): array
             throw new InvalidArgumentException('Choose a valid examination result.');
         }
         $equals['result'] = ['b.result', $result === '' ? null : $result];
-    } elseif ($year !== null || $schedule !== null) {
+    } elseif ($year !== null || $unknownYear || $schedule !== null) {
         $planned = $recorded = [];
         $examParams = [];
+        if ($unknownYear) {
+            $planned[] = 'FALSE';
+            $recorded[] = 'b.exam_year IS NULL';
+        }
         if ($year !== null) {
             $planned[] = 's.planned_exam_year = ?';
             $recorded[] = 'b.exam_year = ?';
@@ -94,7 +103,7 @@ function licensure_scope(array $filters, bool $attempts): array
             $examParams[] = $schedule;
         }
         $conditions[] = '((' . implode(' AND ', $planned) . ') OR EXISTS (
-            SELECT 1 FROM licensure_attempts b WHERE b.student_id = s.id AND ' . implode(' AND ', $recorded) . '))';
+            SELECT 1 FROM licensure_attempts b WHERE b.student_id = s.id AND b.archived_at IS NULL AND ' . implode(' AND ', $recorded) . '))';
         $params = [...$examParams, ...$examParams];
     }
     foreach ($equals as [$column, $value]) {
@@ -223,4 +232,28 @@ function licensure_records(PDO $pdo, string $view, array $filters, ?int $page): 
         : 's.academic_year DESC, lower(s.full_name), s.id';
     $window = $page === null ? '' : ' LIMIT ' . (LICENSURE_PAGE_SIZE + 1) . ' OFFSET ' . (($page - 1) * LICENSURE_PAGE_SIZE);
     return licensure_query($pdo, "SELECT {$columns}{$scope} ORDER BY {$order}{$window}", $params);
+}
+
+function licensure_schedules(PDO $pdo, array $filters, int $limit, int $offset = 0, bool $pendingOnly = false): array
+{
+    [$scope, $params] = licensure_scope($filters, true);
+    $totals = licensure_totals_sql();
+    $having = $pendingOnly ? " HAVING COUNT(*) FILTER (WHERE b.result = 'pending') > 0" : '';
+    return licensure_query($pdo, "SELECT d.id AS department_id, d.name AS department, p.id AS program_id,
+        p.name AS program, b.exam_year, MIN(b.schedule) AS schedule, {$totals}{$scope}
+        GROUP BY d.id, p.id, b.exam_year, b.schedule_key{$having}
+        ORDER BY b.exam_year DESC NULLS LAST, d.name, p.name, schedule
+        LIMIT {$limit} OFFSET {$offset}", $params)->fetchAll();
+}
+
+function licensure_operations(PDO $pdo, array $filters): array
+{
+    [$studentScope, $studentParams] = licensure_scope($filters, false);
+    [$attemptScope, $attemptParams] = licensure_scope($filters, true);
+    $totals = licensure_totals_sql();
+    return [
+        'annual_records' => (int) licensure_query($pdo, 'SELECT COUNT(*)' . $studentScope, $studentParams)->fetchColumn(),
+        'exam' => licensure_rate(licensure_query($pdo, "SELECT {$totals}{$attemptScope}", $attemptParams)->fetch()),
+        'pending_schedules' => licensure_schedules($pdo, $filters, 5, pendingOnly: true),
+    ];
 }

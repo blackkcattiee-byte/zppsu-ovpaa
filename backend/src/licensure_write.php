@@ -40,12 +40,13 @@ function licensure_check_program(PDO $pdo, array $input): int
     return $program;
 }
 
-function licensure_lock(PDO $pdo, string $table, int $id): array
+function licensure_lock(PDO $pdo, string $table, int $id, bool $includeArchived = false): array
 {
     $visible = getenv('APP_DEMO_DATA') === '1' ? 'TRUE' : 'NOT s.is_demo';
+    $activeAttempt = $includeArchived ? '' : ' AND b.archived_at IS NULL';
     $sql = $table === 'licensure_students' ? "SELECT s.* FROM licensure_students s WHERE s.id = ? AND {$visible} FOR UPDATE"
         : "SELECT b.* FROM licensure_attempts b JOIN licensure_students s ON s.id = b.student_id
-            WHERE b.id = ? AND {$visible} FOR UPDATE OF b";
+            WHERE b.id = ? AND {$visible}{$activeAttempt} FOR UPDATE OF b";
     $record = licensure_query($pdo, $sql, [$id])->fetch();
     if (!$record) throw new OutOfBoundsException('This record is unavailable.');
     return $record;
@@ -178,7 +179,7 @@ function licensure_mark_passer(PDO $pdo, array $user, array $input, int $program
     $visible = getenv('APP_DEMO_DATA') === '1' ? 'TRUE' : 'NOT s.is_demo';
     $previous = licensure_query($pdo, "SELECT b.* FROM licensure_attempts b JOIN licensure_students s ON s.id = b.student_id
         WHERE b.program_id = ? AND b.student_key = 'id:' || lower(?) AND b.exam_year = ?
-        AND b.schedule_key = lower(?) AND b.result <> 'absent' AND {$visible} FOR UPDATE OF b",
+        AND b.schedule_key = lower(?) AND b.result <> 'absent' AND b.archived_at IS NULL AND {$visible} FOR UPDATE OF b",
         [$program, $number, $year, $schedule])->fetch();
     if (!$previous) throw new InvalidArgumentException('No corresponding examination taker was found for this student ID, program, year, and schedule.');
     $id = (int) $previous['id'];
@@ -198,4 +199,22 @@ function licensure_save_record(PDO $pdo, array $user, string $mode, array $input
         'passers' => licensure_mark_passer($pdo, $user, $input, $program),
         default => throw new InvalidArgumentException('Choose a licensure record type.'),
     };
+}
+
+function licensure_set_archived(PDO $pdo, array $user, array $input, bool $archiving): int
+{
+    $id = licensure_id($input['id'] ?? null, 'examination record', true);
+    $record = licensure_lock($pdo, 'licensure_attempts', $id, includeArchived: true);
+    licensure_check_version($input, $record);
+    if (($record['archived_at'] !== null) === $archiving) return $id;
+
+    $sql = $archiving
+        ? 'UPDATE licensure_attempts SET archived_at = NOW(), archived_by = ?, version = version + 1 WHERE id = ?'
+        : 'UPDATE licensure_attempts SET archived_at = NULL, archived_by = NULL, version = version + 1 WHERE id = ?';
+    licensure_query($pdo, $sql, $archiving ? [$user['id'], $id] : [$id]);
+    write_audit($pdo, $user, $archiving ? 'archived' : 'restored', 'licensure_attempt', $id, [
+        'student_id' => $record['student_id'], 'program_id' => $record['program_id'],
+        'examination_year' => $record['exam_year'], 'schedule' => $record['schedule'], 'result' => $record['result'],
+    ]);
+    return $id;
 }

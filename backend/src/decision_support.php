@@ -41,7 +41,7 @@ function decision_support_drafts(PDO $pdo, ?int $selectedYear): array
             UNION
             SELECT b.program_id, b.campus_id
             FROM licensure_attempts b JOIN licensure_students s ON s.id = b.student_id
-            WHERE b.campus_id IS NOT NULL AND {$boardExamScope} {$boardExamYearCondition}
+            WHERE b.campus_id IS NOT NULL AND b.archived_at IS NULL AND {$boardExamScope} {$boardExamYearCondition}
             {$catalogOfferings}
         ), accreditation_gaps AS (
             SELECT pc.program_id, pc.campus_id
