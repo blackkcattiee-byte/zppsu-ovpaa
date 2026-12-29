@@ -22,44 +22,60 @@ const facultyStudyFields = {
   post_doctorate: 'studying_post_doctorate',
 };
 const MY_ACCOUNT_NAV_ITEM = { id: 'my-account', label: 'My Account' };
-const NAVIGATION = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'faculty', label: 'Faculty Records' },
-  { id: 'board-exams', label: 'Board Exam Records' },
-  { id: 'accreditation', label: 'IQA Accreditation' },
-  { id: 'scorecards', label: 'KPI Scorecards' },
-
-  { id: 'ai-support', label: 'Rule-based Decision Support' },
-  { id: 'reports', label: 'Licensure Reports' },
-  { id: 'licensure-activity', label: 'Licensure Activity' },
-  { id: 'users', label: 'User Management' },
-  { id: 'audit', label: 'Audit Logs' },
-  MY_ACCOUNT_NAV_ITEM,
-];
-const LEMU_NAVIGATION = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'students', label: 'Student Records' },
-  { id: 'board-exams', label: 'Board Exam Records' },
-  { id: 'licensure-catalog', label: 'Departments and Programs' },
-  { id: 'reports', label: 'Licensure Reports' },
-  { id: 'licensure-activity', label: 'Activity History' },
-  MY_ACCOUNT_NAV_ITEM,
-];
+const DASHBOARD_NAV_ITEM = { id: 'dashboard', label: 'Dashboard' };
+const FACULTY_NAV_ITEM = { id: 'faculty', label: 'Faculty Records' };
+const ACCREDITATION_NAV_ITEM = { id: 'accreditation', label: 'Program Accreditation' };
+const BOARD_EXAMS_NAV_ITEM = { id: 'board-exams', label: 'Board Exam Records' };
+const REPORTS_NAV_ITEM = { id: 'reports', label: 'Reports' };
+const PORTAL_NAVIGATION = {
+  vpaa: {
+    sidebar: [
+      DASHBOARD_NAV_ITEM,
+      BOARD_EXAMS_NAV_ITEM,
+      FACULTY_NAV_ITEM,
+      ACCREDITATION_NAV_ITEM,
+      { id: 'scorecards', label: 'KPI Scorecard' },
+      { id: 'ai-support', label: 'Rule Based Decision Support' },
+      REPORTS_NAV_ITEM,
+      { id: 'users', label: 'User Management' },
+      MY_ACCOUNT_NAV_ITEM,
+    ],
+    related: [
+      { id: 'licensure-activity', label: 'Licensure Activity' },
+      { id: 'audit', label: 'Audit Logs' },
+    ],
+  },
+  lemu: {
+    sidebar: [
+      DASHBOARD_NAV_ITEM,
+      { id: 'students', label: 'Students Records' },
+      REPORTS_NAV_ITEM,
+      MY_ACCOUNT_NAV_ITEM,
+    ],
+    related: [
+      BOARD_EXAMS_NAV_ITEM,
+      { id: 'licensure-catalog', label: 'Departments and Programs' },
+      { id: 'licensure-activity', label: 'Activity History' },
+    ],
+  },
+  iqa: {
+    sidebar: [
+      DASHBOARD_NAV_ITEM,
+      FACULTY_NAV_ITEM,
+      ACCREDITATION_NAV_ITEM,
+      { id: 'reports', label: 'Report' },
+      { ...MY_ACCOUNT_NAV_ITEM, label: 'My Accounts' },
+    ],
+    related: [],
+  },
+};
 const LICENSURE_VIEWS = {
   students: 'students', 'board-exams': 'attempts', 'licensure-catalog': 'catalog',
   reports: 'performance', 'licensure-activity': 'activity',
 };
-const IQA_NAVIGATION = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'accreditation', label: 'Program Accreditation' },
-  { id: 'faculty', label: 'Faculty Records' },
-  { id: 'reports', label: 'Report' },
-  MY_ACCOUNT_NAV_ITEM,
-];
 
 function sectionFromUrl() {
-  const section = new URLSearchParams(window.location.search).get('section');
-  return [...NAVIGATION, ...LEMU_NAVIGATION].some((item) => item.id === section) ? section : 'dashboard';
+  return new URLSearchParams(window.location.search).get('section') || 'dashboard';
 }
 
 function decisionYearFromUrl() {
@@ -157,8 +173,9 @@ export default function App() {
   const [menuExpanded, setMenuExpanded] = useState(false);
   const iqaAccount = user?.role === 'iqa';
   const lemuAccount = user?.role === 'lemu';
-  const visibleNavigation = iqaAccount ? IQA_NAVIGATION : lemuAccount ? LEMU_NAVIGATION : NAVIGATION;
-  const currentSection = visibleNavigation.some((item) => item.id === activeSection) ? activeSection : 'dashboard';
+  const { sidebar, related } = PORTAL_NAVIGATION[user?.role] ?? PORTAL_NAVIGATION.vpaa;
+  const activeItem = [...sidebar, ...related].find(({ id }) => id === activeSection) ?? DASHBOARD_NAV_ITEM;
+  const currentSection = activeItem.id;
   const overviewYear = currentSection === 'dashboard' ? dashboardYear : currentSection === 'scorecards' ? scorecardsYear : '';
   const overviewDepartment = currentSection === 'dashboard' ? dashboardDepartment : '';
 
@@ -171,10 +188,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const item = visibleNavigation.find(({ id }) => id === currentSection);
-    const title = user ? (item?.label || 'Dashboard') : view === 'forgot' ? 'Password recovery' : 'Sign in';
+    const title = user ? activeItem.label : view === 'forgot' ? 'Password recovery' : 'Sign in';
     document.title = title + ' | ZPPSU';
-  }, [user, visibleNavigation, currentSection, view]);
+  }, [user, activeItem.label, view]);
 
   useEffect(() => {
     const restoreSection = () => {
@@ -359,7 +375,6 @@ export default function App() {
 
   if (user) {
     const cteAccount = ['cte_dean', 'cte_chair'].includes(user.role);
-    const activeItem = visibleNavigation.find((item) => item.id === currentSection) || visibleNavigation[0];
     const workspaceYear = currentSection === 'ai-support' ? decisionYear
       : ['reports', 'accreditation'].includes(currentSection) ? dashboardYear : '';
     const counts = overview?.counts || {};
@@ -427,7 +442,7 @@ export default function App() {
         </div>
         <div className={`sidebar-sections${menuExpanded ? ' is-expanded' : ''}`} id="sidebar-sections">
           <nav className="sidebar-nav" aria-label={iqaAccount ? 'IQA portal sections' : lemuAccount ? 'LEMU portal sections' : 'VPAA portal sections'}>
-            {visibleNavigation.map(({ id, label }) => {
+            {sidebar.map(({ id, label }) => {
               const current = currentSection === id ? 'page' : undefined;
               const className = `nav-item${current ? ' active' : ''}`;
               const content = <><PortalIcon name={id} className="nav-icon" /><span>{label}</span></>;

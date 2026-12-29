@@ -432,6 +432,7 @@ export default function Workspace({ section, isIqa = false, selectedYear = '', r
       <div>
         <h2 id="workspace-heading" tabIndex={-1}>{config.title}</h2>
         <p>{config.description}</p>
+        {section === 'users' && <button type="button" className="panel-link" onClick={() => onNavigate('audit')}>View audit logs</button>}
         {section === 'ai-support' && <div className="workspace-record-tools decision-tools">
           <YearSelect selectedYear={pageYear} onChange={onDecisionYearChange} />
           <button type="button" className="outline-button" disabled={loading} onClick={() => setRefresh((value) => value + 1)}>Refresh checks</button>

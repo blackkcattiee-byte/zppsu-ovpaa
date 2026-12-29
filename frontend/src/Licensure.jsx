@@ -296,6 +296,7 @@ function ManagementActions({ open, onNavigate, disabled }) {
         <button className="submit-button" type="button" disabled={disabled} onClick={() => open('students')}>Add student</button>
         <button className="outline-button" type="button" disabled={disabled} onClick={() => open('students', true)}>Import students</button>
         <button className="panel-link" type="button" onClick={() => onNavigate('students')}>Open student records</button>
+        <button className="panel-link" type="button" onClick={() => onNavigate('licensure-catalog')}>Departments and programs</button>
       </div>
     </section>
     <section className="scorecard-panel performance-panel">
