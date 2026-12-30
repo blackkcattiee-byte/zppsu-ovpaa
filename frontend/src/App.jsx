@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import AccountAvatar from './AccountAvatar.jsx';
+import AnnualRecords from './AnnualRecords.jsx';
+import useRecordRevision from './useRecordRevision.js';
 import MyAccount from './MyAccount.jsx';
 import PasswordRecovery from './PasswordRecovery.jsx';
 import PortalIcon from './PortalIcon.jsx';
-import Workspace, { LIST_PREVIEW_LIMIT, YearSelect } from './Workspace.jsx';
+import Workspace, { LIST_PREVIEW_LIMIT, WORKSPACE_API, YearSelect } from './Workspace.jsx';
 import ScorecardEditor from './ScorecardEditor.jsx';
 import Licensure, { LicensureActivity, LicensureTrend, passingRate } from './Licensure.jsx';
 
@@ -16,6 +18,8 @@ const ACCOUNT_API = `${API_BASE_URL}/api/account.php`;
 const ACCOUNT_PHOTO_API = `${API_BASE_URL}/api/account-photo.php`;
 const DASHBOARD_API = `${API_BASE_URL}/api/dashboard.php`;
 const LICENSURE_API = `${API_BASE_URL}/api/licensure.php`;
+const RECORD_REVISION_API = API_BASE_URL + '/api/record-revision.php';
+const ACCREDITATION_DOCUMENT_API = API_BASE_URL + '/api/accreditation-document.php';
 const facultyStudyFields = {
   masters: 'studying_masters',
   doctorate: 'studying_doctorate',
@@ -37,6 +41,7 @@ const PORTAL_NAVIGATION = {
       { id: 'scorecards', label: 'KPI Scorecard' },
       { id: 'ai-support', label: 'Rule Based Decision Support' },
       REPORTS_NAV_ITEM,
+      { id: 'quality-reports', label: 'Faculty and Accreditation Reports' },
       { id: 'users', label: 'User Management' },
       MY_ACCOUNT_NAV_ITEM,
     ],
@@ -80,7 +85,7 @@ function sectionFromUrl() {
 
 function decisionYearFromUrl() {
   const year = new URLSearchParams(window.location.search).get('review_year') || '';
-  return /^\d{4}$/.test(year) && Number(year) >= 2000 && Number(year) <= new Date().getFullYear() ? year : '';
+  return /^\d{4}$/.test(year) && Number(year) >= 1900 && Number(year) <= 2200 ? year : '';
 }
 
 function formatValue(value) {
@@ -171,6 +176,8 @@ export default function App() {
   const [facultyOverview, setFacultyOverview] = useState(null);
   const [facultyEducation, setFacultyEducation] = useState(null);
   const [menuExpanded, setMenuExpanded] = useState(false);
+  const [reportDataset, setReportDataset] = useState('accreditation');
+  const recordRevision = useRecordRevision(RECORD_REVISION_API, user?.id, setUser);
   const iqaAccount = user?.role === 'iqa';
   const lemuAccount = user?.role === 'lemu';
   const { sidebar, related } = PORTAL_NAVIGATION[user?.role] ?? PORTAL_NAVIGATION.vpaa;
@@ -279,19 +286,9 @@ export default function App() {
         if (!next.signal.aborted) setOverviewLoading(false);
       }
     }
-    function refreshVisible() { if (!document.hidden) load(); }
     load();
-    if (user.role !== 'vpaa' || currentSection !== 'dashboard') return () => request?.abort();
-    const timer = window.setInterval(refreshVisible, 30000);
-    window.addEventListener('focus', refreshVisible);
-    document.addEventListener('visibilitychange', refreshVisible);
-    return () => {
-      request?.abort();
-      window.clearInterval(timer);
-      window.removeEventListener('focus', refreshVisible);
-      document.removeEventListener('visibilitychange', refreshVisible);
-    };
-  }, [user, currentSection, overviewYear, overviewDepartment, overviewRetry]);
+    return () => request?.abort();
+  }, [user, currentSection, overviewYear, overviewDepartment, overviewRetry, recordRevision]);
 
   function openMeasureEditor(measure = {}) {
     setScorecardNotice('');
@@ -412,10 +409,11 @@ export default function App() {
     const summaryGroups = [
       { title: 'Academic records', target: 'faculty-overview-title', section: 'faculty', action: 'Open faculty records', metrics: [
         ['Academic programs', metricCount(counts.programs)],
-        ['University-wide faculty records', metricCount(facultyTotal)],
+        ['Faculty members', metricCount(facultyTotal)],
       ] },
       { title: 'Board exams', section: 'board-exams', action: 'Open board exam records', metrics: [
-        ['Examination takers', metricCount(boardExam?.takers)],
+        ['Taker attempts', metricCount(boardExam?.takers)],
+        ['Unique students', metricCount(boardExam?.unique_students)],
         ['Passers', metricCount(boardExam?.passed)],
         ['Failed', metricCount(boardExam?.failed)],
         ['Pending', metricCount(boardExam?.pending)],
@@ -423,7 +421,8 @@ export default function App() {
 
       ] },
       { title: 'Accreditation', target: 'accreditation-attention-title', section: 'accreditation', action: 'Open accreditation records', metrics: [
-        ['Current program accreditations', metricCount(counts.accredited_programs)],
+        ['Accredited programs', metricCount(counts.accredited_programs)],
+        ['Programs without current accreditation', metricCount(counts.non_accredited_programs)],
         ['Offerings requiring attention', metricCount(accreditationAttention?.length)],
       ] },
       { title: 'Institutional KPIs', target: 'institutional-performance-title', section: 'scorecards', action: 'Open KPI scorecards', metrics: [
@@ -478,16 +477,16 @@ export default function App() {
         {logoutError && <div className="dashboard-error logout-error" role="alert">{logoutError}</div>}
         <header className="portal-topbar"><div><span className="topbar-kicker">{iqaAccount ? 'ZPPSU · QUALITY ASSURANCE' : lemuAccount ? 'ZPPSU · LICENSURE RECORDS' : 'ZPPSU · INSTITUTIONAL RECORDS'}</span><h1 id="portal-page-title" tabIndex={-1}>{activeItem.label}</h1></div><div className="topbar-actions"><div className="topbar-user"><span>{user.email}</span></div></div></header>
         {currentSection === 'dashboard' && iqaAccount ? <div className="dashboard-content" aria-busy={overviewLoading}>
-          <div className="overview-heading"><div><h2>University-wide records</h2><p>Faculty qualifications and program accreditation across the main and extension campuses.</p></div><YearSelect selectedYear={dashboardYear} onChange={setDashboardYear} /></div>
+          <div className="overview-heading"><div><h2>University-wide records</h2><p>Faculty qualifications and program accreditation across the main and extension campuses.</p></div><YearSelect selectedYear={dashboardYear} onChange={setDashboardYear} years={overview?.years || []} /></div>
           {overviewError && <div className="dashboard-error load-error" role="alert"><span>{overviewError}</span><button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div>}
           <div className="summary-grid iqa-summary-grid">
             <article className="summary-card"><div className="summary-top"><span>Faculty records</span><span className="summary-icon gold"><PortalIcon name="faculty" /></span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.faculty || 0)}</strong><small>University-wide faculty profiles</small></article>
             <article className="summary-card"><div className="summary-top"><span>Academic programs</span><span className="summary-icon blush"><PortalIcon name="programs" /></span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.programs || 0)}</strong><small>Programs across all campuses</small></article>
-            <article className="summary-card"><div className="summary-top"><span>Current accreditations</span><span className="summary-icon lavender"><PortalIcon name="accreditation" /></span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.accredited_programs || 0)}</strong><small>Program and campus combinations</small></article>
+            <article className="summary-card"><div className="summary-top"><span>Current accreditations</span><span className="summary-icon lavender"><PortalIcon name="accreditation" /></span></div><strong>{overviewLoading || overviewError ? '—' : formatValue(counts.accredited_programs || 0)}</strong><small>Distinct programs across campuses</small></article>
           </div>
           <section className="scorecard-panel dashboard-shortcuts"><div className="panel-heading"><div><span className="panel-kicker">IQA RECORDS</span><h2>Maintain university quality records</h2><p>Record accreditation levels per program and campus, and maintain faculty appointment and qualification details.</p></div></div><div className="shortcut-actions"><button type="button" className="outline-button" onClick={() => navigate('accreditation')}>Open accreditation records</button><button type="button" className="outline-button" onClick={() => navigate('faculty')}>Open faculty records</button></div></section>
         </div> : currentSection === 'dashboard' && lemuAccount ? <Licensure
-          key="lemu-dashboard" endpoint={LICENSURE_API} view="operations" canEdit onNavigate={navigate} /> : currentSection === 'dashboard' ? <div className="dashboard-content">
+          key="lemu-dashboard" endpoint={LICENSURE_API} view="operations" canEdit onNavigate={navigate} recordRevision={recordRevision} /> : currentSection === 'dashboard' ? <div className="dashboard-content">
           <div className="overview-heading performance-heading">
             <div><h2>Institutional overview</h2><p>Academic records, board exam results, accreditation, and KPI performance.</p></div>
             <span className="reporting-year">Reporting year <strong>{dashboardYear || 'All years'}</strong></span>
@@ -502,7 +501,7 @@ export default function App() {
               <option value="">All colleges and departments</option>
               {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
             </select></label>
-            <YearSelect label="Reporting year" selectedYear={draftYear} onChange={setDraftYear} />
+            <YearSelect label="Reporting year" selectedYear={draftYear} onChange={setDraftYear} years={overview?.years || []} />
             <button type="submit" className="submit-button">Apply filters</button>
             {(draftDepartment || draftYear || dashboardDepartment || dashboardYear) && <button type="button" className="outline-button" onClick={() => {
               setDraftDepartment('');
@@ -514,7 +513,7 @@ export default function App() {
           {overviewError && <div className="dashboard-error load-error" role="alert"><span>{overviewError}</span><button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div>}
           <section className="records-overview" aria-labelledby="records-overview-title" aria-busy={overviewLoading}>
             <h2 id="records-overview-title">Records at a glance</h2>
-            {dashboardDepartment && <p>{departments.find((department) => String(department.id) === dashboardDepartment)?.name || 'Selected academic unit'} · Faculty and KPI totals are university-wide.</p>}
+            {dashboardDepartment && <p>{departments.find((department) => String(department.id) === dashboardDepartment)?.name || 'Selected academic unit'} · KPI scorecards cover the university.</p>}
             <div className="summary-grid">
               {summaryGroups.map(({ title, target, section, action, metrics }) => <article className="summary-card" data-section={section} key={section}>
                 <h3>{target ? <a href={`#${target}`}>{title} <span aria-hidden="true">↓</span></a> : title}</h3>
@@ -585,20 +584,32 @@ export default function App() {
           </div>
           {scorecardEditor}
           {measureNotice}
-          <div className="managed-scorecards"><div className="managed-heading"><strong>{scorecardsYear ? `Measures for ${scorecardsYear}` : 'Current measures'}</strong><span>{overviewLoading ? 'Loading…' : overviewError ? 'Unavailable' : `${visibleScorecards.length} of ${scorecards.length} shown`}</span>{!overviewLoading && !overviewError && scorecards.length > LIST_PREVIEW_LIMIT && <button type="button" className="outline-button" aria-expanded={showAllScorecards} onClick={() => setShowAllScorecards((showing) => !showing)}>{showAllScorecards ? 'Show less' : `See more (${scorecards.length - visibleScorecards.length} remaining)`}</button>}<YearSelect selectedYear={scorecardsYear} onChange={(year) => { setShowAllScorecards(false); setScorecardsYear(year); }} /></div>
+          <div className="managed-scorecards"><div className="managed-heading"><strong>{scorecardsYear ? `Measures for ${scorecardsYear}` : 'Current measures'}</strong><span>{overviewLoading ? 'Loading…' : overviewError ? 'Unavailable' : `${visibleScorecards.length} of ${scorecards.length} shown`}</span>{!overviewLoading && !overviewError && scorecards.length > LIST_PREVIEW_LIMIT && <button type="button" className="outline-button" aria-expanded={showAllScorecards} onClick={() => setShowAllScorecards((showing) => !showing)}>{showAllScorecards ? 'Show less' : `See more (${scorecards.length - visibleScorecards.length} remaining)`}</button>}<YearSelect selectedYear={scorecardsYear} years={overview?.scorecard_years || []} onChange={(year) => { setShowAllScorecards(false); setScorecardsYear(year); }} /></div>
             {overviewLoading ? <div className="managed-empty" role="status">Loading KPI scorecards…</div> : overviewError ? <div className="managed-empty" role="alert">{overviewError} <button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div> : scorecards.length === 0 ? <div className="managed-empty">{scorecardsYear ? `No institutional measures for ${scorecardsYear}.` : 'No institutional measures have been added yet.'}</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th>{user.role === 'vpaa' && <th>ACTIONS</th>}</tr></thead><tbody>{visibleScorecards.map((item) => <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(item.target_value)} {item.unit}</td><td>{item.actual_value === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(item.actual_value)} ${item.unit}`}</td>{user.role === 'vpaa' && <td><button type="button" className="outline-button" aria-label={`Edit ${item.indicator}, ${item.academic_year}`} onClick={() => openMeasureEditor(item)}>Edit</button></td>}</tr>)}</tbody></table></div>}
           </div>
         </div> : currentSection === MY_ACCOUNT_NAV_ITEM.id ? <MyAccount key={user.id} endpoint={ACCOUNT_API}
           photoEndpoint={ACCOUNT_PHOTO_API} onPhotoSaved={updateAccountPhoto} /> : !iqaAccount && LICENSURE_VIEWS[currentSection] ? <Licensure key={currentSection}
-          endpoint={LICENSURE_API} view={LICENSURE_VIEWS[currentSection]} canEdit={lemuAccount} onNavigate={navigate}
+          endpoint={LICENSURE_API} view={LICENSURE_VIEWS[currentSection]} canEdit={lemuAccount} onNavigate={navigate} recordRevision={recordRevision}
           initialFilters={lemuAccount && currentSection === 'board-exams' ? examScope ?? {}
             : user.role === 'vpaa' && ['board-exams', 'reports'].includes(currentSection)
-              ? { exam_year: dashboardYear, department_id: dashboardDepartment } : {}} /> : <Workspace
+              ? { exam_year: dashboardYear, department_id: dashboardDepartment } : {}} /> : ['faculty', 'accreditation'].includes(currentSection)
+          ? <AnnualRecords key={currentSection} endpoint={WORKSPACE_API} documentEndpoint={ACCREDITATION_DOCUMENT_API}
+            dataset={currentSection} canEdit={iqaAccount} selectedYear={currentSection === 'faculty' && dashboardYear
+              ? dashboardYear + '-' + (Number(dashboardYear) + 1) : dashboardYear}
+            department={dashboardDepartment} recordRevision={recordRevision} />
+          : currentSection === 'quality-reports' || iqaAccount && currentSection === 'reports' ? <>
+            <div className="licensure-actions quality-report-tabs" role="group" aria-label="Quality report">
+              {[['faculty', 'Faculty report'], ['accreditation', 'Accreditation report']].map(([key, label]) =>
+                <button type="button" key={key} aria-pressed={reportDataset === key}
+                  className={reportDataset === key ? 'submit-button' : 'outline-button'} onClick={() => setReportDataset(key)}>{label}</button>)}
+            </div>
+            <AnnualRecords key={reportDataset} endpoint={WORKSPACE_API} documentEndpoint={ACCREDITATION_DOCUMENT_API}
+              dataset={reportDataset} reports recordRevision={recordRevision} />
+          </> : <Workspace
           key={currentSection}
           section={currentSection}
 
-          isIqa={iqaAccount}
-
+          recordRevision={recordRevision}
           selectedYear={workspaceYear}
 
           reviewerId={user.id}

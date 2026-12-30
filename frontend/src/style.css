@@ -1127,3 +1127,52 @@ body { min-width: 0; }
   background: #651638;
   border-color: #651638;
 }
+
+.record-year-tools {
+  align-items: end;
+}
+
+.licensure-workspace .panel-heading .record-count {
+  position: static;
+  margin: 0;
+}
+
+.record-import-issues {
+  max-height: 16rem;
+  overflow: auto;
+}
+
+.annual-statistics > summary {
+  cursor: pointer;
+  margin-block: 0.75rem;
+  font-weight: 600;
+}
+
+.annual-breakdowns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1rem;
+}
+
+.annual-breakdown .licensure-trend li {
+  grid-template-columns: minmax(8rem, 1fr) minmax(3rem, 1fr) auto;
+}
+
+.annual-breakdown .annual-count-list li {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.annual-breakdown .panel-heading {
+  margin-bottom: 0.5rem;
+}
+
+.quality-report-tabs {
+  margin: 1rem clamp(1rem, 4vw, 2rem) 0;
+}
+
+.accreditation-evidence a {
+  display: block;
+  max-width: 18rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

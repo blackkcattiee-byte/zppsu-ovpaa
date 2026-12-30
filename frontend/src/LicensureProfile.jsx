@@ -9,7 +9,7 @@ function encodeFile(file) {
   });
 }
 
-export default function LicensureProfile({ endpoint, row, canEdit, onClose, onSaved, onEditStudent, onEditOutcome }) {
+export default function LicensureProfile({ endpoint, row, canEdit, onClose, onSaved, onEditStudent, onEditOutcome, recordRevision }) {
   const dialog = useRef(null);
   const [profile, setProfile] = useState(null);
   const [revision, setRevision] = useState(0);
@@ -28,13 +28,14 @@ export default function LicensureProfile({ endpoint, row, canEdit, onClose, onSa
     fetch(endpoint + '?view=profile&attempt_id=' + row.id, { credentials: 'include', signal: request.signal })
       .then(async (response) => {
         const data = await response.json();
+        if (response.status === 404 && !request.signal.aborted) { onClose(); return null; }
         if (!response.ok) throw new Error(data.error || 'Could not load this profile.');
         return data;
       })
-      .then((data) => { if (!request.signal.aborted) setProfile(data); })
+      .then((data) => { if (data && !request.signal.aborted) setProfile(data); })
       .catch((error) => { if (!request.signal.aborted) setNotice({ error: true, text: error.message }); });
     return () => request.abort();
-  }, [endpoint, row.id, revision]);
+  }, [endpoint, row.id, revision, recordRevision]);
 
   async function addAttachment(event) {
     event.preventDefault();
@@ -80,6 +81,7 @@ export default function LicensureProfile({ endpoint, row, canEdit, onClose, onSa
         {photo && <img src={attachmentUrl(photo.id) + '&v=' + encodeURIComponent(photo.created_at)} alt="" />}
         <dl>{[
           ['Student ID', record.student_number], ['Student email', record.student_email],
+          ['Examinee number', record.examinee_number || 'Needs verification'],
           ['Enrollment year', record.enrollment_year], ['Graduation year', record.graduation_year],
           ['Attempts recorded', record.attempt_count],
         ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl>

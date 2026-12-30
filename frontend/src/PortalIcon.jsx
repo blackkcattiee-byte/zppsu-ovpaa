@@ -26,6 +26,6 @@ export default function PortalIcon({ name, className }) {
   return <svg className={className} width="20" height="20" viewBox="0 0 24 24" fill="none"
     stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"
     aria-hidden="true" focusable="false">
-    <path d={paths[name]} />
+    <path d={paths[name === 'quality-reports' ? 'reports' : name]} />
   </svg>;
 }

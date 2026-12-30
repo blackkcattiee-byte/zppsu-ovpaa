@@ -42,7 +42,15 @@ On upgrade, the migration disables former department logins and retains their ac
 
 The LEMU dashboard opens to student and examination record management. LEMU can open examination lists by academic program and schedule, edit the roster or outcome from a student profile, and archive or restore an examination outcome. Archived outcomes keep their profile, evidence, and audit history and are excluded from active reports.
 
-LEMU can import UTF-8 CSV or an Excel `.xlsx` file using the templates on the student or exam pages. Each file applies to the selected department, program, and period. A passer import requires a matching taker. The importer rolls back the entire file if a row fails validation. For a native PHP installation such as XAMPP, enable the `pdo_pgsql`, `mbstring`, `simplexml`, and `zip` extensions.
+LEMU can import UTF-8 CSV or Excel `.xlsx` files using the templates on the student and exam pages. Each exam import applies to one program and schedule. Enter the officially assigned examinee number as text, including leading zeros. Passer imports match existing takers by examinee number, program, examination year, and schedule. Use **Preview import** to review unmatched rows before committing. Verified takers who are still pending can be marked Failed using **Finalize official results** after LEMU confirms the list is complete.
+
+IQA manages academic-year faculty profiles and accreditation-year records. **Carry faculty forward** copies profiles and qualifications into a later academic year and skips faculty already recorded in that year. Faculty imports use the template and the catalog IDs available from the form. IQA can attach supporting PDFs to accreditation records, up to 5 MB per submission. Both IQA and VPAA can export filtered faculty and accreditation reports.
+
+The annual records migration preserves legacy records. It uses the calendar year of the application date as the starting year for legacy faculty profiles and uses available validity dates or the existing update date to assign legacy accreditation years. IQA can verify or correct these inferred years. Faculty records without an application date remain visible under **All Faculty Records** with the year unassigned. IQA can review flagged historical duplicates, which are excluded from VPAA and official totals. Existing examination attempts without an official number are flagged for verification.
+
+Open records screens check for committed changes every five seconds and when the page regains focus. Record deletions are audited and excluded from new reports and active calculations. VPAA decision checks use the latest database revision and refresh earlier AI briefings when their source records change.
+
+For a native PHP installation such as XAMPP, enable the `pdo_pgsql`, `mbstring`, `simplexml`, and `zip` extensions. Set `upload_max_filesize` to at least 5 MB and `post_max_size` above that limit to support the full PDF upload size.
 
 ## 4. Backend
 
