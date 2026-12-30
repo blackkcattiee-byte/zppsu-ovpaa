@@ -9,15 +9,6 @@ require_once dirname($bootstrap) . '/licensure_write.php';
 require_once dirname($bootstrap) . '/licensure_import.php';
 require_once dirname($bootstrap) . '/licensure_profile.php';
 
-function licensure_csv_line($stream, array $values): void
-{
-    foreach ($values as &$value) {
-        if (is_string($value) && preg_match('/^[\x00-\x20]*[=+\-@]/', $value)) $value = "'" . $value;
-    }
-    unset($value);
-    fputcsv($stream, $values, ',', '"', '');
-}
-
 function licensure_csv_download(PDO $pdo, string $view, array $filters): never
 {
     $isReport = $view === 'performance';
@@ -28,25 +19,25 @@ function licensure_csv_download(PDO $pdo, string $view, array $filters): never
     $output = fopen('php://output', 'wb');
     fwrite($output, "\xEF\xBB\xBF");
     if ($isReport) {
-        licensure_csv_line($output, ['Breakdown', 'Group', 'Department', 'Takers', 'Passers', 'Failed', 'Pending',
+        portal_csv_line($output, ['Breakdown', 'Group', 'Department', 'Takers', 'Unique students', 'Passers', 'Failed', 'Pending',
             'Passing percentage', 'Rate status', 'YoY change (pp)', 'Change status']);
         foreach ($data as $category => $rows) {
             foreach ($category === 'overall' ? [$rows] : $rows as $row) {
-                licensure_csv_line($output, [$category, $row['label'], $row['department'], $row['takers'], $row['passed'],
-                    $row['failed'], $row['pending'], $row['passing_rate'], $row['passing_rate'] === null ? 'Not applicable'
+                portal_csv_line($output, [$category, $row['label'], $row['department'], $row['takers'], $row['unique_students'], $row['passed'],
+                    $row['failed'], $row['pending'], $row['passing_rate'] ?? 'N/A', $row['passing_rate'] === null ? 'Not applicable'
                         : ($row['provisional'] ? 'Provisional' : 'Final'), $row['change_pp'] ?? null,
                     ($row['change_pp'] ?? null) === null ? null : ($row['change_provisional'] ? 'Provisional' : 'Final')]);
             }
         }
     } else {
-        licensure_csv_line($output, ['Student ID', 'Full name', 'Department', 'Academic program', 'Academic year',
-            'Year of graduation', 'Examination year', 'Examination date or schedule', 'Exam batch', 'Exam name', 'Campus',
-            'Taker classification', 'Examination result', 'Score (%)']);
+        portal_csv_line($output, ['Student ID', 'Examinee number', 'Full name', 'Department', 'Academic program', 'Academic year',
+            'Year of graduation', 'Examination year', 'Examination date', 'Schedule', 'Exam batch', 'Exam name', 'Campus',
+            'Taker classification', 'Examination result', 'Score (%)', 'Date added', 'Last updated']);
         foreach ($data as $row) {
-            licensure_csv_line($output, [$row['student_number'], $row['full_name'], $row['department'], $row['program'],
-                $row['academic_year'], $row['graduation_year'], $row['exam_year'], $row['schedule'], $row['exam_batch'], $row['exam_name'],
+            portal_csv_line($output, [$row['student_number'], $row['examinee_number'], $row['full_name'], $row['department'], $row['program'],
+                $row['academic_year'], $row['graduation_year'], $row['exam_year'], $row['exam_date'], $row['schedule'], $row['exam_batch'], $row['exam_name'],
                 $row['campus'], $row['result'] === 'absent' ? '' : ((int) $row['first_time'] ? 'First-time taker' : 'Repeater'),
-                ucfirst($row['result']), $row['percentile']]);
+                ucfirst($row['result']), $row['percentile'], $row['created_at'], $row['updated_at']]);
         }
     }
     fclose($output);
@@ -91,7 +82,9 @@ respond(function () use ($user, $method): array {
             if (!in_array($view, ['performance', 'students', 'attempts', 'catalog', 'activity', 'schedules', 'operations'], true)) {
                 throw new OutOfBoundsException('This licensure page is unavailable.');
             }
-            if (($_GET['export'] ?? '') === 'csv' && in_array($view, ['performance', 'attempts'], true)) {
+            if ($archived === '' && ($_GET['export'] ?? '') === 'csv' && in_array($view, ['performance', 'attempts'], true)) {
+                $pdo->beginTransaction();
+                $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
                 licensure_csv_download($pdo, $view, $_GET);
             }
             $page = licensure_id($_GET['page'] ?? 1, 'page', true);
@@ -111,6 +104,7 @@ respond(function () use ($user, $method): array {
                 $payload['items'] = licensure_activity($pdo, ($page - 1) * LICENSURE_PAGE_SIZE, LICENSURE_PAGE_SIZE + 1);
             } elseif (in_array($view, ['students', 'attempts'], true)) {
                 $payload['items'] = licensure_records($pdo, $view, $_GET, $page)->fetchAll();
+                if ($view === 'attempts') $payload['performance'] = licensure_performance($pdo, $_GET);
             }
             if (isset($payload['items'])) {
                 $payload['has_more'] = count($payload['items']) > LICENSURE_PAGE_SIZE;
@@ -137,27 +131,23 @@ respond(function () use ($user, $method): array {
         }
         $input = $import ? $_POST : json_input();
         $mode = $input['mode'] ?? '';
-        if (!$import && in_array($mode, ['archive', 'restore'], true)) {
-            $pdo->beginTransaction();
-            $id = licensure_set_archived($pdo, $user, $input, $mode === 'archive');
-            $pdo->commit();
-            return ['ok' => true, 'id' => $id];
+        if (!in_array($mode, ['students', 'takers', 'passers', 'archive', 'delete', 'restore', 'photo', 'evidence', 'finalize'], true)
+            || ($import && in_array($mode, ['archive', 'delete', 'restore', 'photo', 'evidence', 'finalize'], true))) {
+            throw new InvalidArgumentException('Choose a valid licensure action.');
         }
-        if (!$import && in_array($mode, ['photo', 'evidence'], true)) {
-            $pdo->beginTransaction();
-            $id = licensure_add_attachment($pdo, $user, $mode, $input);
-            $pdo->commit();
-            return ['ok' => true, 'id' => $id];
-        }
-        if (!in_array($mode, ['students', 'takers', 'passers'], true)) {
-            throw new InvalidArgumentException('Choose students, takers, or passers.');
-        }
+        $preview = $import && ($input['preview'] ?? '') === '1';
         $pdo->beginTransaction();
-        $program = licensure_check_program($pdo, $input);
-        $result = $import
-            ? ['rows' => licensure_import($pdo, $user, $mode, $input, $_FILES['file'] ?? [], $program)]
-            : ['id' => licensure_save_record($pdo, $user, $mode, $input, $program)];
-        $pdo->commit();
+        portal_lock_records($pdo);
+        $program = in_array($mode, ['archive', 'delete', 'restore', 'photo', 'evidence'], true) ? null : licensure_check_program($pdo, $input);
+        $result = match (true) {
+            $import => licensure_import($pdo, $user, $mode, $input, $_FILES['file'] ?? [], $program, $preview),
+            in_array($mode, ['archive', 'delete', 'restore'], true) => ['id' => licensure_set_archived($pdo, $user, $input, $mode !== 'restore')],
+            in_array($mode, ['photo', 'evidence'], true) => ['id' => licensure_add_attachment($pdo, $user, $mode, $input)],
+            $mode === 'finalize' => ['rows' => licensure_finalize_results($pdo, $user, $input, $program)],
+            default => ['id' => licensure_save_record($pdo, $user, $mode, $input, $program)],
+        };
+        if ($preview) $pdo->rollBack();
+        else $pdo->commit();
         return ['ok' => true] + $result;
     } catch (Throwable $error) {
         if ($pdo->inTransaction()) $pdo->rollBack();
@@ -168,7 +158,7 @@ respond(function () use ($user, $method): array {
         if ($error instanceof PDOException && in_array($error->getCode(), ['23505', '40001', '40P01'], true)) {
             http_response_code(409);
             return ['error' => $error->getCode() === '23505'
-                ? 'A record already exists for this student and period.'
+                ? licensure_duplicate_message($error)
                 : 'Another edit changed these records. Reload and try again.'];
         }
         throw $error;

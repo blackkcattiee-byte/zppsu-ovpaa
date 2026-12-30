@@ -24,7 +24,7 @@ if ($origin !== '' && in_array($origin, $allowedOrigins, true)) {
     header("Access-Control-Allow-Origin: {$origin}");
     header('Access-Control-Allow-Credentials: true');
     header('Access-Control-Allow-Methods: GET, POST, PATCH, DELETE, OPTIONS');
-    header('Access-Control-Allow-Headers: Content-Type, X-Licensure-Import');
+    header('Access-Control-Allow-Headers: Content-Type, X-Licensure-Import, X-Workspace-Upload');
     header('Vary: Origin');
 }
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
@@ -121,4 +121,13 @@ function respond(callable $action): never
         echo json_encode(['error' => 'The server could not complete the request.']);
     }
     exit;
+}
+
+function portal_csv_line($stream, array $values): void
+{
+    foreach ($values as &$value) {
+        if (is_string($value) && preg_match('/^[\x00-\x20]*[=+\-@]/', $value)) $value = "'" . $value;
+    }
+    unset($value);
+    fputcsv($stream, $values, ',', '"', '');
 }

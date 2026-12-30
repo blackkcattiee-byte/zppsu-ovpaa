@@ -8,6 +8,7 @@ RUN npm run build
 FROM php:8.3-apache
 RUN apt-get update && apt-get install -y --no-install-recommends libpq-dev libonig-dev libzip-dev \
     && docker-php-ext-install pdo_pgsql mbstring zip \
+    && printf 'upload_max_filesize=5M\npost_max_size=7M\n' > "$PHP_INI_DIR/conf.d/portal-uploads.ini" \
     && a2enmod rewrite \
     && rm -rf /var/lib/apt/lists/*
 COPY backend/src/ /var/www/app/src/

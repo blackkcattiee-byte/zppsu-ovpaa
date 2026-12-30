@@ -1,6 +1,15 @@
 <?php
 declare(strict_types=1);
 
+const DEMO_FACULTY_NUMBER = '^(DEMO-F-[0-9]{4}|SAMPLE-F-[0-9]+-[0-9]+)$';
+
+function faculty_record_scope(bool $includeLegacyDuplicates = false): string
+{
+    return "f.deleted_at IS NULL" . ($includeLegacyDuplicates ? '' : ' AND NOT f.legacy_year_duplicate')
+        . (getenv('APP_DEMO_DATA') === '1' ? ''
+        : " AND COALESCE(f.employee_no, '') !~ '" . DEMO_FACULTY_NUMBER . "'");
+}
+
 function db(): PDO
 {
     static $pdo = null;
@@ -34,12 +43,25 @@ function db(): PDO
     $pdoOptions = [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        // Parameterized unnamed statements avoid stale prepared statements on pooled connections.
+        PDO::PGSQL_ATTR_DISABLE_PREPARES => true,
     ];
-    if (str_contains(strtolower($host), '-pooler.')) {
-        // Older PDO_PGSQL drivers can abort a pooled transaction when they deallocate a named statement.
-        $pdoOptions[PDO::PGSQL_ATTR_DISABLE_PREPARES] = true;
-    }
     $pdo = new PDO($dsn, $user, $pass, $pdoOptions);
+    $migrationNames = ['2026_11_30_program_catalog.sql', '2026_11_30_extension_program_offerings.sql',
+        '2026_11_30_board_exam_percentiles.sql', '2026_12_01_faculty_study_status.sql',
+        '2026_12_01_demo_board_exam_percentiles.sql', '2026_12_01_sample_faculty_qualifications.sql',
+        '2026_12_01_board_exam_batches.sql', '2026_12_02_board_exam_review.sql',
+        '2026_12_03_qualification_graduation_dates.sql', '2026_12_03_board_exam_student_details.sql',
+        '2026_12_03_vp_student_requests.sql', '2026_12_03_password_reset_codes.sql',
+        '2026_12_12_faculty_sample_names.sql', '2026_12_12_board_exam_filipino_names.sql',
+        '2026_12_12_faculty_profile_photos.sql', '2026_12_12_account_photos.sql',
+        '2026_12_13_zppsu_sample_branding.sql', '2026_12_13_board_exam_drafts.sql',
+        '2026_12_28_lemu_licensure.sql', '2026_12_29_lemu_record_management.sql',
+        '2026_12_29_annual_records.sql'];
+    if ($pdo->query("SELECT to_regclass('app_schema_migrations')")->fetchColumn()) {
+        $applied = $pdo->query('SELECT name FROM app_schema_migrations')->fetchAll(PDO::FETCH_COLUMN);
+        if (!array_diff($migrationNames, $applied)) return $pdo;
+    }
     // Temporary CRUD demo table used by the starter screen and items API.
     $pdo->exec("CREATE TABLE IF NOT EXISTS items (
         id BIGSERIAL PRIMARY KEY,
@@ -80,7 +102,7 @@ function db(): PDO
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_faculty_application_date ON faculty(application_date)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS app_schema_migrations (name VARCHAR(200) PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
     $migrationCheck = $pdo->prepare('SELECT 1 FROM app_schema_migrations WHERE name = ?');
-    foreach (['2026_11_30_program_catalog.sql', '2026_11_30_extension_program_offerings.sql', '2026_11_30_board_exam_percentiles.sql', '2026_12_01_faculty_study_status.sql', '2026_12_01_demo_board_exam_percentiles.sql', '2026_12_01_sample_faculty_qualifications.sql', '2026_12_01_board_exam_batches.sql', '2026_12_02_board_exam_review.sql', '2026_12_03_qualification_graduation_dates.sql', '2026_12_03_board_exam_student_details.sql', '2026_12_03_vp_student_requests.sql', '2026_12_03_password_reset_codes.sql', '2026_12_12_faculty_sample_names.sql', '2026_12_12_board_exam_filipino_names.sql', '2026_12_12_faculty_profile_photos.sql', '2026_12_12_account_photos.sql', '2026_12_13_zppsu_sample_branding.sql', '2026_12_13_board_exam_drafts.sql', '2026_12_28_lemu_licensure.sql', '2026_12_29_lemu_record_management.sql'] as $migrationName) {
+    foreach ($migrationNames as $migrationName) {
         $migrationCheck->execute([$migrationName]);
         if ($migrationCheck->fetchColumn()) continue;
         $migrationPath = dirname(__DIR__) . '/database/migrations/' . $migrationName;
@@ -103,4 +125,14 @@ function db(): PDO
         }
     }
     return $pdo;
+}
+
+function portal_record_revision(PDO $pdo): string
+{
+    return (string) $pdo->query("SELECT revision || ':' || CURRENT_DATE FROM portal_record_revision")->fetchColumn();
+}
+
+function portal_lock_records(PDO $pdo): void
+{
+    $pdo->query('SELECT revision FROM portal_record_revision FOR UPDATE')->closeCursor();
 }

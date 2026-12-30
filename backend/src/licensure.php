@@ -11,6 +11,8 @@ const LICENSURE_ATTEMPTS = ' FROM licensure_attempts b
     LEFT JOIN campuses c ON c.id = b.campus_id';
 const LICENSURE_EXAM_COLUMNS = 'b.id, b.student_id, b.version, b.archived_at, b.exam_year, b.schedule, b.exam_date, b.exam_batch,
     b.exam_name, b.campus_id, b.student_email, b.enrollment_year, b.attempt_count, b.first_time::int AS first_time, b.result, b.percentile, c.name AS campus,
+    b.examinee_number, (b.examinee_number IS NULL) AS examinee_number_missing,
+    b.created_at, GREATEST(b.updated_at, s.updated_at) AS updated_at,
     s.student_number, s.full_name, s.academic_year, s.graduation_year, s.program_id,
     s.version AS student_version, s.planned_exam_year, s.planned_schedule,
     d.id AS department_id, d.name AS department, p.name AS program';
@@ -74,8 +76,10 @@ function licensure_scope(array $filters, bool $attempts): array
     if ($attempts) {
         $conditions[] = ($filters['archive'] ?? '') === 'archived' ? 'b.archived_at IS NOT NULL' : 'b.archived_at IS NULL';
         if ($unknownYear) $conditions[] = 'b.exam_year IS NULL';
-        $equals['exam_batch'] = ['b.exam_batch', licensure_id($filters['batch'] ?? null, 'examination batch')];
         $equals['exam_year'] = ['b.exam_year', $year];
+        $batch = licensure_id($filters['batch'] ?? $filters['exam_batch'] ?? null, 'examination batch');
+        if ($batch !== null && $batch > 32767) throw new InvalidArgumentException('Choose a valid examination batch.');
+        $equals['exam_batch'] = ['b.exam_batch', $batch];
         if ($schedule !== null) {
             $conditions[] = 'b.schedule_key = lower(?)';
             $params[] = $schedule;
@@ -113,9 +117,11 @@ function licensure_scope(array $filters, bool $attempts): array
     }
     $search = licensure_text($filters['q'] ?? null, 'search term', 180);
     if ($search !== null) {
+        $examSearch = $attempts ? " OR strpos(lower(COALESCE(b.examinee_number, '')), lower(?)) > 0" : '';
         $conditions[] = "(strpos(lower(COALESCE(s.student_number, '')), lower(?)) > 0
-            OR strpos(lower(s.full_name), lower(?)) > 0)";
+            OR strpos(lower(s.full_name), lower(?)) > 0{$examSearch})";
         array_push($params, $search, $search);
+        if ($attempts) $params[] = $search;
     }
     return [($attempts ? LICENSURE_ATTEMPTS : LICENSURE_STUDENTS) . ' WHERE ' . implode(' AND ', $conditions), $params];
 }
@@ -134,9 +140,12 @@ function licensure_lookups(PDO $pdo): array
             FROM campuses c LEFT JOIN program_campuses pc ON pc.campus_id = c.id GROUP BY c.id ORDER BY c.name")->fetchAll()),
         'academic_years' => $pdo->query("SELECT DISTINCT s.academic_year FROM licensure_students s
             WHERE {$visible} ORDER BY s.academic_year DESC")->fetchAll(PDO::FETCH_COLUMN),
+        'exam_periods' => $pdo->query("SELECT DISTINCT b.exam_year, b.exam_batch, b.schedule, b.program_id
+            FROM licensure_attempts b JOIN licensure_students s ON s.id = b.student_id
+            WHERE b.archived_at IS NULL AND {$visible} ORDER BY b.exam_year DESC NULLS LAST, b.exam_batch, b.schedule")->fetchAll(),
         'schedules' => $pdo->query("SELECT exam_year, MIN(schedule) AS schedule FROM (
                 SELECT b.exam_year, b.schedule FROM licensure_attempts b
-                JOIN licensure_students s ON s.id = b.student_id WHERE {$visible}
+                JOIN licensure_students s ON s.id = b.student_id WHERE b.archived_at IS NULL AND {$visible}
                 UNION ALL
                 SELECT s.planned_exam_year, s.planned_schedule FROM licensure_students s WHERE {$visible}
             ) periods WHERE exam_year IS NOT NULL OR schedule IS NOT NULL
@@ -149,12 +158,15 @@ function licensure_totals_sql(): string
     return "COUNT(*) FILTER (WHERE b.result <> 'absent') AS takers,
         COUNT(*) FILTER (WHERE b.result = 'passed') AS passed,
         COUNT(*) FILTER (WHERE b.result = 'failed') AS failed,
-        COUNT(*) FILTER (WHERE b.result = 'pending') AS pending";
+        COUNT(*) FILTER (WHERE b.result = 'pending') AS pending,
+        COUNT(DISTINCT CASE WHEN s.student_number IS NULL THEN 'legacy:' || s.id
+            ELSE 'id:' || lower(btrim(s.student_number)) END) FILTER (WHERE b.result <> 'absent') AS unique_students,
+        COUNT(*) AS records";
 }
 
 function licensure_rate(array $row): array
 {
-    foreach (['takers', 'passed', 'failed', 'pending'] as $column) $row[$column] = (int) $row[$column];
+    foreach (['takers', 'passed', 'failed', 'pending', 'unique_students', 'records'] as $column) $row[$column] = (int) ($row[$column] ?? 0);
     $row['passing_rate'] = $row['takers'] === 0 ? null : round(100 * $row['passed'] / $row['takers'], 2);
     $row['provisional'] = $row['pending'] > 0;
     return $row;
@@ -165,23 +177,26 @@ function licensure_performance(PDO $pdo, array $filters): array
     [$scope, $params] = licensure_scope($filters, true);
     $totals = licensure_totals_sql();
     $metrics = ['overall' => [], 'department' => [], 'program' => [], 'campus' => [], 'program_campus' => [],
-        'classification' => [], 'annual' => []];
+        'classification' => [], 'annual' => [], 'batch' => []];
     $statement = licensure_query($pdo, "SELECT
         CASE WHEN GROUPING(p.id, c.id) = 0 THEN 'program_campus'
              WHEN GROUPING(d.id) = 0 THEN 'department'
              WHEN GROUPING(p.id) = 0 THEN 'program'
              WHEN GROUPING(c.id) = 0 THEN 'campus'
              WHEN GROUPING(b.first_time) = 0 THEN 'classification'
+             WHEN GROUPING(b.exam_batch) = 0 THEN 'batch'
              WHEN GROUPING(b.exam_year) = 0 THEN 'annual' ELSE 'overall' END AS category,
         COALESCE(CASE WHEN GROUPING(p.id, c.id) = 0 THEN p.name || ' · ' || COALESCE(c.name, 'Campus unspecified') END,
             p.name, d.name, c.name,
             CASE WHEN GROUPING(c.id) = 0 THEN 'Campus unspecified' END,
             CASE WHEN GROUPING(b.first_time) = 0 THEN CASE WHEN b.first_time THEN 'First-time takers' ELSE 'Repeaters' END END,
+            CASE WHEN GROUPING(b.exam_batch) = 0 THEN COALESCE(b.exam_year::text, 'Year unspecified')
+                || ' · ' || COALESCE('Batch ' || b.exam_batch, 'Batch unspecified') END,
             CASE WHEN GROUPING(b.exam_year) = 0 THEN COALESCE(b.exam_year::text, 'Year unspecified') END,
             'University-wide') AS label, d.name AS department, b.exam_year,
         {$totals}{$scope}
         GROUP BY GROUPING SETS ((), (d.id, d.name), (p.id, p.name, p.department_id, d.name), (c.id, c.name),
-            (p.id, p.name, d.name, c.id, c.name), (b.first_time), (b.exam_year))
+            (p.id, p.name, d.name, c.id, c.name), (b.first_time), (b.exam_year), (b.exam_year, b.exam_batch))
         ORDER BY b.exam_year ASC NULLS LAST, label", $params);
     foreach ($statement as $row) {
         $category = $row['category'];
@@ -230,6 +245,15 @@ function licensure_records(PDO $pdo, string $view, array $filters, ?int $page): 
         d.name AS department, p.name AS program';
     $order = $attempts ? 'b.exam_year DESC NULLS LAST, b.schedule, lower(s.full_name), b.id'
         : 's.academic_year DESC, lower(s.full_name), s.id';
+    $sortable = ['name' => 'lower(s.full_name)', 'program' => 'lower(p.name)', 'academic_year' => 's.academic_year',
+        'graduation_year' => 's.graduation_year'];
+    if ($attempts) $sortable += ['exam_year' => 'b.exam_year', 'examinee_number' => 'lower(b.examinee_number)',
+        'result' => 'b.result', 'updated_at' => 'GREATEST(b.updated_at, s.updated_at)'];
+    $sort = $filters['sort'] ?? '';
+    if (is_string($sort) && isset($sortable[$sort])) {
+        $direction = ($filters['direction'] ?? 'asc') === 'desc' ? 'DESC' : 'ASC';
+        $order = "{$sortable[$sort]} {$direction} NULLS LAST, {$order}";
+    }
     $window = $page === null ? '' : ' LIMIT ' . (LICENSURE_PAGE_SIZE + 1) . ' OFFSET ' . (($page - 1) * LICENSURE_PAGE_SIZE);
     return licensure_query($pdo, "SELECT {$columns}{$scope} ORDER BY {$order}{$window}", $params);
 }

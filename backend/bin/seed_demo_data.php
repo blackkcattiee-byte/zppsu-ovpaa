@@ -59,14 +59,15 @@ try {
             COUNT(*) OVER () AS total
         FROM program_campuses pc JOIN programs p ON p.id=pc.program_id JOIN campuses c ON c.id=pc.campus_id
     )
-        INSERT INTO faculty (employee_no,full_name,department_id,program_id,campus_id,appointment_type,academic_rank,application_date,studying_masters,studying_doctorate)
+        INSERT INTO faculty (employee_no,full_name,department_id,program_id,campus_id,appointment_type,academic_rank,application_date,studying_masters,studying_doctorate,academic_year)
         SELECT 'ZPPSU-SAMPLE-F-'||y, 'Demo Faculty '||y, o.department_id,o.program_id,o.campus_id,
             CASE WHEN y%4=0 THEN 'visiting' ELSE 'regular' END,
             CASE WHEN y%3=0 THEN 'Professor' ELSE 'Assistant Professor' END,
-            make_date(y,8,15),y<2009,y BETWEEN 2009 AND 2017
+            make_date(y,8,15),y<2009,y BETWEEN 2009 AND 2017,y||'-'||(y+1)
         FROM generate_series(2000,2026) y JOIN offerings o ON o.slot=((y-2000)*7)%o.total
-        ON CONFLICT (employee_no) DO NOTHING");
-    $pdo->exec("UPDATE faculty SET application_date=make_date(y,8,15)
+        WHERE NOT EXISTS (SELECT 1 FROM faculty f WHERE f.employee_no='ZPPSU-SAMPLE-F-'||y)
+        ON CONFLICT DO NOTHING");
+    $pdo->exec("UPDATE faculty SET application_date=make_date(y,8,15), academic_year=COALESCE(academic_year,y||'-'||(y+1))
         FROM generate_series(2000,2026) y
         WHERE employee_no='ZPPSU-SAMPLE-F-'||y AND full_name='Demo Faculty '||y AND application_date IS NULL");
     $pdo->exec("INSERT INTO faculty_qualifications (faculty_id,degree_level,degree_name,field_of_study,institution,year_completed)
@@ -106,11 +107,14 @@ try {
         ON CONFLICT (program_id, academic_year, student_key) DO NOTHING");
     $pdo->exec("WITH entered AS (
         INSERT INTO licensure_attempts (student_id,program_id,student_key,exam_year,schedule,exam_date,exam_name,
-            campus_id,first_time,result,percentile)
+            campus_id,first_time,result,percentile,exam_batch,needs_examinee_verification)
         SELECT s.id,b.program_id,s.student_key,b.exam_year,to_char(b.exam_date,'YYYY-MM-DD'),b.exam_date,
-            'Licensure examination',b.campus_id,b.first_time,b.result,b.percentile
+            'Licensure examination',b.campus_id,b.first_time,b.result,b.percentile,
+            CASE WHEN EXTRACT(MONTH FROM b.exam_date) <= 6 THEN 1 ELSE 2 END,TRUE
         FROM demo_licensure_seed b JOIN licensure_students s ON s.program_id=b.program_id
             AND s.academic_year=b.exam_year::text AND s.student_key='id:'||lower(b.student_number) AND s.is_demo
+        WHERE NOT EXISTS (SELECT 1 FROM licensure_attempts prior WHERE prior.student_id=s.id
+            AND prior.exam_year=b.exam_year AND prior.schedule_key=to_char(b.exam_date,'YYYY-MM-DD'))
         ON CONFLICT DO NOTHING RETURNING exam_year
     )
     INSERT INTO audit_logs (account_id, action, entity, details)
@@ -121,19 +125,20 @@ try {
             ROUND(100.0*COUNT(*) FILTER (WHERE b.result='passed')/NULLIF(COUNT(*) FILTER (WHERE b.result<>'absent'),0),2),
             '%',TRUE,{$vpaaId}
         FROM licensure_attempts b JOIN licensure_students s ON s.id=b.student_id
-        WHERE s.is_demo AND b.exam_year IS NOT NULL AND NOT EXISTS (SELECT 1 FROM institutional_scorecards measures
+        WHERE s.is_demo AND b.archived_at IS NULL AND b.exam_year IS NOT NULL AND NOT EXISTS (SELECT 1 FROM institutional_scorecards measures
             WHERE measures.indicator='[ZPPSU] Board exam pass rate' AND measures.academic_year=b.exam_year::text)
         GROUP BY b.exam_year");
     $pdo->exec("WITH offerings AS (
         SELECT pc.*,row_number() OVER (ORDER BY c.campus_type DESC,pc.program_id,pc.campus_id)-1 AS slot,COUNT(*) OVER () AS total
         FROM program_campuses pc JOIN campuses c ON c.id=pc.campus_id
     )
-        INSERT INTO program_accreditations (program_id,campus_id,accreditation_level,accrediting_body,status,valid_from,valid_until,notes,updated_by)
+        INSERT INTO program_accreditations (program_id,campus_id,accreditation_level,accrediting_body,status,valid_from,valid_until,notes,updated_by,accreditation_year)
         SELECT o.program_id,o.campus_id,CASE WHEN y>=2020 THEN 'Level III' ELSE 'Level I' END,'Demo Accrediting Body',
             CASE WHEN y=2026 THEN 'candidate' WHEN y>=2023 THEN 'current' ELSE 'expired' END,
-            make_date(y,1,1),make_date(y+3,12,31),'[ZPPSU] synthetic accreditation year='||y,{$iqaId}
+            make_date(y,1,1),make_date(y+3,12,31),'[ZPPSU] synthetic accreditation year='||y,{$iqaId},y
         FROM generate_series(2000,2026) y JOIN offerings o ON o.slot=((y-2000)*7)%o.total
-        WHERE NOT EXISTS (SELECT 1 FROM program_accreditations a WHERE a.notes='[ZPPSU] synthetic accreditation year='||y)");
+        WHERE NOT EXISTS (SELECT 1 FROM program_accreditations a WHERE a.notes='[ZPPSU] synthetic accreditation year='||y)
+        ON CONFLICT DO NOTHING");
     $pdo->exec("INSERT INTO audit_logs (account_id,action,entity,entity_id,details,created_at)
         SELECT {$vpaaId},'created','demo_seed',NULL,jsonb_build_object('seed_year',y,'synthetic',TRUE),
             make_timestamptz(y,11,20,12,0,0,'Asia/Manila')

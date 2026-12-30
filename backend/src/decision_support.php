@@ -1,41 +1,32 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/licensure.php';
+require_once __DIR__ . '/annual_records.php';
 
 function decision_support_drafts(PDO $pdo, ?int $selectedYear): array
 {
-    $qualificationYear = 'q.year_completed';
-    $yearStart = $selectedYear === null ? null : "make_date({$selectedYear}, 1, 1)";
-    $yearEnd = $selectedYear === null ? null : "make_date({$selectedYear}, 12, 31)";
-    $facultyYearCondition = $selectedYear === null ? '' : "AND (
-        f.application_date BETWEEN {$yearStart} AND {$yearEnd}
-        OR EXISTS (SELECT 1 FROM faculty_qualifications q WHERE q.faculty_id = f.id AND {$qualificationYear} = {$selectedYear})
-    )";
-    $qualificationYearCondition = $selectedYear === null ? '' : "AND {$qualificationYear} <= {$selectedYear}";
-    // A record with only one boundary can document that year, but gives no evidence for other years.
-    $accreditationYearCondition = $selectedYear === null ? '' : "AND (
-        COALESCE(a.valid_from, a.valid_until) <= {$yearEnd}
-        AND COALESCE(a.valid_until, a.valid_from) >= {$yearStart}
-    )";
+    $facultySnapshot = faculty_snapshot_sql($selectedYear);
+    $accreditationScope = accreditation_record_scope();
+    $accreditationYearCondition = $selectedYear === null ? '' : "AND (a.accreditation_year = {$selectedYear} OR (
+        a.accreditation_year < {$selectedYear} AND a.valid_from <= make_date({$selectedYear}, 12, 31)
+        AND a.valid_until >= make_date({$selectedYear}, 1, 1)))";
     $boardExamScope = getenv('APP_DEMO_DATA') === '1' ? 'TRUE' : 'NOT s.is_demo';
-    $boardExamYearCondition = $selectedYear === null ? '' : "AND s.graduation_year = {$selectedYear}";
+    $boardExamYearCondition = $selectedYear === null ? '' : "AND b.exam_year = {$selectedYear}";
     $catalogOfferings = $selectedYear === null ? 'UNION SELECT program_id, campus_id FROM program_campuses' : '';
 
     // Use one database snapshot for counts and previews, so they agree when records change.
     $summary = $pdo->query("
         WITH faculty_profiles AS (
-            SELECT f.id, f.full_name, f.department_id FROM faculty f
-            WHERE TRUE {$facultyYearCondition}
+            {$facultySnapshot}
         ), qualification_gaps AS (
             SELECT f.id, f.full_name, f.department_id FROM faculty_profiles f
             WHERE NOT EXISTS (
                 SELECT 1 FROM faculty_qualifications q
-                WHERE q.faculty_id = f.id {$qualificationYearCondition}
+                WHERE q.faculty_id = f.id
             )
         ), accreditation_records AS (
             SELECT a.program_id, a.campus_id, a.status, a.valid_from, a.valid_until FROM program_accreditations a
-            WHERE a.status <> 'planned' {$accreditationYearCondition}
+            WHERE a.status <> 'planned' AND {$accreditationScope} {$accreditationYearCondition}
         ), documented_offerings AS (
             SELECT program_id, campus_id FROM accreditation_records
             UNION
@@ -78,7 +69,7 @@ function decision_support_drafts(PDO $pdo, ?int $selectedYear): array
 
     $qualificationFinding = $selectedYear === null
         ? "{$qualificationGaps} of {$facultyCount} faculty profiles have no recorded qualification."
-        : "{$qualificationGaps} of {$facultyCount} faculty profiles documented in {$selectedYear} have no qualification with a completion year on or before {$selectedYear}.";
+        : "{$qualificationGaps} of {$facultyCount} faculty profiles for the academic year beginning {$selectedYear} have no recorded qualification.";
 
     $metrics = licensure_performance($pdo, ['exam_year' => $selectedYear]);
     $total = $metrics['overall']['takers'];
@@ -111,10 +102,10 @@ function decision_support_drafts(PDO $pdo, ?int $selectedYear): array
             'total_count' => $facultyCount,
             'state' => $facultyCount === 0 ? 'no-data' : ($qualificationGaps > 0 ? 'attention' : 'clear'),
             'destination' => 'faculty',
-            'scope' => $selectedYear === null ? 'Faculty coverage uses all profiles and qualifications on file.'
-                : 'Faculty coverage uses profiles with an application or qualification completion recorded in the selected year.',
+            'scope' => $selectedYear === null ? 'Faculty coverage uses the latest annual profile for each faculty member.'
+                : 'Faculty coverage uses profiles for the academic year beginning in the selected year.',
             'finding' => $facultyCount === 0
-                ? ($selectedYear === null ? 'No faculty profiles are available to review.' : "No faculty applications or qualification completions are dated {$selectedYear}.")
+                ? ($selectedYear === null ? 'No faculty profiles are available to review.' : "No faculty profiles are recorded for the academic year beginning {$selectedYear}.")
                 : $qualificationFinding,
             'action' => $selectedYear === null
                 ? 'Check the affected profiles against verified qualification records.'
@@ -145,7 +136,7 @@ function decision_support_drafts(PDO $pdo, ?int $selectedYear): array
             'state' => $offeringCount === 0 ? 'no-data' : ($accreditationGaps > 0 ? 'attention' : 'clear'),
             'destination' => 'accreditation',
             'scope' => $selectedYear === null ? 'Accreditation coverage uses catalog offerings and offerings documented in accreditation or board exam records.'
-                : 'Accreditation coverage uses campus offerings documented by accreditation dates or board exam graduation records for the selected year.',
+                : 'Accreditation coverage uses campus offerings documented by accreditation or examination records for the selected year.',
             'finding' => $offeringCount === 0
                 ? ($selectedYear === null ? 'No program offerings by campus are recorded.' : "No campus offerings are documented by accreditation or board exam records for {$selectedYear}.")
                 : ($selectedYear === null
