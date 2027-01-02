@@ -97,8 +97,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                     $records = $dataset === 'faculty' ? annual_faculty_records($pdo, $academicYear, $includeLegacyDuplicates)
                         : annual_accreditation_records($pdo, $calendarYear, $includeLegacyDuplicates);
                     $items = annual_filter_records($records, $dataset, $_GET);
-                    if (($_GET['export'] ?? '') === 'csv') annual_export($items, $dataset);
+                    if (($_GET['export'] ?? '') === 'csv') annual_export($items, $dataset, $_GET);
                     $lookups = [
+                        'catalog_choices' => portal_catalog_choices($pdo),
+                        'demo' => getenv('APP_DEMO_DATA') === '1',
                         'departments' => $pdo->query('SELECT id, name FROM departments ORDER BY name')->fetchAll(),
                         'campuses' => $pdo->query('SELECT id, name FROM campuses ORDER BY name')->fetchAll(),
                         'program_campuses' => $pdo->query('SELECT program_id, campus_id FROM program_campuses')->fetchAll(),

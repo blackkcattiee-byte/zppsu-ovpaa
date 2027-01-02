@@ -138,7 +138,7 @@ respond(function () use ($user, $method): array {
         $preview = $import && ($input['preview'] ?? '') === '1';
         $pdo->beginTransaction();
         portal_lock_records($pdo);
-        $program = in_array($mode, ['archive', 'delete', 'restore', 'photo', 'evidence'], true) ? null : licensure_check_program($pdo, $input);
+        $program = in_array($mode, ['archive', 'delete', 'restore', 'photo', 'evidence'], true) ? null : licensure_check_program($pdo, $input, $mode);
         $result = match (true) {
             $import => licensure_import($pdo, $user, $mode, $input, $_FILES['file'] ?? [], $program, $preview),
             in_array($mode, ['archive', 'delete', 'restore'], true) => ['id' => licensure_set_archived($pdo, $user, $input, $mode !== 'restore')],

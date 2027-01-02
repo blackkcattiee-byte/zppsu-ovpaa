@@ -18,7 +18,8 @@ function accreditation_record_scope(bool $includeLegacyDuplicates = false): stri
 {
     return "a.deleted_at IS NULL" . ($includeLegacyDuplicates ? '' : ' AND NOT a.legacy_year_duplicate')
         . (getenv('APP_DEMO_DATA') === '1' ? ''
-        : " AND COALESCE(a.notes, '') NOT LIKE '[DEMO] synthetic accreditation%'");
+        : " AND COALESCE(a.notes, '') NOT LIKE '[DEMO] synthetic accreditation%'
+            AND COALESCE(a.notes, '') NOT LIKE '[ZPPSU] synthetic accreditation%'");
 }
 
 function accreditation_portfolio_sql(?int $year, int $department = 0): string
@@ -29,7 +30,7 @@ function accreditation_portfolio_sql(?int $year, int $department = 0): string
     $departmentScope = $department > 0 ? "WHERE p.department_id = {$department}" : '';
     return "SELECT p.id AS program_id, c.id AS campus_id, p.name AS program,
         CASE WHEN c.campus_type = 'main' THEN d.name ELSE c.name END AS academic_unit,
-        CASE WHEN a.status IS NULL THEN 'No accreditation recorded'
+        CASE WHEN a.status IS NULL OR a.status = 'unverified' THEN 'Unverified'
              WHEN a.status = 'expired' OR a.valid_until < {$date} THEN 'Expired'
              WHEN a.status = 'planned' OR a.valid_from > {$date} OR a.accreditation_year > {$asOfYear} THEN 'Planned'
              WHEN a.status = 'candidate' THEN 'Under review'
@@ -156,7 +157,8 @@ function accreditation_save(PDO $pdo, array $user, array $input, array $files): 
     $program = licensure_id($input['program_id'] ?? null, 'program', true);
     $campus = licensure_id($input['campus_id'] ?? null, 'campus', true);
     if ((int) ($previous['program_id'] ?? 0) !== $program || (int) ($previous['campus_id'] ?? 0) !== $campus) {
-        if (!licensure_query($pdo, 'SELECT 1 FROM program_campuses WHERE program_id = ? AND campus_id = ?', [$program, $campus])->fetchColumn()) {
+        if (!licensure_query($pdo, 'SELECT 1 FROM program_catalog_choices WHERE campus_id = ?
+            AND ? IN (program_id, choice_program_id)', [$campus, $program])->fetchColumn()) {
             throw new InvalidArgumentException('Choose a campus that offers this program.');
         }
     }
@@ -168,7 +170,7 @@ function accreditation_save(PDO $pdo, array $user, array $input, array $files): 
     $level = licensure_text($input['accreditation_level'] ?? null, 'accreditation level', 100, true);
     $body = licensure_text($input['accrediting_body'] ?? null, 'accrediting body', 180);
     $status = $input['status'] ?? '';
-    if (!in_array($status, ['current', 'candidate', 'expired', 'planned'], true)) {
+    if (!in_array($status, ['unverified', 'current', 'candidate', 'expired', 'planned'], true)) {
         throw new InvalidArgumentException('Choose a valid accreditation status.');
     }
     $from = annual_date($input['valid_from'] ?? null, 'valid-from date');
@@ -260,6 +262,8 @@ function faculty_carry_forward(PDO $pdo, array $user, array $input): array
         licensure_query($pdo, 'INSERT INTO faculty_qualifications (faculty_id, degree_level, degree_name, field_of_study, institution, year_completed, graduation_date)
             SELECT ?, degree_level, degree_name, field_of_study, institution, year_completed, graduation_date FROM faculty_qualifications WHERE faculty_id = ?',
             [$created, $id]);
+        licensure_query($pdo, 'INSERT INTO faculty_roster_assignments (faculty_id, campus_id, program_id, major_id)
+            SELECT ?, campus_id, program_id, major_id FROM faculty_roster_assignments WHERE faculty_id = ?', [$created, $id]);
         write_audit($pdo, $user, 'carried forward', 'faculty', (int) $created, ['source_id' => $id, 'academic_year' => $target]);
     }
     return ['rows' => count($records)];
@@ -274,8 +278,9 @@ function faculty_save(PDO $pdo, array $user, array $input): array
     }
     $name = licensure_text($input['full_name'] ?? null, 'full name', 180, true);
     $department = licensure_id($input['department_id'] ?? null, 'department', true);
-    $program = licensure_id($input['program_id'] ?? null, 'program');
-    $campus = licensure_id($input['campus_id'] ?? null, 'campus');
+    $previousProgram = (int) ($previous['department_id'] ?? 0) === $department ? ($previous['program_id'] ?? null) : null;
+    $program = licensure_id(array_key_exists('program_id', $input) ? $input['program_id'] : $previousProgram, 'program');
+    $campus = licensure_id(array_key_exists('campus_id', $input) ? $input['campus_id'] : ($previous['campus_id'] ?? null), 'campus');
     $year = faculty_record_year($input['academic_year'] ?? null);
     if ($previous && $previous['academic_year'] !== null && $year !== $previous['academic_year']
         && !$previous['legacy_year_duplicate'] && !$previous['academic_year_inferred']) {
@@ -333,6 +338,16 @@ function faculty_save(PDO $pdo, array $user, array $input): array
             studying_post_doctorate, source_faculty_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *', $values)->fetch();
     }
     $id = (int) $saved['id'];
+    if (array_key_exists('assignments', $input)) {
+        faculty_save_assignments($pdo, $id, $input['assignments']);
+    } elseif (!$previous && $program !== null && $campus !== null) {
+        licensure_query($pdo, 'INSERT INTO faculty_roster_assignments (faculty_id, campus_id, program_id, major_id)
+            SELECT ?, pc.campus_id, COALESCE(x.program_id, pc.program_id),
+                CASE WHEN x.major_name IS NOT NULL THEN x.choice_program_id END
+            FROM program_campuses pc LEFT JOIN program_catalog_choices x
+                ON x.campus_id = pc.campus_id AND x.choice_program_id = pc.program_id
+            WHERE pc.campus_id = ? AND pc.program_id = ?', [$id, $campus, $program]);
+    }
     if (array_key_exists('additional_qualifications', $input) || !empty($input['degree_name'])) {
         licensure_query($pdo, 'DELETE FROM faculty_qualifications WHERE faculty_id = ?', [$id]);
         faculty_save_qualifications($pdo, $id, $input);
@@ -340,6 +355,32 @@ function faculty_save(PDO $pdo, array $user, array $input): array
     unset($previous['photo_data'], $saved['photo_data']);
     write_audit($pdo, $user, $previous ? 'updated' : 'created', 'faculty', $id, ['before' => $previous, 'after' => $saved]);
     return ['id' => $id];
+}
+
+function faculty_save_assignments(PDO $pdo, int $id, mixed $assignments): void
+{
+    if (!is_array($assignments) || !array_is_list($assignments) || count($assignments) > 100) {
+        throw new InvalidArgumentException('Enter up to 100 campus and program assignments.');
+    }
+    licensure_query($pdo, 'DELETE FROM faculty_roster_assignments WHERE faculty_id = ?', [$id]);
+    $seen = [];
+    foreach ($assignments as $assignment) {
+        if (!is_array($assignment)) throw new InvalidArgumentException('Enter a valid roster assignment.');
+        $campus = licensure_id($assignment['campus_id'] ?? null, 'assigned campus', true);
+        $program = licensure_id($assignment['program_id'] ?? null, 'assigned program', true);
+        $major = licensure_id($assignment['major_id'] ?? null, 'assigned major');
+        $offering = "{$campus}:{$program}";
+        if (isset($seen[$offering])) throw new InvalidArgumentException('Assign this faculty member once per campus and program.');
+        $seen[$offering] = true;
+        if (!licensure_query($pdo, 'SELECT 1 FROM program_catalog_offerings pc WHERE pc.campus_id = ? AND pc.program_id = ?
+            AND (CAST(? AS bigint) IS NULL OR EXISTS (SELECT 1 FROM program_catalog_choices x
+                WHERE x.campus_id = pc.campus_id AND x.program_id = pc.program_id
+                AND x.choice_program_id = ? AND x.major_name IS NOT NULL))', [$campus, $program, $major, $major])->fetchColumn()) {
+            throw new InvalidArgumentException('Choose a program and major offered at the assigned campus.');
+        }
+        licensure_query($pdo, 'INSERT INTO faculty_roster_assignments (faculty_id, campus_id, program_id, major_id)
+            VALUES (?, ?, ?, ?)', [$id, $campus, $program, $major]);
+    }
 }
 
 function faculty_save_qualifications(PDO $pdo, int $id, array $input): void
@@ -460,15 +501,25 @@ function faculty_import(PDO $pdo, array $user, array $file, bool $preview): arra
 function annual_faculty_records(PDO $pdo, ?string $year, bool $includeLegacyDuplicates): array
 {
     $scope = faculty_record_scope($includeLegacyDuplicates);
-    return licensure_query($pdo, "SELECT f.id, f.version, f.faculty_key, f.employee_no, f.full_name,
+    $records = licensure_query($pdo, "SELECT f.id, f.version, f.faculty_key, f.employee_no, f.full_name,
         f.academic_year, f.academic_year_inferred, f.department_id, f.program_id, f.campus_id, f.application_date, f.created_at, f.updated_at,
         f.studying_masters::int, f.studying_doctorate::int, f.studying_post_doctorate::int, f.legacy_year_duplicate,
         d.name AS department, p.name AS program, c.name AS campus, f.appointment_type, f.academic_rank,
         COALESCE(q.qualifications, '') AS qualifications, COALESCE(q.qualification_details, '') AS qualification_details,
         COALESCE(q.attainment_levels, '') AS attainment_levels, q.qualification_years,
-        f.photo_data IS NOT NULL AS has_photo, highest.detail AS highest_education_detail
+        f.photo_data IS NOT NULL AS has_photo, highest.detail AS highest_education_detail,
+        COALESCE(roster.assignments, '[]') AS assignments
         FROM faculty f JOIN departments d ON d.id = f.department_id
         LEFT JOIN programs p ON p.id = f.program_id LEFT JOIN campuses c ON c.id = f.campus_id
+        LEFT JOIN LATERAL (
+            SELECT json_agg(json_build_object('campus_id', r.campus_id, 'program_id', r.program_id,
+                'major_id', r.major_id, 'campus', site.name, 'program', subject.name, 'major', x.major_name)
+                ORDER BY site.name, subject.name) AS assignments
+            FROM faculty_roster_assignments r JOIN campuses site ON site.id = r.campus_id
+            JOIN programs subject ON subject.id = r.program_id
+            LEFT JOIN program_catalog_choices x ON x.campus_id = r.campus_id AND x.choice_program_id = r.major_id
+            WHERE r.faculty_id = f.id
+        ) roster ON TRUE
         LEFT JOIN LATERAL (
             SELECT string_agg(DISTINCT degree_name, ' · ' ORDER BY degree_name) AS qualifications,
                 string_agg(DISTINCT degree_level, ',' ORDER BY degree_level) AS attainment_levels,
@@ -492,6 +543,9 @@ function annual_faculty_records(PDO $pdo, ?string $year, bool $includeLegacyDupl
         ) highest ON TRUE WHERE {$scope}" . ($year === null ? '' : ' AND f.academic_year = ?') .
         ' ORDER BY f.academic_year DESC NULLS LAST, lower(f.full_name), f.id',
         $year === null ? [] : [$year])->fetchAll();
+    foreach ($records as &$record) $record['assignments'] = json_decode($record['assignments'], true, flags: JSON_THROW_ON_ERROR);
+    unset($record);
+    return $records;
 }
 
 function annual_accreditation_records(PDO $pdo, ?int $year, bool $includeLegacyDuplicates): array
@@ -506,12 +560,16 @@ function annual_accreditation_records(PDO $pdo, ?int $year, bool $includeLegacyD
         (a.status = 'current' AND a.accreditation_year IS NOT NULL
             AND (a.valid_from IS NULL OR a.valid_from <= make_date(a.accreditation_year, 12, 31))
             AND (a.valid_until IS NULL OR a.valid_until >= make_date(a.accreditation_year, 12, 31))) AS current_at_year_end,
-        CASE WHEN a.status = 'expired' OR a.valid_until < {$date} THEN 'expired'
+        CASE WHEN a.status = 'unverified' THEN 'unverified'
+             WHEN a.status = 'expired' OR a.valid_until < {$date} THEN 'expired'
              WHEN a.accreditation_year > {$asOfYear} OR a.valid_from > {$date} THEN 'planned'
              ELSE a.status END AS effective_status,
-        p.name AS program, d.name AS department, c.name AS campus
+        COALESCE(parent.name, p.name) AS program, x.major_name AS major,
+        COALESCE(x.program_id, p.id) AS catalog_program_id, d.name AS department, c.name AS campus
         FROM program_accreditations a JOIN programs p ON p.id = a.program_id
         JOIN departments d ON d.id = p.department_id JOIN campuses c ON c.id = a.campus_id
+        LEFT JOIN program_catalog_choices x ON x.campus_id = a.campus_id AND x.choice_program_id = p.id
+        LEFT JOIN programs parent ON parent.id = x.program_id
         LEFT JOIN LATERAL (
             SELECT string_agg(filename, ' · ' ORDER BY id) AS document_name,
                 json_agg(json_build_object('id', id, 'name', filename) ORDER BY id) AS documents
@@ -527,11 +585,13 @@ function annual_accreditation_records(PDO $pdo, ?int $year, bool $includeLegacyD
 
 function annual_filter_records(array $records, string $section, array $filters): array
 {
-    $equals = $section === 'faculty' ? ['department_id', 'program_id', 'appointment_type']
-        : ['department_id', 'program_id', 'campus_id', 'accreditation_level', 'effective_status'];
+    $equals = $section === 'faculty' ? ['department_id', 'appointment_type']
+        : ['department_id', 'campus_id', 'accreditation_level', 'effective_status'];
+    $program = licensure_id($filters['program_id'] ?? null, 'program');
+    $campus = licensure_id($filters['campus_id'] ?? null, 'campus');
     $searchKeys = $section === 'faculty'
         ? ['full_name', 'employee_no', 'department', 'program', 'campus', 'academic_rank', 'qualifications', 'qualification_details', 'attainment_levels']
-        : ['program', 'department', 'campus', 'accreditation_level', 'status', 'effective_status', 'accrediting_body'];
+        : ['program', 'major', 'department', 'campus', 'accreditation_level', 'status', 'effective_status', 'accrediting_body'];
     $search = mb_strtolower(licensure_text($filters['q'] ?? null, 'search term', 180) ?? '');
     $matches = [];
     foreach ($equals as $key) $matches[$key] = licensure_text($filters[$key] ?? null, $key, 180);
@@ -547,14 +607,25 @@ function annual_filter_records(array $records, string $section, array $filters):
         $records = array_values($latest);
     }
     return array_values(array_filter($records, static function (array $row) use ($matches, $search, $searchKeys,
-        $section, $education, $overview, $study, $studyKeys): bool {
+        $section, $education, $overview, $study, $studyKeys, $program, $campus): bool {
         foreach ($matches as $key => $value) {
             if ($value !== null && (string) $row[$key] !== $value) return false;
         }
-        if ($search !== '' && !str_contains(mb_strtolower(implode(' ', array_map(static fn ($key) => $row[$key] ?? '', $searchKeys))), $search)) {
+        $assignments = $row['assignments'] ?? [];
+        $terms = implode(' ', array_map(static fn ($key) => $row[$key] ?? '', $searchKeys));
+        foreach ($assignments as $assignment) $terms .= ' ' . implode(' ', [$assignment['program'], $assignment['campus'], $assignment['major']]);
+        if ($search !== '' && !str_contains(mb_strtolower($terms), $search)) {
             return false;
         }
-        if ($section !== 'faculty') return true;
+        if ($section !== 'faculty') return $program === null
+            || in_array($program, [(int) $row['program_id'], (int) $row['catalog_program_id']], true);
+        if ($program !== null || $campus !== null) {
+            $scopes = $assignments ?: [$row];
+            if (!array_filter($scopes, static fn ($assignment) =>
+                ($campus === null || (int) $assignment['campus_id'] === $campus)
+                && ($program === null || (int) $assignment['program_id'] === $program
+                    || (int) ($assignment['major_id'] ?? 0) === $program))) return false;
+        }
         $levels = explode(',', $row['attainment_levels']);
         if ($education !== null && !in_array($education, $levels, true)) return false;
         if ($overview !== null && $row['appointment_type'] !== $overview && !in_array($overview, $levels, true)) return false;
@@ -563,17 +634,17 @@ function annual_filter_records(array $records, string $section, array $filters):
     }));
 }
 
-function annual_export(array $rows, string $section): never
+function annual_export(array $rows, string $section, array $filters): never
 {
     $headers = $section === 'faculty' ? [
         'employee_no' => 'University number', 'full_name' => 'Full name', 'academic_year' => 'Academic year',
-        'department' => 'Department', 'program' => 'Program', 'campus' => 'Campus', 'appointment_type' => 'Employment status',
+        'department' => 'Department', 'program' => 'Program', 'campus' => 'Campus', 'major' => 'Assigned major', 'appointment_type' => 'Employment status',
         'academic_rank' => 'Academic rank', 'qualifications' => 'Qualifications', 'attainment_levels' => 'Education levels',
         'qualification_details' => 'Qualification details', 'application_date' => 'Application date',
         'studying_masters' => 'Master’s in progress', 'studying_doctorate' => 'Doctoral in progress',
         'studying_post_doctorate' => 'Postdoctoral in progress', 'updated_at' => 'Last updated',
     ] : [
-        'program' => 'Program', 'department' => 'Department', 'campus' => 'Campus', 'accreditation_year' => 'Accreditation year',
+        'program' => 'Program', 'department' => 'Department', 'campus' => 'Campus', 'major' => 'Major', 'accreditation_year' => 'Accreditation year',
         'accreditation_level' => 'Level', 'accrediting_body' => 'Accrediting body', 'status' => 'Recorded status',
         'effective_status' => 'Effective status', 'valid_from' => 'Valid from', 'valid_until' => 'Valid until',
         'evidence_url' => 'Evidence link', 'document_name' => 'Supporting document', 'notes' => 'Notes', 'updated_at' => 'Last updated',
@@ -584,7 +655,15 @@ function annual_export(array $rows, string $section): never
     fwrite($output, "\xEF\xBB\xBF");
     portal_csv_line($output, array_values($headers));
     foreach ($rows as $row) {
-        portal_csv_line($output, array_map(static fn ($key) => $row[$key], array_keys($headers)));
+        $assignments = $row['assignments'] ?? [];
+        $roster = $assignments ? array_filter($assignments, static fn (array $entry): bool =>
+            (empty($filters['campus_id']) || (string) $entry['campus_id'] === (string) $filters['campus_id'])
+            && (empty($filters['program_id']) || (string) $entry['program_id'] === (string) $filters['program_id']
+                || (string) $entry['major_id'] === (string) $filters['program_id'])) : [[]];
+        foreach ($roster as $assignment) {
+            $entry = $assignment + $row;
+            portal_csv_line($output, array_map(static fn ($key) => $entry[$key] ?? null, array_keys($headers)));
+        }
     }
     fclose($output);
     exit;

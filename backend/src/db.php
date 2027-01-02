@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-const DEMO_FACULTY_NUMBER = '^(DEMO-F-[0-9]{4}|SAMPLE-F-[0-9]+-[0-9]+)$';
+const DEMO_FACULTY_NUMBER = '^(DEMO-F-[0-9]{4}|SAMPLE-F-[0-9]+-[0-9]+|ZPPSU-SAMPLE-F-.+|DEMO-ROSTER-[0-9]+-[0-9]+-[0-9]+)$';
 
 function faculty_record_scope(bool $includeLegacyDuplicates = false): string
 {
@@ -57,7 +57,7 @@ function db(): PDO
         '2026_12_12_faculty_profile_photos.sql', '2026_12_12_account_photos.sql',
         '2026_12_13_zppsu_sample_branding.sql', '2026_12_13_board_exam_drafts.sql',
         '2026_12_28_lemu_licensure.sql', '2026_12_29_lemu_record_management.sql',
-        '2026_12_29_annual_records.sql'];
+        '2026_12_29_annual_records.sql', '2027_01_02_campus_monitoring.sql'];
     if ($pdo->query("SELECT to_regclass('app_schema_migrations')")->fetchColumn()) {
         $applied = $pdo->query('SELECT name FROM app_schema_migrations')->fetchAll(PDO::FETCH_COLUMN);
         if (!array_diff($migrationNames, $applied)) return $pdo;

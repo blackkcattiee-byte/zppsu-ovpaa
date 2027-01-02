@@ -15,7 +15,9 @@ const LICENSURE_EXAM_COLUMNS = 'b.id, b.student_id, b.version, b.archived_at, b.
     b.created_at, GREATEST(b.updated_at, s.updated_at) AS updated_at,
     s.student_number, s.full_name, s.academic_year, s.graduation_year, s.program_id,
     s.version AS student_version, s.planned_exam_year, s.planned_schedule,
-    d.id AS department_id, d.name AS department, p.name AS program';
+    d.id AS department_id, d.name AS department, p.name AS program,
+    split_part(p.name, \' — Major in \', 1) AS program_name,
+    NULLIF(split_part(p.name, \' — Major in \', 2), \'\') AS major_name';
 const LICENSURE_AUDIT_SCOPE = "l.entity IN ('licensure_student', 'licensure_attempt', 'licensure_import')
     OR (l.entity = 'board_exam_record' AND EXISTS (
         SELECT 1 FROM licensure_attempts b JOIN licensure_students s ON s.id = b.student_id
@@ -68,12 +70,12 @@ function licensure_scope(array $filters, bool $attempts): array
     $equals = [
         'academic_year' => ['s.academic_year', licensure_text($filters['academic_year'] ?? null, 'academic year', 20)],
         'department_id' => ['d.id', licensure_id($filters['department_id'] ?? null, 'department')],
-        'program_id' => ['p.id', licensure_id($filters['program_id'] ?? null, 'program')],
     ];
     $unknownYear = ($filters['exam_year'] ?? null) === 'unknown';
     $year = $unknownYear ? null : licensure_year($filters['exam_year'] ?? null, 'examination year');
     $schedule = licensure_text($filters['schedule'] ?? null, 'examination schedule', 120);
     if ($attempts) {
+        $equals['campus_id'] = ['b.campus_id', licensure_id($filters['campus_id'] ?? null, 'campus')];
         $conditions[] = ($filters['archive'] ?? '') === 'archived' ? 'b.archived_at IS NOT NULL' : 'b.archived_at IS NULL';
         if ($unknownYear) $conditions[] = 'b.exam_year IS NULL';
         $equals['exam_year'] = ['b.exam_year', $year];
@@ -110,6 +112,13 @@ function licensure_scope(array $filters, bool $attempts): array
             SELECT 1 FROM licensure_attempts b WHERE b.student_id = s.id AND b.archived_at IS NULL AND ' . implode(' AND ', $recorded) . '))';
         $params = [...$examParams, ...$examParams];
     }
+    $program = licensure_id($filters['program_id'] ?? null, 'program');
+    if ($program !== null) {
+        $campusMatch = $attempts ? ' AND choice.campus_id = b.campus_id' : '';
+        $conditions[] = "(p.id = ? OR EXISTS (SELECT 1 FROM program_catalog_choices choice
+            WHERE choice.choice_program_id = p.id AND choice.program_id = ?{$campusMatch}))";
+        array_push($params, $program, $program);
+    }
     foreach ($equals as [$column, $value]) {
         if ($value === null) continue;
         $conditions[] = "{$column} = ?";
@@ -126,10 +135,20 @@ function licensure_scope(array $filters, bool $attempts): array
     return [($attempts ? LICENSURE_ATTEMPTS : LICENSURE_STUDENTS) . ' WHERE ' . implode(' AND ', $conditions), $params];
 }
 
+function portal_catalog_choices(PDO $pdo): array
+{
+    return $pdo->query('SELECT x.campus_id, x.program_id, x.choice_program_id, x.major_name, x.exam_name, x.exam_source,
+        p.name AS program, p.degree_level, p.department_id, c.name AS campus
+        FROM program_catalog_choices x JOIN programs p ON p.id = x.program_id
+        JOIN campuses c ON c.id = x.campus_id ORDER BY c.name, p.name, x.major_name')->fetchAll();
+}
+
 function licensure_lookups(PDO $pdo): array
 {
     $visible = getenv('APP_DEMO_DATA') === '1' ? 'TRUE' : 'NOT s.is_demo';
     return [
+        'catalog_choices' => portal_catalog_choices($pdo),
+        'demo' => getenv('APP_DEMO_DATA') === '1',
         'departments' => $pdo->query('SELECT id, name FROM departments ORDER BY name')->fetchAll(),
         'programs' => $pdo->query('SELECT p.id, p.name, p.department_id, p.board_exam::int AS board_exam, d.name AS department
             FROM programs p JOIN departments d ON d.id = p.department_id ORDER BY d.name, p.name')->fetchAll(),
@@ -140,7 +159,7 @@ function licensure_lookups(PDO $pdo): array
             FROM campuses c LEFT JOIN program_campuses pc ON pc.campus_id = c.id GROUP BY c.id ORDER BY c.name")->fetchAll()),
         'academic_years' => $pdo->query("SELECT DISTINCT s.academic_year FROM licensure_students s
             WHERE {$visible} ORDER BY s.academic_year DESC")->fetchAll(PDO::FETCH_COLUMN),
-        'exam_periods' => $pdo->query("SELECT DISTINCT b.exam_year, b.exam_batch, b.schedule, b.program_id
+        'exam_periods' => $pdo->query("SELECT DISTINCT b.exam_year, b.exam_batch, b.schedule, b.program_id, b.campus_id
             FROM licensure_attempts b JOIN licensure_students s ON s.id = b.student_id
             WHERE b.archived_at IS NULL AND {$visible} ORDER BY b.exam_year DESC NULLS LAST, b.exam_batch, b.schedule")->fetchAll(),
         'schedules' => $pdo->query("SELECT exam_year, MIN(schedule) AS schedule FROM (
@@ -264,8 +283,8 @@ function licensure_schedules(PDO $pdo, array $filters, int $limit, int $offset =
     $totals = licensure_totals_sql();
     $having = $pendingOnly ? " HAVING COUNT(*) FILTER (WHERE b.result = 'pending') > 0" : '';
     return licensure_query($pdo, "SELECT d.id AS department_id, d.name AS department, p.id AS program_id,
-        p.name AS program, b.exam_year, MIN(b.schedule) AS schedule, {$totals}{$scope}
-        GROUP BY d.id, p.id, b.exam_year, b.schedule_key{$having}
+        p.name AS program, b.campus_id, c.name AS campus, b.exam_year, MIN(b.schedule) AS schedule, {$totals}{$scope}
+        GROUP BY d.id, p.id, b.campus_id, c.name, b.exam_year, b.schedule_key{$having}
         ORDER BY b.exam_year DESC NULLS LAST, d.name, p.name, schedule
         LIMIT {$limit} OFFSET {$offset}", $params)->fetchAll();
 }

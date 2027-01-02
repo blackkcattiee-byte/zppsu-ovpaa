@@ -24,7 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         }
         $query = db()->prepare('SELECT version FROM account_photos WHERE account_id = ?');
         $query->execute([$user['id']]);
-        return ['user' => $user + ['photo_version' => $query->fetchColumn() ?: null]];
+        return ['user' => $user + ['photo_version' => $query->fetchColumn() ?: null, 'demo_data' => getenv('APP_DEMO_DATA') === '1']];
     });
 }
 
@@ -79,5 +79,5 @@ respond(function () use ($email, $password): array {
         'email' => $account['email'],
         'role' => $account['role'],
     ];
-    return ['user' => $_SESSION['user'] + ['photo_version' => $account['photo_version']]];
+    return ['user' => $_SESSION['user'] + ['photo_version' => $account['photo_version'], 'demo_data' => getenv('APP_DEMO_DATA') === '1']];
 });
