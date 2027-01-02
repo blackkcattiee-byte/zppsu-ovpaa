@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import AccountAvatar from './AccountAvatar.jsx';
 import AnnualRecords from './AnnualRecords.jsx';
 import useRecordRevision from './useRecordRevision.js';
 import MyAccount from './MyAccount.jsx';
 import PasswordRecovery from './PasswordRecovery.jsx';
 import PortalIcon from './PortalIcon.jsx';
+import ThemeToggle from './ThemeToggle.jsx';
 import Workspace, { LIST_PREVIEW_LIMIT, WORKSPACE_API, YearSelect } from './Workspace.jsx';
 import ScorecardEditor from './ScorecardEditor.jsx';
 import Licensure, { LicensureActivity, LicensureTrend, passingRate } from './Licensure.jsx';
@@ -114,7 +115,7 @@ function AccreditationAttention({ rows, visibleRows, loading, error, showAll, on
     </div>
     {loading || error || !rows?.length ? <div className="managed-empty" role="status">
       {loading ? 'Loading accreditation portfolio…' : error || !rows ? 'Accreditation portfolio is unavailable.' : 'No program offerings require accreditation attention for these filters.'}
-    </div> : <div className="scorecard-table-wrap">
+    </div> : <div className="scorecard-table-wrap" role="region" aria-label="Programs requiring accreditation attention" tabIndex={0}>
         <table id="accreditation-attention-table" className="scorecard-table"><thead><tr><th scope="col">Program</th><th scope="col">Academic unit or campus</th><th scope="col">Status</th></tr></thead>
           <tbody>{visibleRows.map((row) => <tr key={`${row.program_id}-${row.campus_id}`}>
             <td><strong>{row.program}</strong></td><td>{row.academic_unit}</td><td><span className="kpi-status attention">{row.status}</span></td>
@@ -149,7 +150,7 @@ function KpiStatusChart({ total, onTrack, belowTarget }) {
 export default function App() {
   const [view, setView] = useState('login');
   const [showPassword, setShowPassword] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(null);
   const [email, setEmail] = useState('');
   const [user, setUser] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -177,6 +178,7 @@ export default function App() {
   const [facultyOverview, setFacultyOverview] = useState(null);
   const [facultyEducation, setFacultyEducation] = useState(null);
   const [menuExpanded, setMenuExpanded] = useState(false);
+  const menuToggle = useRef(null);
   const [reportDataset, setReportDataset] = useState('accreditation');
   const recordRevision = useRecordRevision(RECORD_REVISION_API, user?.id, setUser);
   const iqaAccount = user?.role === 'iqa';
@@ -322,12 +324,12 @@ export default function App() {
   async function handleLogin(event) {
     event.preventDefault();
     const credentials = new FormData(event.currentTarget);
-    setNotice('');
+    setNotice(null);
     setSubmitting(true);
     try {
       await signIn(credentials.get('email'), credentials.get('password'));
     } catch (error) {
-      setNotice(error.message || 'Could not connect to the sign-in service.');
+      setNotice({ tone: 'error', text: error.message || 'Could not connect to the sign-in service.' });
     } finally {
       setSubmitting(false);
     }
@@ -352,7 +354,7 @@ export default function App() {
       setScorecardNotice('');
       setView('login');
       navigate('dashboard', true);
-      setNotice('You have signed out.');
+      setNotice({ tone: 'success', text: 'You have signed out.' });
     } catch {
       setLogoutError('Could not confirm sign-out. Please try again.');
     } finally {
@@ -367,7 +369,7 @@ export default function App() {
 
   function changeAccessView(nextView, message = '') {
     setView(nextView);
-    setNotice(message);
+    setNotice(message ? { tone: 'success', text: message } : null);
     setShowPassword(false);
   }
 
@@ -433,51 +435,58 @@ export default function App() {
     ];
     return <div className="portal-layout">
       <a className="portal-skip-link" href="#portal-content">Skip to content</a>
-      <aside className="portal-sidebar">
+      <aside className="portal-sidebar" onKeyDown={(event) => {
+        if (event.key === 'Escape' && menuExpanded) {
+          setMenuExpanded(false);
+          menuToggle.current?.focus();
+        }
+      }}>
         <div className="sidebar-header">
           <div className="sidebar-brand"><img src="/zppsu-logo.png" alt="" /><div><strong>ZPPSU</strong><span>{iqaAccount ? 'IQA PORTAL' : lemuAccount ? 'LEMU PORTAL' : 'VPAA PORTAL'}</span></div></div>
-          <button type="button" className="menu-toggle" aria-expanded={menuExpanded} aria-controls="sidebar-sections" onClick={() => setMenuExpanded((expanded) => !expanded)}>
+          <button ref={menuToggle} type="button" className="menu-toggle" aria-expanded={menuExpanded} aria-controls="sidebar-sections" onClick={() => setMenuExpanded((expanded) => !expanded)}>
             <PortalIcon name={menuExpanded ? 'close' : 'menu'} /> Menu
           </button>
         </div>
         <div className={`sidebar-sections${menuExpanded ? ' is-expanded' : ''}`} id="sidebar-sections">
-          <nav className="sidebar-nav" aria-label={iqaAccount ? 'IQA portal sections' : lemuAccount ? 'LEMU portal sections' : 'VPAA portal sections'}>
-            {sidebar.map(({ id, label }) => {
-              const current = currentSection === id ? 'page' : undefined;
-              const className = `nav-item${current ? ' active' : ''}`;
-              const content = <><PortalIcon name={id} className="nav-icon" /><span>{label}</span></>;
-              const openSection = () => {
-                navigate(id);
-                if (menuExpanded || id === MY_ACCOUNT_NAV_ITEM.id) {
-                  requestAnimationFrame(() => document.getElementById('portal-page-title')?.focus({ preventScroll: true }));
-                }
-              };
-              return id === MY_ACCOUNT_NAV_ITEM.id ? <a key={id} href={`?section=${id}`} className={className} aria-current={current} onClick={(event) => {
+          <div className="sidebar-sections-inner">
+            <nav className="sidebar-nav" aria-label={iqaAccount ? 'IQA portal sections' : lemuAccount ? 'LEMU portal sections' : 'VPAA portal sections'}>
+              {sidebar.map(({ id, label }) => {
+                const current = currentSection === id ? 'page' : undefined;
+                const className = `nav-item${current ? ' active' : ''}`;
+                const content = <><PortalIcon name={id} className="nav-icon" /><span>{label}</span></>;
+                const openSection = () => {
+                  navigate(id);
+                  if (menuExpanded || id === MY_ACCOUNT_NAV_ITEM.id) {
+                    requestAnimationFrame(() => document.getElementById('portal-page-title')?.focus({ preventScroll: true }));
+                  }
+                };
+                return id === MY_ACCOUNT_NAV_ITEM.id ? <a key={id} href={`?section=${id}`} className={className} aria-current={current} onClick={(event) => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  openSection();
+                }}>{content}</a> : <button key={id} type="button" className={className} aria-current={current} onClick={openSection}>{content}</button>;
+              })}
+            </nav>
+            <div className="sidebar-account">
+              <a className="account-profile account-profile-link" href={`?section=${MY_ACCOUNT_NAV_ITEM.id}`} aria-label="Open My Account profile" onClick={(event) => {
                 if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                 event.preventDefault();
-                openSection();
-              }}>{content}</a> : <button key={id} type="button" className={className} aria-current={current} onClick={openSection}>{content}</button>;
-            })}
-          </nav>
-          <div className="sidebar-account">
-            <a className="account-profile account-profile-link" href={`?section=${MY_ACCOUNT_NAV_ITEM.id}`} aria-label="Open My Account profile" onClick={(event) => {
-              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-              event.preventDefault();
-              navigate(MY_ACCOUNT_NAV_ITEM.id);
-              requestAnimationFrame(() => document.getElementById('portal-page-title')?.focus({ preventScroll: true }));
-            }}>
-              <AccountAvatar name={user.display_name} src={user.photo_version && `${ACCOUNT_PHOTO_API}?v=${user.photo_version}`} />
-              <div className="account-meta"><strong>{user.display_name}</strong><span>{iqaAccount ? 'Institutional Quality Assurance' : lemuAccount ? 'LEMU' : 'Vice President for Academic Affairs'}</span></div>
-              <span className="account-profile-action">Profile <span aria-hidden="true">↗</span></span>
-            </a>
-            <button type="button" className="sidebar-signout" onClick={handleLogout} disabled={signingOut}><PortalIcon name="logout" /><span>{signingOut ? 'Signing out…' : 'Log out'}</span></button>
+                navigate(MY_ACCOUNT_NAV_ITEM.id);
+                requestAnimationFrame(() => document.getElementById('portal-page-title')?.focus({ preventScroll: true }));
+              }}>
+                <AccountAvatar name={user.display_name} src={user.photo_version && `${ACCOUNT_PHOTO_API}?v=${user.photo_version}`} />
+                <div className="account-meta"><strong>{user.display_name}</strong><span>{iqaAccount ? 'Institutional Quality Assurance' : lemuAccount ? 'LEMU' : 'Vice President for Academic Affairs'}</span></div>
+                <span className="account-profile-action">Profile <span aria-hidden="true">↗</span></span>
+              </a>
+              <button type="button" className="sidebar-signout" onClick={handleLogout} disabled={signingOut}><PortalIcon name="logout" /><span>{signingOut ? 'Signing out…' : 'Log out'}</span></button>
+            </div>
           </div>
         </div>
       </aside>
       <main className="portal-main" id="portal-content" tabIndex={-1}>
         {logoutError && <div className="dashboard-error logout-error" role="alert">{logoutError}</div>}
         {user.demo_data && <p className="demo-data-notice" role="status"><strong>Demo Data</strong> · Fictional faculty and examinee records. Accreditation is unverified unless documented.</p>}
-        <header className="portal-topbar"><div><span className="topbar-kicker">{iqaAccount ? 'ZPPSU · QUALITY ASSURANCE' : lemuAccount ? 'ZPPSU · LICENSURE RECORDS' : 'ZPPSU · INSTITUTIONAL RECORDS'}</span><h1 id="portal-page-title" tabIndex={-1}>{activeItem.label}</h1></div><div className="topbar-actions"><div className="topbar-user"><span>{user.email}</span></div></div></header>
+        <header className="portal-topbar"><div><span className="topbar-kicker">{iqaAccount ? 'Quality assurance' : lemuAccount ? 'Licensure records' : 'Institutional records'}</span><h1 id="portal-page-title" tabIndex={-1}>{activeItem.label}</h1></div><ThemeToggle /></header>
         {currentSection === 'dashboard' && iqaAccount ? <div className="dashboard-content" aria-busy={overviewLoading}>
           <div className="overview-heading"><div><h2>University-wide records</h2><p>Faculty qualifications and program accreditation across the main and extension campuses.</p></div><YearSelect selectedYear={dashboardYear} onChange={setDashboardYear} years={overview?.years || []} /></div>
           {overviewError && <div className="dashboard-error load-error" role="alert"><span>{overviewError}</span><button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div>}
@@ -565,7 +574,7 @@ export default function App() {
             {scorecardEditor}
             {measureNotice}
             {overviewReady && latestMeasures.size > 0 && <KpiStatusChart total={latestMeasures.size} onTrack={onTrack} belowTarget={priorities.length} />}
-            {overviewLoading ? <div className="empty-scorecard">Loading institutional scorecard…</div> : overviewError ? <div className="managed-empty">The scorecard is unavailable.</div> : scorecards.length === 0 ? <div className="empty-scorecard"><span className="empty-mark">◎</span><strong>No scorecard measures yet</strong><p>Institutional targets and actual results will appear here once KPI scorecard data is entered.</p><button type="button" className="outline-button" onClick={openScorecards}>Open KPI scorecards</button></div> : <div className="scorecard-table-wrap"><table id="dashboard-scorecard-table" className="scorecard-table"><thead><tr><th>INDICATOR</th><th>TARGET</th><th>ACTUAL</th><th>PROGRESS TO TARGET</th></tr></thead><tbody>{dashboardScorecards.map((item) => {
+            {overviewLoading ? <div className="managed-empty" role="status">Loading institutional scorecard…</div> : overviewError ? <div className="managed-empty">The scorecard is unavailable.</div> : scorecards.length === 0 ? <div className="empty-scorecard"><span className="empty-mark">◎</span><strong>No scorecard measures yet</strong><p>Institutional targets and actual results will appear here once KPI scorecard data is entered.</p><button type="button" className="outline-button" onClick={openScorecards}>Open KPI scorecards</button></div> : <div className="scorecard-table-wrap" role="region" aria-label="Target vs. actual performance" tabIndex={0}><table id="dashboard-scorecard-table" className="scorecard-table"><thead><tr><th>INDICATOR</th><th>TARGET</th><th>ACTUAL</th><th>PROGRESS TO TARGET</th></tr></thead><tbody>{dashboardScorecards.map((item) => {
               const target = Number(item.target_value);
               const actual = item.actual_value === null ? null : Number(item.actual_value);
               const met = actual !== null && actual >= target;
@@ -587,7 +596,7 @@ export default function App() {
           {scorecardEditor}
           {measureNotice}
           <div className="managed-scorecards"><div className="managed-heading"><strong>{scorecardsYear ? `Measures for ${scorecardsYear}` : 'Current measures'}</strong><span>{overviewLoading ? 'Loading…' : overviewError ? 'Unavailable' : `${visibleScorecards.length} of ${scorecards.length} shown`}</span>{!overviewLoading && !overviewError && scorecards.length > LIST_PREVIEW_LIMIT && <button type="button" className="outline-button" aria-expanded={showAllScorecards} onClick={() => setShowAllScorecards((showing) => !showing)}>{showAllScorecards ? 'Show less' : `See more (${scorecards.length - visibleScorecards.length} remaining)`}</button>}<YearSelect selectedYear={scorecardsYear} years={overview?.scorecard_years || []} onChange={(year) => { setShowAllScorecards(false); setScorecardsYear(year); }} /></div>
-            {overviewLoading ? <div className="managed-empty" role="status">Loading KPI scorecards…</div> : overviewError ? <div className="managed-empty" role="alert">{overviewError} <button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div> : scorecards.length === 0 ? <div className="managed-empty">{scorecardsYear ? `No institutional measures for ${scorecardsYear}.` : 'No institutional measures have been added yet.'}</div> : <div className="scorecard-table-wrap"><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th>{user.role === 'vpaa' && <th>ACTIONS</th>}</tr></thead><tbody>{visibleScorecards.map((item) => <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(item.target_value)} {item.unit}</td><td>{item.actual_value === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(item.actual_value)} ${item.unit}`}</td>{user.role === 'vpaa' && <td><button type="button" className="outline-button" aria-label={`Edit ${item.indicator}, ${item.academic_year}`} onClick={() => openMeasureEditor(item)}>Edit</button></td>}</tr>)}</tbody></table></div>}
+            {overviewLoading ? <div className="managed-empty" role="status">Loading KPI scorecards…</div> : overviewError ? <div className="managed-empty" role="alert">{overviewError} <button type="button" className="outline-button" onClick={() => setOverviewRetry((value) => value + 1)}>Try again</button></div> : scorecards.length === 0 ? <div className="managed-empty">{scorecardsYear ? `No institutional measures for ${scorecardsYear}.` : 'No institutional measures have been added yet.'}</div> : <div className="scorecard-table-wrap" role="region" aria-label="Institutional measures" tabIndex={0}><table className="scorecard-table"><thead><tr><th>INDICATOR</th><th>ACADEMIC YEAR</th><th>TARGET</th><th>ACTUAL</th>{user.role === 'vpaa' && <th>ACTIONS</th>}</tr></thead><tbody>{visibleScorecards.map((item) => <tr key={item.id}><td><strong>{item.indicator}</strong><small>{item.strategic_area}</small></td><td>{item.academic_year}</td><td>{formatValue(item.target_value)} {item.unit}</td><td>{item.actual_value === null ? <span className="awaiting-data">Awaiting data</span> : `${formatValue(item.actual_value)} ${item.unit}`}</td>{user.role === 'vpaa' && <td><button type="button" className="outline-button" aria-label={`Edit ${item.indicator}, ${item.academic_year}`} onClick={() => openMeasureEditor(item)}>Edit</button></td>}</tr>)}</tbody></table></div>}
           </div>
         </div> : currentSection === MY_ACCOUNT_NAV_ITEM.id ? <MyAccount key={user.id} endpoint={ACCOUNT_API}
           photoEndpoint={ACCOUNT_PHOTO_API} onPhotoSaved={updateAccountPhoto} /> : !iqaAccount && LICENSURE_VIEWS[currentSection] ? <Licensure key={currentSection}
@@ -633,25 +642,29 @@ export default function App() {
           </div>
           <div className="brand-message">
             <span className="brand-kicker">OFFICE OF THE VICE PRESIDENT FOR ACADEMIC AFFAIRS</span>
-            <h1>Knowledge.<br />Integrity.<br /><em>Excellence.</em></h1>
-            <p>Supporting the people and programs that move our university forward.</p>
+            <p className="brand-title">Institutional<br />Monitoring System</p>
+            <p>Faculty, accreditation, licensure, and university performance records.</p>
           </div>
           <div className="brand-foot"><span className="seal-dot" /> ZAMBOANGA CITY, PHILIPPINES</div>
         </div>
       </aside>
 
       <div className="form-panel">
-        <div className="mobile-brand"><img src="/zppsu-logo.png" alt="" /><div><strong>ZPPSU</strong><span>Academic Affairs Portal</span></div></div>
+        <div className="access-toolbar">
+          <div className="mobile-brand"><img src="/zppsu-logo.png" alt="" /><div><strong>ZPPSU</strong><span>Monitoring System</span></div></div>
+          <ThemeToggle />
+        </div>
         <div className="form-wrap">
           <div className="form-heading">
-            <span className="form-kicker">{view === 'login' ? 'WELCOME BACK' : 'ACCOUNT RECOVERY'}</span>
-            <h2>{view === 'login' ? 'Sign in to your account' : 'Reset your password'}</h2>
+            <h1>{view === 'login' ? 'Sign in to your account' : 'Reset your password'}</h1>
             <p>{view === 'login' ? 'Enter your university credentials to continue.' : 'Use the email you sign in with to request a six-digit code.'}</p>
           </div>
 
-          {notice && <div className="notice" role="status"><span className="notice-mark">i</span>{notice}</div>}
+          {notice && <div className={`notice ${notice.tone}`} role={notice.tone === 'error' ? 'alert' : 'status'}>
+            <PortalIcon name={notice.tone === 'error' ? 'alert' : 'check'} />{notice.text}
+          </div>}
 
-          {checkingSession ? <p role="status">Checking your session…</p> : view === 'login' ? <form id="sign-in-form" className="auth-form" onSubmit={handleLogin}>
+          {checkingSession ? <p className="managed-empty" role="status">Checking your session…</p> : view === 'login' ? <form id="sign-in-form" className="auth-form" onSubmit={handleLogin}>
             <div className="form-field">
               <label htmlFor="email">University email</label>
               <div className="input-wrap"><span className="field-icon"><PortalIcon name="email" /></span><input id="email" name="email" type="email" autoComplete="username" placeholder="name@zppsu.edu.ph" required defaultValue={email} onChange={(event) => setEmail(event.target.value)} /></div>
@@ -670,7 +683,6 @@ export default function App() {
           </form> : <PasswordRecovery api={PASSWORD_RESET_API} email={email}
             onEmailChange={setEmail} onBack={() => changeAccessView('login')} onSignIn={signIn} />}
 
-          <div className="form-footer"><span className="footer-rule" /> <span>SECURE UNIVERSITY ACCESS</span> <span className="footer-rule" /></div>
         </div>
         <footer className="copyright">© {new Date().getFullYear()} Zamboanga Peninsula Polytechnic State University</footer>
       </div>

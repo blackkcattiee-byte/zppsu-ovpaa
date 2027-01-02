@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import useConfirmAction from './ConfirmAction.jsx';
 import PortalIcon from './PortalIcon.jsx';
 import RecordImportPreview from './RecordImportPreview.jsx';
+import SortHeading from './SortHeading.jsx';
 import { FacultyProfileDialog } from './Workspace.jsx';
 
 export const FACULTY_OVERVIEW_LABELS = {
@@ -12,6 +14,7 @@ const education = [['bachelors', 'Bachelor’s'], ['masters', 'Master’s'], ['d
   ['post_doctorate', 'Postdoctoral'], ['other', 'Other']];
 const employment = [['regular', 'Regular'], ['visiting', 'Visiting lecturer']];
 const accreditationStatus = [['unverified', 'Unverified'], ['current', 'Current'], ['candidate', 'Under review'], ['expired', 'Expired'], ['planned', 'Planned']];
+const accreditationTones = { current: 'met', candidate: 'review', expired: 'attention', planned: 'pending' };
 const studyFields = [['studying_masters', 'Master’s'], ['studying_doctorate', 'Doctoral'], ['studying_post_doctorate', 'Postdoctoral']];
 const facultyTemplate = 'employee_no,full_name,academic_year,department_id,program_id,campus_id,appointment_type,academic_rank,application_date,degree_level,degree_name,field_of_study,institution,year_completed,graduation_date,additional_qualifications,studying_masters,studying_doctorate,studying_post_doctorate';
 const pageSize = 15;
@@ -127,7 +130,7 @@ function AssignmentFields({ assignments, change, lookups }) {
   </fieldset>;
 }
 
-function Editor({ action, faculty, year, years, lookups, saving, close, submit }) {
+function Editor({ action, faculty, year, years, lookups, saving, close, submit, confirm }) {
   const { mode, row } = action;
   const fields = faculty ? facultyFields.filter(([key]) => !['program_id', 'campus_id'].includes(key)) : accreditationFields;
   const [form, setForm] = useState(() => ({
@@ -166,12 +169,12 @@ function Editor({ action, faculty, year, years, lookups, saving, close, submit }
       return;
     }
     if (mode === 'carry') {
-      if (window.confirm(`Copy faculty from ${form.source_year} into ${form.target_year}?`)) {
+      if (await confirm({ title: 'Carry faculty forward?', description: `Copy faculty from ${form.source_year} into ${form.target_year}.`, action: 'Copy faculty' })) {
         await submit({ action: 'carry', source_year: form.source_year, target_year: form.target_year });
       }
       return;
     }
-    if (row && !window.confirm('Save changes to this record?')) return;
+    if (row && !await confirm({ title: 'Save changes?', description: `Update the record for ${row.full_name || row.program}.`, action: 'Save changes' })) return;
     const payload = Object.fromEntries(fields.filter(([key]) => Object.hasOwn(form, key)).map(([key]) => [key, form[key]]));
     if (faculty) {
       payload.assignments = form.assignments;
@@ -321,8 +324,12 @@ function AnnualStatistics({ faculty, rows, filters }) {
 
 export default function AnnualRecords({ endpoint, documentEndpoint, dataset, reports = false, canEdit = false,
   selectedYear = '', department = '', overview = '', recordRevision, onBack }) {
+  const [confirm, confirmation] = useConfirmAction();
+  const detailHeading = useRef(null);
+  const detailTrigger = useRef(null);
   const faculty = dataset === 'faculty';
   const title = faculty ? 'Faculty Records' : 'Program Accreditation';
+  const heading = reports ? `${title} Report` : faculty ? 'Appointments and qualifications' : 'Accreditation by program and campus';
   const path = `${endpoint}?section=${reports ? `reports&dataset=${dataset}` : dataset}`;
   const [filters, setFilters] = useState(() => ({
     year: selectedYear, department_id: department, overview, snapshot: overview ? '1' : '',
@@ -359,6 +366,10 @@ export default function AnnualRecords({ endpoint, documentEndpoint, dataset, rep
     }, 150);
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [path, query, recordRevision, reload]);
+
+  useEffect(() => {
+    if (selected != null) detailHeading.current?.focus();
+  }, [selected]);
 
   function filter(updates) {
     setFilters((current) => ({ ...current, ...updates }));
@@ -417,18 +428,19 @@ export default function AnnualRecords({ endpoint, documentEndpoint, dataset, rep
   const visible = sorted.slice((activePage - 1) * pageSize, activePage * pageSize);
   const current = records.find(({ id }) => id === selected);
   const levelChoices = (data?.levels || []).map((level) => [level, level]);
-  return <div className="module-placeholder workspace-page" aria-busy={loading}>
+  return <div className="module-placeholder workspace-page annual-records" aria-busy={loading}>
+    {confirmation}
     <header className="workspace-intro">
       <span className="workspace-intro-icon"><PortalIcon name={dataset} /></span>
-      <div><h2>{FACULTY_OVERVIEW_LABELS[overview] || title}{reports ? ' Report' : ''}</h2>
-        <p>{faculty ? 'Search appointments, academic qualifications, and annual faculty profiles.'
-          : 'Review levels, validity, and supporting evidence by program and campus.'}</p></div>
+      <div><h2>{FACULTY_OVERVIEW_LABELS[overview] || heading}</h2>
+        <p>{faculty ? 'Search annual faculty profiles by academic year, department, or degree level.'
+          : 'Review accreditation levels, validity dates, and supporting evidence.'}</p></div>
     </header>
     {overview && <button type="button" className="outline-button" onClick={onBack}>← Back to dashboard</button>}
     <div className="faculty-tools">
       <Select label={faculty ? 'Academic year' : 'Accreditation year'} value={year} onChange={(value) => filter({ year: value })}
         choices={years.map((value) => [value, yearLabel(value, faculty)])}
-        empty={faculty ? 'All Faculty Records' : 'All Program Accreditation Records'} />
+        empty="All years" />
       <label className="faculty-search"><span>Search {faculty ? 'faculty' : 'accreditation'}</span>
         <input type="search" maxLength={180} value={filters.q ?? ''} onChange={(event) => filter({ q: event.target.value })} /></label>
       <Select label="Department" value={filters.department_id} onChange={(value) => filter({ department_id: value, program_id: '' })}
@@ -463,7 +475,7 @@ export default function AnnualRecords({ endpoint, documentEndpoint, dataset, rep
       <button className="outline-button" type="button" disabled={!data || loading} onClick={exportCsv}>Export {faculty ? 'faculty' : 'accreditation'} (CSV)</button>
     </div>
     {action && <Editor key={`${action.mode}:${action.row?.id || ''}`} action={action} faculty={faculty} year={year}
-      years={years} lookups={lookups} saving={saving} close={() => setAction(null)} submit={submit} />}
+      years={years} lookups={lookups} saving={saving} close={() => setAction(null)} submit={submit} confirm={confirm} />}
     {notice && <p className={notice.error ? 'dashboard-error' : 'scorecard-message'} role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
     {loading ? <div className="managed-empty" role="status">Loading records…</div> : error
       ? <div className="dashboard-error load-error" role="alert">{error}
@@ -472,29 +484,37 @@ export default function AnnualRecords({ endpoint, documentEndpoint, dataset, rep
         <section className="managed-scorecards workspace-table">
           <div className="managed-heading"><strong>{year ? yearLabel(year, faculty) : faculty ? 'All Faculty Records' : 'All Program Accreditation Records'}</strong>
             <span>{records.length.toLocaleString()} records</span></div>
-          {!visible.length ? <div className="managed-empty">No records match these filters.</div> :
+          {!visible.length ? <div className="managed-empty" role="status">No records match these filters.</div> :
             <div className="scorecard-table-wrap" role="region" aria-label={title} tabIndex={0}>
               <table className="scorecard-table faculty-directory-table">
-                <thead><tr>{columns.map(([key, label]) => <th key={key} scope="col" aria-sort={sort.key === key
-                  ? sort.direction === 1 ? 'ascending' : 'descending' : undefined}>
-                  <button type="button" className="panel-link" onClick={() => {
+                <thead><tr>{columns.map(([key, label]) => <SortHeading key={key} label={label} direction={sort.key === key
+                  ? sort.direction === 1 ? 'ascending' : 'descending' : undefined} onSort={() => {
                     setSort({ key, direction: sort.key === key ? -sort.direction : 1 });
                     setPage(1);
-                  }}>{label}</button></th>)}{canEdit && <th scope="col">Actions</th>}</tr></thead>
+                  }} />)}{canEdit && <th scope="col">Actions</th>}</tr></thead>
                 <tbody>{visible.map((row) => <tr key={row.id}>{columns.map(([key]) => <td key={key}>
                   {key === 'full_name' || key === 'program' && !faculty
-                    ? <><button type="button" className="faculty-profile-button" onClick={() => setSelected(row.id)}>{display(row, key)}</button>
+                    ? <><button type="button" className="faculty-profile-button" aria-haspopup={faculty ? 'dialog' : undefined} onClick={(event) => {
+                      detailTrigger.current = event.currentTarget;
+                      if (selected === row.id) detailHeading.current?.focus();
+                      else setSelected(row.id);
+                    }}>{display(row, key)}</button>
                       {faculty && <small className="faculty-entry-number">University # {display(row, 'employee_no')}</small>}
                       {(row.academic_year_inferred || row.accreditation_year_inferred)
                         && <small className="faculty-entry-number">Inferred year · review</small>}
                       {row.legacy_year_duplicate && <small className="faculty-entry-number">Historical duplicate · review</small>}</>
                     : key === 'assignments' ? <RosterAssignments row={row} filters={filters} />
-                    : key === 'document_name' ? <Evidence row={row} endpoint={documentEndpoint} /> : display(row, key)}
-                </td>)}{canEdit && <td><div className="licensure-actions">
-                  <button type="button" className="outline-button" disabled={saving} onClick={() => open('save', row)}>Edit</button>
-                  <button type="button" className="outline-button" disabled={saving} onClick={() => {
-                    if (window.confirm(`Delete the record for ${row.full_name || row.program}?`)) submit({ action: 'delete', id: row.id, version: row.version });
-                  }}>Delete</button>
+                    : key === 'document_name' ? <Evidence row={row} endpoint={documentEndpoint} />
+                      : key === 'effective_status' ? <span className={`kpi-status ${accreditationTones[row[key]] || 'pending'}`}>{display(row, key)}</span>
+                        : display(row, key)}
+                </td>)}{canEdit && <td><div className="record-actions">
+                  <button type="button" className="outline-button icon-button" disabled={saving} onClick={() => open('save', row)}
+                    aria-label={`Edit record for ${row.full_name || row.program}`} title="Edit record"><PortalIcon name="edit" /></button>
+                  <button type="button" className="outline-button icon-button danger-action" disabled={saving}
+                    aria-label={`Delete record for ${row.full_name || row.program}`} title="Delete record" onClick={async () => {
+                      if (await confirm({ title: 'Delete record?', description: `Remove the record for ${row.full_name || row.program} from active records and reports.`,
+                        action: 'Delete record', danger: true })) await submit({ action: 'delete', id: row.id, version: row.version });
+                    }}><PortalIcon name="delete" /></button>
                 </div></td>}</tr>)}</tbody>
               </table>
             </div>}
@@ -504,11 +524,11 @@ export default function AnnualRecords({ endpoint, documentEndpoint, dataset, rep
           <span>Page {activePage} of {maxPage}</span>
           <button type="button" className="outline-button" disabled={activePage === maxPage} onClick={() => setPage(activePage + 1)}>Next</button>
         </nav>}
-        {current && faculty && <FacultyProfileDialog faculty={current} isIqa={canEdit} onClose={() => setSelected(null)}
+        {current && faculty && <FacultyProfileDialog faculty={current} isIqa={canEdit} onClose={() => { setSelected(null); requestAnimationFrame(() => detailTrigger.current?.focus()); }}
           onEdit={(row) => { setSelected(null); open('save', row); }} onPhotoUploaded={() => setReload((value) => value + 1)} />}
         {current && !faculty && <article className="faculty-detail">
-          <div className="faculty-detail-heading"><h3>{current.full_name || current.program}</h3>
-            <button type="button" className="outline-button" onClick={() => setSelected(null)}>Close details</button></div>
+          <div className="faculty-detail-heading"><h3 ref={detailHeading} tabIndex={-1}>{current.full_name || current.program}</h3>
+            <button type="button" className="outline-button" onClick={() => { setSelected(null); detailTrigger.current?.focus(); }}>Close details</button></div>
           <dl>{[...columns, ['status', 'Recorded status'], ['notes', 'Notes']]
             .filter(([key]) => !['program', 'document_name'].includes(key))
             .map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{display(current, key)}</dd></div>)}</dl>

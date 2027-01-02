@@ -82,7 +82,7 @@ export default function PasswordRecovery({ api, email, onEmailChange, onBack, on
 
   if (resetComplete) {
     return <div className="auth-form">
-      <div className="notice" role="status"><span className="notice-mark" aria-hidden="true">i</span>Your password has been reset.</div>
+      <div className="notice success" role="status"><PortalIcon name="check" />Your password has been reset.</div>
       {error && <div className="notice" role="alert"><span className="notice-mark" aria-hidden="true">!</span>{error}</div>}
       <button className="submit-button" type="button" disabled={Boolean(pendingAction)} onClick={signInWithNewPassword}>
         {pendingAction ? 'Signing in…' : 'Sign in with new password'}
