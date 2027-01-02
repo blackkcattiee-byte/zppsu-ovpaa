@@ -2,6 +2,9 @@
 
 :root {
   color-scheme: light;
+  /* Sampled from the maroon rim and inner band of the university seal. */
+  --seal-maroon: #750000;
+  --seal-maroon-deep: #4a0101;
   --canvas: #f6f2ef;
   --surface: #fffdfa;
   --surface-alt: #f7f1ee;
@@ -10,23 +13,24 @@
   --portal-muted: #61565a;
   --portal-line: #e5d9d7;
   --control-line: #998185;
-  --accent: #761e38;
-  --accent-soft: #f8e9ed;
-  --accent-hover: #f0dce4;
-  --primary: #771e38;
-  --primary-hover: #5b132b;
+  --accent: var(--seal-maroon);
+  --accent-soft: #f8e7e5;
+  --accent-hover: #f0d8d4;
+  --primary: var(--seal-maroon);
+  --primary-hover: #5f0000;
+  --primary-border: var(--primary);
   --primary-ink: #ffffff;
   --accent-secondary: #614886;
   --accent-secondary-soft: #eee8f6;
-  --focus: #a23a5a;
-  --focus-halo: #a23a5a27;
+  --focus: #a02828;
+  --focus-halo: #a0282827;
   --shadow-ink: #39172819;
   --portal-shadow: 0 2px 9px var(--shadow-ink);
-  --brand-light: #862b48;
-  --brand-deep: #411222;
+  --brand-light: var(--seal-maroon);
+  --brand-deep: var(--seal-maroon-deep);
   --brand-ink: #fff9fb;
-  --brand-muted: #f6dbe4;
-  --chart-accent: #9c3152;
+  --brand-muted: #f6ded7;
+  --chart-accent: #a02828;
   --success-ink: #19563d;
   --success-soft: #e7f3eb;
   --success-line: #bbd8c6;
@@ -53,20 +57,17 @@
   --portal-muted: #c9b9bf;
   --portal-line: #42373f;
   --control-line: #8d7882;
-  --accent: #f1aec3;
-  --accent-soft: #3b2833;
-  --accent-hover: #522f40;
-  --primary: #f0b0c5;
-  --primary-hover: #f8c8d7;
-  --primary-ink: #3c1022;
+  --accent: #f2b1b0;
+  --accent-soft: #412929;
+  --accent-hover: #562f30;
+  --primary-hover: #850001;
+  --primary-border: #db9292;
   --accent-secondary: #d5bdf2;
   --accent-secondary-soft: #362c45;
-  --focus: #f9bad0;
-  --focus-halo: #f9bad02b;
+  --focus: #f8b7b4;
+  --focus-halo: #f8b7b42b;
   --shadow-ink: #00000032;
-  --brand-light: #633047;
-  --brand-deep: #381c2b;
-  --chart-accent: #d4819e;
+  --chart-accent: #df8989;
   --success-ink: #a9dec0;
   --success-soft: #223a30;
   --success-line: #4d705d;
@@ -1232,6 +1233,7 @@ a:hover { color: var(--accent); }
   height: auto;
   min-height: 44px;
   padding: 9px 15px;
+  border: 1px solid var(--primary-border);
   background: var(--primary);
   color: var(--primary-ink);
   box-shadow: none;
@@ -1281,7 +1283,7 @@ a:hover { color: var(--accent); }
   background: var(--portal-muted);
   content: "";
 }
-.theme-toggle[aria-checked="true"] .theme-toggle-track { border-color: var(--primary); background: var(--primary); }
+.theme-toggle[aria-checked="true"] .theme-toggle-track { border-color: var(--primary-border); background: var(--primary); }
 .theme-toggle[aria-checked="true"] .theme-toggle-track::before { background: var(--primary-ink); transform: translateX(12px); }
 
 .login-page { background: var(--canvas); }
@@ -1324,7 +1326,7 @@ a:hover { color: var(--accent); }
 .nav-item { color: var(--portal-ink); padding-block: 7px; line-height: 1.35; }
 .nav-item:hover { background: var(--accent-soft); color: var(--accent); }
 .nav-item.active, .nav-item.active .nav-icon { color: var(--primary-ink); }
-.nav-item.active { background: var(--primary); box-shadow: none; font-weight: 700; }
+.nav-item.active { background: var(--primary); box-shadow: inset 0 0 0 1px var(--primary-border); font-weight: 700; }
 .nav-item.active:focus-visible { outline-offset: 2px; }
 .sidebar-account { border-color: var(--portal-line); }
 .account-meta strong { color: var(--portal-ink); }
@@ -1339,7 +1341,7 @@ a:hover { color: var(--accent); }
 .overview-heading h2 { color: var(--brand-ink); font: 700 clamp(1.5rem, 3vw, 2.5rem)/1.12 'DM Sans', Arial, sans-serif; letter-spacing: -.045em; }
 .overview-heading p { color: var(--brand-muted); }
 .overview-heading :focus-visible { outline-color: var(--brand-ink); }
-.overview-heading .licensure-actions .submit-button { background: var(--brand-ink); color: #661b34; }
+.overview-heading .licensure-actions .submit-button { background: var(--brand-ink); color: var(--seal-maroon); }
 .overview-heading .licensure-actions .outline-button { background: transparent; color: var(--brand-ink); border-color: var(--brand-muted); }
 .overview-heading .licensure-actions .outline-button:hover:enabled { background: var(--brand-deep); color: var(--brand-ink); border-color: var(--brand-muted); }
 .workspace-intro { background: var(--surface); }
@@ -1514,7 +1516,7 @@ a:hover { color: var(--accent); }
 .portal-main .licensure-tabs .outline-button[aria-current="page"]:hover:enabled {
   color: var(--primary-ink);
   background: var(--primary);
-  border-color: var(--primary);
+  border-color: var(--primary-border);
 }
 .faculty-name-trigger { font-size: inherit; text-decoration-color: currentColor; }
 .accreditation-evidence a { max-width: none; overflow-wrap: normal; }
