@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import PortalIcon from './PortalIcon.jsx';
 import LicensureProfile from './LicensureProfile.jsx';
 
@@ -27,8 +27,11 @@ function Table({ label, columns, children, empty, onSort, sort }) {
     <table className="scorecard-table licensure-table">
       <thead><tr>{columns.map((column) => {
         const [name, key] = Array.isArray(column) ? column : [column];
+        const heading = <span>{name.split(' ').map((word, index) => <Fragment key={index}>
+          {index > 0 && ' '}<span className="table-header-word">{word}</span>
+        </Fragment>)}</span>;
         return <th key={name} scope="col" aria-sort={key && sort?.sort === key ? (sort.direction === 'desc' ? 'descending' : 'ascending') : undefined}>
-          {key ? <button type="button" className="panel-link" onClick={() => onSort(key)}>{name}</button> : name}
+          {key ? <button type="button" className="panel-link" onClick={() => onSort(key)}>{heading}</button> : heading}
         </th>;
       })}</tr></thead>
       <tbody>{empty ? <tr><td colSpan={columns.length}>{empty}</td></tr> : children}</tbody>
