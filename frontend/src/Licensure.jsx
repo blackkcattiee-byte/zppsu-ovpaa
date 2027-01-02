@@ -6,6 +6,8 @@ import RecordImportPreview from './RecordImportPreview.jsx';
 
 const formatNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const statuses = { passed: 'Passed', failed: 'Failed', pending: 'Pending', absent: 'Absent (historical)' };
+const degreeLevels = { doctorate: 'Doctorate', masters: 'Master’s', baccalaureate: 'Baccalaureate',
+  associate: 'Associate', diploma: 'Diploma', trade: 'Trade' };
 const importHeaders = {
   students: 'student_id,full_name,graduation_year',
   takers: 'student_id,examinee_number,full_name,graduation_year,classification,result,percentile',
@@ -115,21 +117,40 @@ function Select({ label, value = '', onChange, options, empty = 'Select', requir
   </select></label>;
 }
 
-function CatalogFields({ values, change, lookups, required = false, readOnly = false }) {
-  const programs = (lookups?.programs || []).filter((item) => (!required || Number(item.board_exam))
+function CatalogFields({ values, change, lookups, required = false, readOnly = false, showCampus = true }) {
+  const catalog = lookups?.catalog_choices || [];
+  const campus = String(values.campus_id ?? '');
+  const scoped = catalog.filter((item) => !campus || String(item.campus_id) === campus);
+  const list = scoped.filter((item) => (!required || item.exam_source)
     && (!values.department_id || String(item.department_id) === String(values.department_id)));
-  const eligible = new Set((lookups?.programs || []).filter((item) => Number(item.board_exam)).map((item) => String(item.department_id)));
-  const departments = (lookups?.departments || []).filter((item) => !required || eligible.has(String(item.id)));
+  const selected = list.find((item) => String(item.choice_program_id) === String(values.program_id));
+  const parentId = values.catalog_program_id || selected?.program_id || values.program_id || '';
+  const parent = list.filter((item) => String(item.program_id) === String(parentId));
+  const programs = [...new Map(list.map((item) => [item.program_id, item.program])).entries()];
+  const eligible = new Set(scoped.filter((item) => !required || item.exam_source).map((item) => String(item.department_id)));
+  const departments = (lookups?.departments || []).filter((item) => eligible.has(String(item.id)));
   return <>
-    <Select label="Department" value={values.department_id} onChange={(value) => change({ department_id: value, program_id: '' })}
-      options={departments.map((item) => [item.id, item.name])} empty={required ? 'Select department' : 'All departments'} required={required} disabled={readOnly} />
-    <Select label="Academic program" value={values.program_id} onChange={(value) => change({ program_id: value })}
-      options={programs.map((item) => [item.id, item.name])} empty={required ? 'Select program' : 'All programs'} required={required}
-      disabled={readOnly || required && !values.department_id} />
+    {showCampus && <Select label="Campus" value={campus} onChange={(value) => change({ campus_id: value, department_id: '', program_id: '', catalog_program_id: '' })}
+      options={(lookups?.campuses || []).map(({ id, name }) => [id, name])}
+      empty={required ? 'Select campus' : 'All campuses'} required={required} disabled={readOnly} />}
+    <Select label="Department" value={values.department_id} onChange={(value) => change({ department_id: value, program_id: '', catalog_program_id: '' })}
+      options={departments.map((item) => [item.id, item.name])} empty="All departments" disabled={readOnly || required && !campus} />
+    <Select label="Academic program" value={required ? parentId : values.program_id} onChange={(value) => {
+      const choice = list.find((item) => String(item.program_id) === value);
+      change(required
+        ? { department_id: choice?.department_id ?? '', catalog_program_id: value, program_id: choice?.major_name ? '' : value }
+        : { program_id: value });
+    }} options={programs} empty={required ? 'Select program' : 'All programs'} required={required}
+      disabled={readOnly || required && !campus} />
+    {required && campus && !scoped.some((item) => item.exam_source)
+      && <p className="field-hint">No verified licensure exams are listed for this campus.</p>}
+    {required && parent.some((item) => item.major_name) && <Select label="Major" value={values.program_id}
+      onChange={(value) => change({ program_id: value, catalog_program_id: parentId })}
+      options={parent.map((item) => [item.choice_program_id, item.major_name])} required disabled={readOnly} />}
   </>;
 }
 
-function LicensureFilters({ view, drafts, setDrafts, lookups, apply, clear }) {
+function LicensureFilters({ view, drafts, setDrafts, lookups, apply, clear, passersOnly }) {
   const change = (values) => setDrafts((current) => ({ ...current, ...values }));
   const schedules = (view === 'students' ? lookups?.schedules : lookups?.exam_periods) ?? [];
   const batches = [...new Set([1, 2, ...schedules.filter((row) => row.exam_batch && (!drafts.exam_year || String(row.exam_year ?? 'unknown') === drafts.exam_year)).map((row) => Number(row.exam_batch))])].sort((a, b) => a - b);
@@ -141,7 +162,7 @@ function LicensureFilters({ view, drafts, setDrafts, lookups, apply, clear }) {
     .map((row) => row.schedule).filter(Boolean))].sort();
   const academicYears = [...new Set([...(lookups?.academic_years ?? []), drafts.academic_year].filter(Boolean))].sort().reverse();
   return <form className="faculty-tools licensure-filters" onSubmit={(event) => { event.preventDefault(); apply(); }}>
-    <CatalogFields values={drafts} change={change} lookups={lookups} />
+    <CatalogFields values={drafts} change={change} lookups={lookups} showCampus={view !== 'students'} />
     {view !== 'catalog' && <>
       <Select label="Academic year" value={drafts.academic_year} onChange={(value) => change({ academic_year: value })}
         options={academicYears.map((year) => [year, year])} empty="All academic years" />
@@ -152,7 +173,7 @@ function LicensureFilters({ view, drafts, setDrafts, lookups, apply, clear }) {
     </>}
     {['performance', 'schedules'].includes(view) && <Select label="Examination batch" value={drafts.batch}
       onChange={(value) => change({ batch: value, schedule: '' })} options={batches.map((batch) => [batch, batchLabel(batch)])} empty="All batches" />}
-    {['attempts', 'performance'].includes(view) && <Select label="Result" value={drafts.result} onChange={(value) => change({ result: value })}
+    {!passersOnly && ['attempts', 'performance'].includes(view) && <Select label="Result" value={drafts.result} onChange={(value) => change({ result: value })}
       options={Object.entries(statuses)} empty="All results" />}
     {['attempts', 'students'].includes(view) && <label><span>Search student</span><input type="search" maxLength={180}
       value={drafts.q ?? ''} onChange={(event) => change({ q: event.target.value })} placeholder={view === 'attempts' ? 'Name, student ID, or examinee number' : 'Student ID or name'} /></label>}
@@ -199,8 +220,10 @@ function Editor({ action, lookups, defaults, close, save, saving }) {
   };
   const scheduleOptions = [...new Set((lookups?.exam_periods || [])
     .filter((period) => String(period.exam_year) === String(values.exam_year)
-      && String(period.program_id) === String(values.program_id))
+      && String(period.program_id) === String(values.program_id) && String(period.campus_id) === String(values.campus_id))
     .map(({ schedule }) => schedule))];
+  const exam = lookups?.catalog_choices?.find((choice) => String(choice.campus_id) === String(values.campus_id)
+    && String(choice.choice_program_id) === String(values.program_id));
   function field(name, label, { required = false, type = 'text', maxLength, placeholder, readOnly = false, min = 1900, max = 2200 } = {}) {
     return <label><span>{label}</span><input type={type} value={values[name] ?? ''} placeholder={placeholder} maxLength={maxLength}
       min={type === 'number' ? min : undefined} max={type === 'number' ? max : undefined}
@@ -224,27 +247,24 @@ function Editor({ action, lookups, defaults, close, save, saving }) {
     </div>}
     {taker && row && <p className="licensure-import-help">Edit student details in Student Records.</p>}
     <fieldset className="workspace-fields" disabled={saving}>
-      <CatalogFields values={values} change={(updates) => change({ ...updates, campus_id: '', ...(passer || finalize ? { schedule: '' } : {}) })}
+      <CatalogFields values={values} change={(updates) => change({ ...updates, ...(passer || finalize ? { schedule: '' } : {}) })}
         lookups={lookups} required />
-      {!passer && !finalize && field('academic_year', 'Academic year', { required: true, maxLength: 20, placeholder: '2025-2026', readOnly: Boolean(taker && row) })}
+      {!passer && !finalize && field('academic_year', 'Academic year', { required: student, maxLength: 20, placeholder: '2025-2026', readOnly: Boolean(taker && row) })}
       {field(student ? 'planned_exam_year' : 'exam_year', student ? 'Planned examination year' : 'Examination year',
         { required: !student && (!row || row.exam_year != null), type: 'number' })}
       {passer || finalize ? <Select label="Examination schedule" value={values.schedule ?? ''} onChange={(value) => change({ schedule: value })}
         options={scheduleOptions.map((schedule) => [schedule, schedule])} required />
         : field(student ? 'planned_schedule' : 'schedule', 'Examination schedule',
           { required: taker && !values.exam_date, maxLength: 120, placeholder: 'YYYY-MM-DD or schedule label' })}
-      {!importing && !finalize && field('student_number', 'Student ID', { required: !passer && (!row || row.student_number != null), maxLength: 80, readOnly: Boolean(taker && row) })}
+      {!importing && !finalize && field('student_number', 'Student ID', { required: student && (!row || row.student_number != null), maxLength: 80, readOnly: Boolean(taker && row) })}
       {!importing && (taker || passer) && field('examinee_number', 'Official examinee number', { required: passer || values.result !== 'absent', maxLength: 80 })}
-      {!importing && !passer && !finalize && field('full_name', 'Full name', { required: student || !row, maxLength: 180, readOnly: Boolean(taker && row) })}
+      {!importing && !passer && !finalize && field('full_name', 'Full name', { required: student || !values.student_number?.trim(), maxLength: 180, readOnly: Boolean(taker && row) })}
       {!importing && !passer && !finalize && field('graduation_year', 'Year of graduation', { type: 'number', readOnly: Boolean(taker && row) })}
       {taker && <>
-        {field('exam_name', 'Examination name', { maxLength: 180 })}
+        <label><span>Examination name</span><input readOnly value={exam?.exam_name ?? ''} /></label>
         {field('exam_date', 'Examination date', { type: 'date', required: !row && !/^\d{4}-\d{1,2}-\d{1,2}$/.test(values.schedule || '') })}
         <label><span>Examination batch number</span><input type="number" min="1" max="32767" required={!row}
           value={values.exam_batch ?? ''} onChange={(event) => change({ exam_batch: event.target.value })} /></label>
-        <Select label="Campus" value={values.campus_id ?? ''} onChange={(value) => change({ campus_id: value })}
-          options={(lookups?.campuses || []).filter((item) => !values.program_id || item.program_ids.some((id) => String(id) === String(values.program_id))
-            || String(item.id) === String(values.campus_id)).map((item) => [item.id, item.name])} empty="Unspecified" />
         {!importing && <>
           {field('student_email', 'Student email', { type: 'email', maxLength: 254 })}
           {field('enrollment_year', 'Year enrolled', { type: 'number' })}
@@ -286,7 +306,8 @@ function RecordTable({ view, rows, edit, openProfile, changeArchive, sort, onSor
     {rows.map((row) => <tr key={row.id}>
       <td>{students ? <strong>{row.full_name}</strong> : <button className="faculty-name-trigger" type="button" aria-haspopup="dialog" onClick={() => openProfile(row)}>{row.full_name}</button>}<small>{row.student_number || 'Student ID unavailable'}</small></td>
       {!students && <td>{row.examinee_number || (row.examinee_number_missing ? 'Needs verification' : '—')}</td>}
-      <td>{row.program}<small>{row.department}{row.campus ? ` · ${row.campus}` : ''}</small></td>
+      <td>{row.program_name || row.program}{row.major_name && <small>{row.major_name}</small>}
+        <small>{row.department}{row.campus ? ` · ${row.campus}` : ''}</small></td>
       <td>{row.academic_year}</td><td>{row.graduation_year || '—'}</td>
       <td>{(students ? row.planned_exam_year : row.exam_year) || '—'}<small>{students ? row.planned_schedule : row.schedule}</small>
         {!students && row.exam_date && row.exam_date !== row.schedule && <small>{row.exam_date}</small>}
@@ -311,6 +332,7 @@ function scheduleScope(row, filters = {}) {
     academic_year: filters.academic_year || '',
     department_id: String(row.department_id),
     program_id: String(row.program_id),
+    campus_id: row.campus_id == null ? '' : String(row.campus_id),
     exam_year: String(row.exam_year ?? 'unknown'),
     schedule: row.schedule,
     batch: filters.batch || '',
@@ -321,8 +343,8 @@ function ScheduleTable({ rows, open, pendingOnly = false }) {
   return <Table label={pendingOnly ? 'Examination lists with pending results' : 'Examination lists'}
     columns={['Academic program', 'Examination period', 'Takers', 'Passers', 'Failed', 'Pending', 'Actions']}
     empty={!rows.length && (pendingOnly ? 'No examination lists have pending results.' : 'No examination lists match these filters.')}>
-    {rows.map((row) => <tr key={[row.program_id, row.exam_year, row.schedule].join(':')}>
-      <td><strong>{row.program}</strong><small>{row.department}</small></td>
+    {rows.map((row) => <tr key={[row.program_id, row.campus_id, row.exam_year, row.schedule].join(':')}>
+      <td><strong>{row.program}</strong><small>{[row.department, row.campus].filter(Boolean).join(' · ')}</small></td>
       <td>{row.exam_year ?? 'Year unspecified'}<small>{row.schedule}</small></td>
       {['takers', 'passed', 'failed', 'pending'].map((key) => <td key={key}>{formatNumber.format(row[key])}</td>)}
       <td><button type="button" className="outline-button" onClick={() => open(row)}
@@ -407,6 +429,7 @@ export default function Licensure({ endpoint, view, canEdit, initialFilters = {}
   const [listFilters, setListFilters] = useState({});
   const viewingLists = managedExams && examTab === 'lists';
   const archived = managedExams && examTab === 'archived';
+  const passersOnly = view === 'attempts' && examTab === 'passers';
   const effectiveView = viewingLists ? 'schedules' : view;
   const [filters, setFilters] = useState(initialFilters);
   const [drafts, setDrafts] = useState(initialFilters);
@@ -421,6 +444,7 @@ export default function Licensure({ endpoint, view, canEdit, initialFilters = {}
   const criteria = new URLSearchParams({ view: effectiveView });
   if (archived) criteria.set('archive', 'archived');
   for (const [name, value] of Object.entries(filters)) if (value) criteria.set(name, value);
+  if (passersOnly) criteria.set('result', 'passed');
   const query = `${criteria}&page=${page}`;
   const { data } = state;
   const current = state.query === query;
@@ -562,9 +586,10 @@ export default function Licensure({ endpoint, view, canEdit, initialFilters = {}
         <p>Maintain student rosters and board examination outcomes across academic programs.</p></div></div>
       <ManagementActions open={open} onNavigate={onNavigate} disabled={!lookups || saving} />
     </>}
-    {managedExams && <nav className="licensure-actions licensure-tabs" aria-label="Examination records views">
+    {view === 'attempts' && <nav className="licensure-actions licensure-tabs" aria-label="Examination records views">
       {[
-        ['lists', 'Examination lists'], ['outcomes', 'Student outcomes'], ['archived', 'Archived outcomes'],
+        ...(managedExams ? [['lists', 'Examination lists']] : []), ['outcomes', 'Student outcomes'], ['passers', 'Passers'],
+        ...(managedExams ? [['archived', 'Archived outcomes']] : []),
       ].map(([id, label]) => <button key={id} className="outline-button" type="button" aria-current={examTab === id ? 'page' : undefined}
         disabled={saving} onClick={() => changeExamTab(id)}>{label}</button>)}
     </nav>}
@@ -578,7 +603,7 @@ export default function Licensure({ endpoint, view, canEdit, initialFilters = {}
       </div>
     </div>}
     {view !== 'activity' && !home && <LicensureFilters view={effectiveView} drafts={drafts} setDrafts={setDrafts} lookups={lookups}
-      apply={() => apply(drafts)} clear={() => apply({})} />}
+      apply={() => apply(drafts)} clear={() => apply({})} passersOnly={passersOnly} />}
     <div className="licensure-actions">
       {canEdit && view === 'students' && <><button className="submit-button" type="button" disabled={!lookups} onClick={() => open('students')}>Add student</button>
         <button className="outline-button" type="button" disabled={!lookups} onClick={() => open('students', true)}>Import students</button></>}
@@ -621,7 +646,8 @@ export default function Licensure({ endpoint, view, canEdit, initialFilters = {}
     </>}
     {ready && effectiveView === 'attempts' && <LicensureMetrics performance={performance} />}
     {ready && records && <section className="scorecard-panel performance-panel">
-      <div className="panel-heading"><h2>{view === 'students' ? 'Annual student records' : archived ? 'Archived examination outcomes' : 'Examination takers and outcomes'}</h2>{effectiveView === 'attempts' && <span className="record-count">{formatNumber.format(performance.overall.records)} records</span>}</div>
+      <div className="panel-heading"><h2>{view === 'students' ? 'Annual student records' : archived ? 'Archived examination outcomes'
+        : passersOnly ? 'Examination passers' : 'Examination takers and outcomes'}</h2>{effectiveView === 'attempts' && <span className="record-count">{formatNumber.format(performance.overall.records)} records</span>}</div>
       <RecordTable view={view} rows={items} sort={filters} onSort={sortRecords} openProfile={setProfile} changeArchive={managedExams ? (row) => { setNotice(null); setArchiveTarget(row); } : null}
         edit={canEdit && !archived ? (row) => open(view === 'students' ? 'students' : 'takers', false, row) : null} />
     </section>}
@@ -633,11 +659,14 @@ export default function Licensure({ endpoint, view, canEdit, initialFilters = {}
       onClose={() => setProfile(null)} onSaved={() => setRevision((current) => current + 1)} />}
     {ready && view === 'activity' && <LicensureActivity rows={items} />}
     {ready && view === 'catalog' && <section className="scorecard-panel performance-panel">
-      <div className="panel-heading"><h2>Department and program records</h2></div>
-      <Table label="Department and program records" columns={['Department', 'Academic program', 'Board examination']}>
-        {lookups.programs.filter((program) => (!filters.department_id || String(program.department_id) === filters.department_id)
-          && (!filters.program_id || String(program.id) === filters.program_id)).map((program) => <tr key={program.id}>
-          <td>{program.department}</td><td>{program.name}</td><td>{Number(program.board_exam) ? 'Yes' : 'No'}</td>
+      <div className="panel-heading"><h2>Campus and program catalog</h2><p>S.Y. 2025–2026</p></div>
+      <Table label="Campus and program catalog" columns={['Campus', 'Academic program', 'Degree level', 'Major', 'Verified examination']}>
+        {lookups.catalog_choices.filter((choice) => (!filters.campus_id || String(choice.campus_id) === filters.campus_id)
+          && (!filters.department_id || String(choice.department_id) === filters.department_id)
+          && (!filters.program_id || String(choice.program_id) === filters.program_id))
+          .map((choice) => <tr key={choice.campus_id + ':' + choice.choice_program_id}>
+          <td>{choice.campus}</td><td>{choice.program}</td><td>{degreeLevels[choice.degree_level] ?? choice.degree_level}</td><td>{choice.major_name || '—'}</td>
+          <td>{choice.exam_source ? <a href={choice.exam_source} target="_blank" rel="noreferrer">{choice.exam_name}</a> : '—'}</td>
         </tr>)}
       </Table>
     </section>}

@@ -111,7 +111,7 @@ export function FacultyProfileDialog({ faculty, isIqa, onClose, onEdit, onPhotoU
     </div>
     <section className="faculty-profile-hero">
       {hasPhoto ? <img className="faculty-profile-photo" src={photoUrl} alt={`${faculty.full_name}`} onError={() => setHasPhoto(false)} /> : <div className="faculty-profile-photo faculty-profile-photo-placeholder" aria-label="No faculty photo">{String(faculty.full_name || 'F').trim().charAt(0).toUpperCase()}</div>}
-      <div className="faculty-profile-summary"><h3>{faculty.full_name}</h3><p>{faculty.academic_rank || 'Rank not recorded'}{faculty.department ? ` · ${faculty.department}` : ''}</p><p>{faculty.program || 'Program not recorded'}</p>
+      <div className="faculty-profile-summary"><h3>{faculty.full_name}</h3><p>{faculty.academic_rank || 'Rank not recorded'}{faculty.department ? ` · ${faculty.department}` : ''}</p>
         {isIqa && <div className="faculty-photo-control"><label className="student-file-picker"><span>{savingPhoto ? 'Uploading…' : hasPhoto ? 'Replace photo' : 'Add faculty photo'}<input type="file" accept="image/jpeg,image/png,image/webp" disabled={savingPhoto} onChange={uploadPhoto} /></span></label><small>JPG, PNG, or WebP · up to 5 MB</small>{photoError && <p className="dashboard-error" role="alert">{photoError}</p>}</div>}
       </div>
     </section>
@@ -120,8 +120,12 @@ export function FacultyProfileDialog({ faculty, isIqa, onClose, onEdit, onPhotoU
       <div><dt>University number</dt><dd>{displayValue(faculty.employee_no)}</dd></div>
       <div><dt>Employment status</dt><dd>{faculty.appointment_type === 'regular' ? 'Regular' : 'Visiting Lecturer (VL)'}</dd></div>
       <div><dt>Department</dt><dd>{displayValue(faculty.department)}</dd></div>
-      <div><dt>Program</dt><dd>{displayValue(faculty.program)}</dd></div>
-      <div><dt>Campus</dt><dd>{displayValue(faculty.campus)}</dd></div>
+      <div className="faculty-profile-detail-wide"><dt>Roster assignments</dt>
+        <dd>{faculty.assignments?.length ? <ul className="faculty-roster-list">
+          {faculty.assignments.map(({ campus, program, major, campus_id, program_id }) =>
+            <li key={campus_id + ':' + program_id}>{[program, campus, major].filter(Boolean).join(' · ')}</li>)}
+        </ul> : [faculty.program, faculty.campus].filter(Boolean).join(' · ') || 'No assignment recorded'}</dd>
+      </div>
       <div><dt>Rank</dt><dd>{displayValue(faculty.academic_rank)}</dd></div>
       <div><dt>Highest educational attainment</dt><dd>{highestEducationSummary(faculty.highest_education_detail) || attainmentLabels(faculty.attainment_levels).join(' · ') || 'Not recorded'}</dd></div>
       <div><dt>Graduate studies in progress</dt><dd>{facultyStudyLevels.filter(([key]) => Number(faculty[key]) === 1).map(([, label]) => label).join(' · ') || 'None recorded'}</dd></div>

@@ -1112,3 +1112,28 @@ body { min-width: 0; }
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+.demo-data-notice {
+  margin: 0;
+  padding: 10px clamp(16px, 4vw, 54px);
+  background: #fff1cf;
+  color: #604619;
+  font-size: .875rem;
+}
+.portal-main form :is(label, legend) {
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
+.faculty-roster-fields { grid-column: 1 / -1; min-width: 0; }
+.faculty-roster-assignment {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+  gap: 10px;
+  align-items: end;
+  margin-bottom: 12px;
+}
+.faculty-roster-assignment label { display: grid; gap: 6px; }
+.faculty-roster-list { margin: 0; padding: 0; list-style: none; }
+.faculty-roster-list li + li { margin-top: 8px; }

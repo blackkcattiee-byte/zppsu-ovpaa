@@ -1,0 +1,28 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: zppsu_campus_demo
+      POSTGRES_USER: zppsu_demo
+      POSTGRES_PASSWORD: zppsu-local-demo-db
+    volumes:
+      - campus_demo_db:/var/lib/postgresql/data
+      - ./backend/database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zppsu_demo -d zppsu_campus_demo"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  app:
+    build: .
+    environment:
+      APP_DEMO_DATA: "1"
+      DATABASE_URL: postgresql://zppsu_demo:zppsu-local-demo-db@db:5432/zppsu_campus_demo
+    ports:
+      - "127.0.0.1:8087:80"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  campus_demo_db:

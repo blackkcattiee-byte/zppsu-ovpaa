@@ -47,6 +47,7 @@ const PORTAL_NAVIGATION = {
     ],
     related: [
       { id: 'licensure-activity', label: 'Licensure Activity' },
+      { id: 'licensure-catalog', label: 'Campus and Program Catalog' },
       { id: 'audit', label: 'Audit Logs' },
     ],
   },
@@ -59,7 +60,7 @@ const PORTAL_NAVIGATION = {
     ],
     related: [
       BOARD_EXAMS_NAV_ITEM,
-      { id: 'licensure-catalog', label: 'Departments and Programs' },
+      { id: 'licensure-catalog', label: 'Campus and Program Catalog' },
       { id: 'licensure-activity', label: 'Activity History' },
     ],
   },
@@ -475,6 +476,7 @@ export default function App() {
       </aside>
       <main className="portal-main" id="portal-content" tabIndex={-1}>
         {logoutError && <div className="dashboard-error logout-error" role="alert">{logoutError}</div>}
+        {user.demo_data && <p className="demo-data-notice" role="status"><strong>Demo Data</strong> · Fictional faculty and examinee records. Accreditation is unverified unless documented.</p>}
         <header className="portal-topbar"><div><span className="topbar-kicker">{iqaAccount ? 'ZPPSU · QUALITY ASSURANCE' : lemuAccount ? 'ZPPSU · LICENSURE RECORDS' : 'ZPPSU · INSTITUTIONAL RECORDS'}</span><h1 id="portal-page-title" tabIndex={-1}>{activeItem.label}</h1></div><div className="topbar-actions"><div className="topbar-user"><span>{user.email}</span></div></div></header>
         {currentSection === 'dashboard' && iqaAccount ? <div className="dashboard-content" aria-busy={overviewLoading}>
           <div className="overview-heading"><div><h2>University-wide records</h2><p>Faculty qualifications and program accreditation across the main and extension campuses.</p></div><YearSelect selectedYear={dashboardYear} onChange={setDashboardYear} years={overview?.years || []} /></div>

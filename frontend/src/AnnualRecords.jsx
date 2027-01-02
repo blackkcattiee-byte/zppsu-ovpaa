@@ -11,7 +11,7 @@ export const FACULTY_OVERVIEW_LABELS = {
 const education = [['bachelors', 'Bachelor’s'], ['masters', 'Master’s'], ['doctorate', 'Doctoral'],
   ['post_doctorate', 'Postdoctoral'], ['other', 'Other']];
 const employment = [['regular', 'Regular'], ['visiting', 'Visiting lecturer']];
-const accreditationStatus = [['current', 'Current'], ['candidate', 'Under review'], ['expired', 'Expired'], ['planned', 'Planned']];
+const accreditationStatus = [['unverified', 'Unverified'], ['current', 'Current'], ['candidate', 'Under review'], ['expired', 'Expired'], ['planned', 'Planned']];
 const studyFields = [['studying_masters', 'Master’s'], ['studying_doctorate', 'Doctoral'], ['studying_post_doctorate', 'Postdoctoral']];
 const facultyTemplate = 'employee_no,full_name,academic_year,department_id,program_id,campus_id,appointment_type,academic_rank,application_date,degree_level,degree_name,field_of_study,institution,year_completed,graduation_date,additional_qualifications,studying_masters,studying_doctorate,studying_post_doctorate';
 const pageSize = 15;
@@ -34,10 +34,10 @@ const accreditationFields = [
 ];
 
 const facultyColumns = [['full_name', 'Faculty member'], ['academic_year', 'Academic year'], ['department', 'Department'],
-  ['program', 'Program'], ['campus', 'Campus'], ['appointment_type', 'Employment status'], ['academic_rank', 'Rank'],
+  ['assignments', 'Roster assignments'], ['appointment_type', 'Employment status'], ['academic_rank', 'Rank'],
   ['attainment_levels', 'Education'], ['studies', 'Graduate studies']];
 const accreditationColumns = [['program', 'Program'], ['accreditation_year', 'Year'], ['department', 'Department'],
-  ['campus', 'Campus'], ['accreditation_level', 'Level'], ['effective_status', 'Status'],
+  ['campus', 'Campus'], ['major', 'Major'], ['accrediting_body', 'Accrediting body'], ['accreditation_level', 'Level'], ['effective_status', 'Status'],
   ['valid_from', 'Valid from'], ['valid_until', 'Valid until'], ['document_name', 'Evidence']];
 
 const options = (rows = []) => rows.map(({ id, name }) => [id, name]);
@@ -74,6 +74,8 @@ function Evidence({ row, endpoint }) {
 }
 
 function display(row, key) {
+  if (key === 'assignments') return (row.assignments || []).map(({ campus, program, major }) =>
+    [program, campus, major].filter(Boolean).join(' · ')).join(' / ') || row.program || '—';
   if (key === 'appointment_type') return Object.fromEntries(employment)[row[key]] || '—';
   if (key === 'effective_status' || key === 'status') return Object.fromEntries(accreditationStatus)[row[key]] || '—';
   if (key === 'academic_year') return row[key] ? yearLabel(row[key], true) : 'Year unassigned';
@@ -86,11 +88,51 @@ function display(row, key) {
   return row[key] || '—';
 }
 
+function matchingRosterAssignments(row, filters) {
+  return (row.assignments || []).filter((item) => (!filters.campus_id || String(item.campus_id) === filters.campus_id)
+    && (!filters.program_id || [item.program_id, item.major_id].some((id) => String(id) === filters.program_id)));
+}
+
+function RosterAssignments({ row, filters }) {
+  const assignments = matchingRosterAssignments(row, filters);
+  if (!assignments.length) return [row.program, row.campus].filter(Boolean).join(' · ') || '—';
+  return <ul className="faculty-roster-list">{assignments.map(({ campus, program, major, campus_id, program_id }) =>
+    <li key={campus_id + ':' + program_id}><strong>{program}</strong><small>{[campus, major].filter(Boolean).join(' · ')}</small></li>)}</ul>;
+}
+
+function AssignmentFields({ assignments, change, lookups }) {
+  const catalog = lookups.catalog_choices || [];
+  function update(index, values) {
+    change(assignments.map((assignment, position) => position === index ? { ...assignment, ...values } : assignment));
+  }
+  return <fieldset className="faculty-roster-fields">
+    <legend>Roster assignments</legend>
+    {assignments.map((assignment, index) => {
+      const campusChoices = catalog.filter((item) => String(item.campus_id) === String(assignment.campus_id));
+      const offered = [...new Map(campusChoices.map((item) => [item.program_id, item.program])).entries()];
+      const majors = campusChoices.filter((item) => item.major_name && String(item.program_id) === String(assignment.program_id));
+      return <div className="faculty-roster-assignment" key={index}>
+        <Select label="Campus" value={assignment.campus_id} choices={options(lookups.campuses)} required
+          onChange={(value) => update(index, { campus_id: value, program_id: '', major_id: '' })} />
+        <Select label="Academic program" value={assignment.program_id} choices={offered} required
+          onChange={(value) => update(index, { program_id: value, major_id: '' })} />
+        {majors.length > 0 && <Select label="Assigned major" value={assignment.major_id} empty="Program-wide assignment"
+          choices={majors.map((item) => [item.choice_program_id, item.major_name])}
+          onChange={(value) => update(index, { major_id: value })} />}
+        <button type="button" className="outline-button" onClick={() => change(assignments.filter((_, position) => position !== index))}>Remove assignment</button>
+      </div>;
+    })}
+    <button type="button" className="outline-button" onClick={() => change([...assignments, { campus_id: '', program_id: '', major_id: '' }])}
+      disabled={assignments.length >= 100}>Add assignment</button>
+  </fieldset>;
+}
+
 function Editor({ action, faculty, year, years, lookups, saving, close, submit }) {
   const { mode, row } = action;
-  const fields = faculty ? facultyFields : accreditationFields;
+  const fields = faculty ? facultyFields.filter(([key]) => !['program_id', 'campus_id'].includes(key)) : accreditationFields;
   const [form, setForm] = useState(() => ({
-    ...(faculty ? { academic_year: year, appointment_type: 'regular' } : { accreditation_year: year, status: 'current' }),
+    ...(faculty ? { academic_year: year, appointment_type: 'regular', assignments: [] }
+      : { accreditation_year: year, status: 'unverified', accreditation_level: 'Unverified' }),
     ...(row || {}),
     ...(faculty && row ? {
       additional_qualifications: row.qualification_details,
@@ -106,9 +148,11 @@ function Editor({ action, faculty, year, years, lookups, saving, close, submit }
       ...(!faculty && key === 'program_id' ? { campus_id: '' } : {}),
     }));
   }
-  const programs = (lookups?.programs || []).filter((program) => !faculty || String(program.department_id) === String(form.department_id));
-  const allowedCampuses = new Set((lookups?.program_campuses || [])
-    .filter((offering) => String(offering.program_id) === String(form.program_id)).map((offering) => String(offering.campus_id)));
+  const poster = lookups.catalog_choices || [];
+  const programIds = new Set(poster.flatMap((choice) => [String(choice.program_id), String(choice.choice_program_id)]));
+  const programs = (lookups?.programs || []).filter((program) => programIds.has(String(program.id)) || String(row?.program_id) === String(program.id));
+  const allowedCampuses = new Set(poster.filter((choice) =>
+    [choice.program_id, choice.choice_program_id].some((id) => String(id) === String(form.program_id))).map((choice) => String(choice.campus_id)));
   const campuses = (lookups?.campuses || []).filter((campus) => faculty || allowedCampuses.has(String(campus.id))
     || String(row?.campus_id) === String(campus.id) && String(row?.program_id) === String(form.program_id));
   const choices = { ...lookups, programs, campuses };
@@ -130,6 +174,7 @@ function Editor({ action, faculty, year, years, lookups, saving, close, submit }
     if (row && !window.confirm('Save changes to this record?')) return;
     const payload = Object.fromEntries(fields.filter(([key]) => Object.hasOwn(form, key)).map(([key]) => [key, form[key]]));
     if (faculty) {
+      payload.assignments = form.assignments;
       for (const [key] of studyFields) if (Object.hasOwn(form, key)) payload[key] = form[key];
       if (row && payload.additional_qualifications === row.qualification_details && !payload.degree_name) delete payload.additional_qualifications;
     }
@@ -179,6 +224,7 @@ function Editor({ action, faculty, year, years, lookups, saving, close, submit }
                 max={type === 'number' ? 2200 : undefined} />}
           </label>;
         })}
+        {faculty && <AssignmentFields assignments={form.assignments} change={(value) => change('assignments', value)} lookups={lookups} />}
         {faculty ? <fieldset className="faculty-study-fields">
           <legend>Graduate studies in progress</legend>
           <div className="faculty-study-options">{studyFields.map(([key, label]) => <Select key={key} label={label}
@@ -218,7 +264,7 @@ function Breakdown({ title, rows, chart = false }) {
   </section>;
 }
 
-function AnnualStatistics({ faculty, rows }) {
+function AnnualStatistics({ faculty, rows, filters }) {
   const latestFirst = [...rows].sort((a, b) => String(b.academic_year || '').localeCompare(String(a.academic_year || ''))
     || String(b.updated_at || '').localeCompare(String(a.updated_at || '')) || Number(b.id) - Number(a.id));
   const uniqueFaculty = [...new Map(latestFirst.reverse().map((row) => [row.faculty_key, row])).values()];
@@ -257,7 +303,10 @@ function AnnualStatistics({ faculty, rows }) {
         <Breakdown title={faculty ? 'Faculty by academic year' : 'Accredited programs by record year'} rows={comparison} chart />
         {faculty ? <>
           <Breakdown title="Faculty by department" rows={countBy(uniqueFaculty, ({ department }) => department)} />
-          <Breakdown title="Faculty by program" rows={countBy(uniqueFaculty, ({ program }) => program || 'Program unspecified')} />
+          <Breakdown title="Faculty by program" rows={countBy(uniqueFaculty.flatMap((row) => {
+            const assignments = matchingRosterAssignments(row, filters);
+            return assignments.length ? [...new Set(assignments.map(({ program }) => program))] : [row.program];
+          }), (program) => program || 'Program unspecified')} />
           <Breakdown title="Employment status" rows={countBy(uniqueFaculty, (row) => display(row, 'appointment_type'))} />
         </> : <>
           <Breakdown title="Accredited programs by level" rows={countBy(programsPerLevel, ({ accreditation_level }) => accreditation_level)} />
@@ -356,7 +405,10 @@ export default function AnnualRecords({ endpoint, documentEndpoint, dataset, rep
       setNotice({ error: true, text: reason.message });
     }
   }
-  const programs = (lookups.programs || []).filter(({ department_id: id }) => !filters.department_id || String(id) === filters.department_id);
+  const programs = (lookups.programs || []).filter(({ id, department_id: departmentId }) =>
+    (!filters.department_id || String(departmentId) === filters.department_id)
+    && (!filters.campus_id || (lookups.program_campuses || []).some((item) =>
+      String(item.campus_id) === filters.campus_id && String(item.program_id) === String(id))));
   const columns = faculty ? facultyColumns : accreditationColumns;
   const sorted = sort.key ? [...records].sort((a, b) => sort.direction * String(display(a, sort.key))
     .localeCompare(String(display(b, sort.key)), undefined, { numeric: true })) : records;
@@ -381,6 +433,8 @@ export default function AnnualRecords({ endpoint, documentEndpoint, dataset, rep
         <input type="search" maxLength={180} value={filters.q ?? ''} onChange={(event) => filter({ q: event.target.value })} /></label>
       <Select label="Department" value={filters.department_id} onChange={(value) => filter({ department_id: value, program_id: '' })}
         choices={options(lookups.departments)} empty="All departments" />
+      <Select label="Campus" value={filters.campus_id} onChange={(value) => filter({ campus_id: value, program_id: '' })}
+        choices={options(lookups.campuses)} empty="All campuses" />
       <Select label="Academic program" value={filters.program_id} onChange={(value) => filter({ program_id: value })}
         choices={options(programs)} empty="All programs" />
       {faculty ? <>
@@ -391,8 +445,6 @@ export default function AnnualRecords({ endpoint, documentEndpoint, dataset, rep
         <Select label="Graduate studies" value={filters.study} onChange={(value) => filter({ study: value })}
           choices={[[ 'missing', 'Incomplete study status' ], ...studyFields.map(([key, label]) => [key, `${label} in progress`])]} empty="All study statuses" />
       </> : <>
-        <Select label="Campus" value={filters.campus_id} onChange={(value) => filter({ campus_id: value })}
-          choices={options(lookups.campuses)} empty="All campuses" />
         <Select label="Accreditation level" value={filters.accreditation_level} onChange={(value) => filter({ accreditation_level: value })}
           choices={levelChoices} empty="All levels" />
         <Select label="Accreditation status" value={filters.effective_status} onChange={(value) => filter({ effective_status: value })}
@@ -416,7 +468,7 @@ export default function AnnualRecords({ endpoint, documentEndpoint, dataset, rep
     {loading ? <div className="managed-empty" role="status">Loading records…</div> : error
       ? <div className="dashboard-error load-error" role="alert">{error}
         <button className="outline-button" type="button" onClick={() => setReload((value) => value + 1)}>Try again</button></div> : <>
-        <AnnualStatistics faculty={faculty} rows={records.filter(({ legacy_year_duplicate }) => !legacy_year_duplicate)} />
+        <AnnualStatistics faculty={faculty} rows={records.filter(({ legacy_year_duplicate }) => !legacy_year_duplicate)} filters={filters} />
         <section className="managed-scorecards workspace-table">
           <div className="managed-heading"><strong>{year ? yearLabel(year, faculty) : faculty ? 'All Faculty Records' : 'All Program Accreditation Records'}</strong>
             <span>{records.length.toLocaleString()} records</span></div>
@@ -436,6 +488,7 @@ export default function AnnualRecords({ endpoint, documentEndpoint, dataset, rep
                       {(row.academic_year_inferred || row.accreditation_year_inferred)
                         && <small className="faculty-entry-number">Inferred year · review</small>}
                       {row.legacy_year_duplicate && <small className="faculty-entry-number">Historical duplicate · review</small>}</>
+                    : key === 'assignments' ? <RosterAssignments row={row} filters={filters} />
                     : key === 'document_name' ? <Evidence row={row} endpoint={documentEndpoint} /> : display(row, key)}
                 </td>)}{canEdit && <td><div className="licensure-actions">
                   <button type="button" className="outline-button" disabled={saving} onClick={() => open('save', row)}>Edit</button>
@@ -456,7 +509,7 @@ export default function AnnualRecords({ endpoint, documentEndpoint, dataset, rep
         {current && !faculty && <article className="faculty-detail">
           <div className="faculty-detail-heading"><h3>{current.full_name || current.program}</h3>
             <button type="button" className="outline-button" onClick={() => setSelected(null)}>Close details</button></div>
-          <dl>{[...columns, ['status', 'Recorded status'], ['accrediting_body', 'Accrediting body'], ['notes', 'Notes']]
+          <dl>{[...columns, ['status', 'Recorded status'], ['notes', 'Notes']]
             .filter(([key]) => !['program', 'document_name'].includes(key))
             .map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{display(current, key)}</dd></div>)}</dl>
         </article>}

@@ -74,6 +74,19 @@ On the sign-in page, select **Forgot password?**, enter your portal email, and s
 2. In [Google OAuth 2.0 Playground](https://developers.google.com/oauthplayground/), open settings and select **Use your own OAuth credentials**. Enter the client ID and secret, authorize `https://www.googleapis.com/auth/gmail.send` as the sender mailbox, and exchange the authorization code for a refresh token. For ongoing use, configure the Google consent screen for production or use an eligible internal Workspace project. External apps in Testing usually receive refresh tokens that expire after seven days. [Google's OAuth token expiration rules](https://developers.google.com/identity/protocols/oauth2#expiration)
 3. Set `GMAIL_SENDER_EMAIL`, `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, and `GMAIL_REFRESH_TOKEN` in the backend environment. For Render, set them in the `zppsu-api` service's **Environment** settings and deploy. For Docker Compose, use the project `.env` and run `docker compose up -d --build`. For XAMPP, set the variables in Apache's environment, confirm that PHP cURL is enabled, and restart Apache. Keep the client secret and refresh token in the backend environment.
 
+### S.Y. 2025–2026 campus catalog and Demo Data
+
+The catalog migration uses the university’s S.Y. 2025–2026 Courses Offered poster. It includes 40 campus and program offerings and stores majors against the campus that offers them. LEMU entry uses the eligibility sources in the catalog. These include the [PRC–CHED teacher licensure guidelines](https://www.prc.gov.ph/index.php/node/8115), the [PRC civil engineering law](https://www.prc.gov.ph/uploaded/documents/CIVIL%20ENGINEERING%20LAW.pdf), and [MARINA’s recognized maritime institution list](https://stcw.marina.gov.ph/wp-content/uploads/2025/05/List%20of%20MHEIs%20as%20of%2016%20May%202025.pdf). Individual examinees still need to satisfy the licensing authority’s requirements.
+
+To start a separate local database and populate the fictional roster and examination records:
+
+```sh
+docker compose -p zppsu-campus-demo -f docker-compose.campus-demo.yml up --build -d
+docker compose -p zppsu-campus-demo -f docker-compose.campus-demo.yml exec app php /var/www/app/bin/seed_demo_data.php
+```
+
+Use the generated password with the demo VPAA, IQA, or LEMU account shown by the seeder at [the local portal](http://localhost:8087/). Each campus and program roster has ten assignments. The demo includes passing and failing outcomes for each verified exam choice. Accreditation entries start as Unverified until documented by IQA. The demo server listens only on localhost and uses its own PostgreSQL volume.
+
 ## 6. Deploy to Vercel, Render, and Neon
 
 1. Push this folder as one GitHub repository. Do not commit `.env`.
